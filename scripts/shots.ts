@@ -4584,7 +4584,7 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // Nothing said yet: the box takes the pane, you write at its top and its controls keep the foot. The head names the
+    // Nothing said yet: the box takes the pane, you write at its foot just above its controls. The head names the
     // agent with its mark; how it runs is three menus of its own words (Codex's here), and an open one shows no tooltip.
     name: "ask-empty",
     sizes: ["wide", "mac", "mid"],
@@ -4619,20 +4619,19 @@ const SHOTS: Shot[] = [
         opts: string[];
         send: string | null;
       }>(`(() => {
-        const head = document.querySelector(".chat-head").getBoundingClientRect();
         return {
           title: document.querySelector(".chat-title").textContent.trim(),
           mark: !!document.querySelector(".chat-title svg"),
           log: document.querySelectorAll(".chat-log, .chat-empty").length,
-          top: Math.round(document.querySelector(".chat-input").getBoundingClientRect().top - head.bottom),
+          top: Math.round(document.querySelector(".chat-send").getBoundingClientRect().top - document.querySelector(".chat-input").getBoundingClientRect().bottom),
           opts: [...document.querySelectorAll(".chat-opt")].map((b) => b.textContent.trim()),
           send: document.querySelector(".chat-go")?.getAttribute("aria-label") ?? null,
         };
       })()`);
       if (seen.title !== "Codex" || !seen.mark)
         failures.push(`ask-empty: the head names ${JSON.stringify(seen.title)}, its mark ${seen.mark}`);
-      if (seen.log || seen.top > 24)
-        failures.push(`ask-empty: the box isn't at the pane's top (${seen.top}px under the head, ${seen.log} logs)`);
+      if (seen.log || seen.top > 12)
+        failures.push(`ask-empty: the box isn't at the pane's foot (${seen.top}px over its controls, ${seen.log} logs)`);
       if (seen.opts.join(" · ") !== "Full access · Model · High") failures.push(`ask-empty: its options read ${JSON.stringify(seen.opts)}`);
       if (seen.send !== "Send") failures.push(`ask-empty: Send is named ${JSON.stringify(seen.send)}`);
       // A menu of the desk's own, over its words; while it's open its trigger has no tooltip.
@@ -4671,6 +4670,47 @@ const SHOTS: Shot[] = [
     after: async (page) => {
       await page.keyboard.press("Escape");
       await unroute(page);
+      await closeChat(page);
+    },
+  },
+  {
+    // While you type, the box sits at the pane's foot just above its controls: with nothing said yet and beside a conversation.
+    name: "ask-typing",
+    sizes: ["wide", "min"],
+    go: async (page) => {
+      const place = (state: string) =>
+        page.evaluate<{ state: string; gap: number; below: number }>(`(() => {
+          const r = document.querySelector(".chat-input").getBoundingClientRect();
+          const foot = document.querySelector(".chat-send").getBoundingClientRect();
+          return { state: ${JSON.stringify(state)}, gap: Math.round(foot.top - r.bottom), below: Math.round(r.height) };
+        })()`);
+      await page.route("**/api/asks", (route) =>
+        route.fulfill({ json: { on: true, asks: [], coordinator: IDLE_AGENT, options: AGENT_OPTIONS } }),
+      );
+      await at("#/")(page);
+      await page.locator(".side-ask").click();
+      await page.locator(".chat-example").first().waitFor({ timeout: 5000 });
+      await page.locator(".chat-input").focus();
+      await page.keyboard.type("What should I look at first, and why is web#2306 still waiting on reviewers?");
+      const empty = await place("empty");
+      await unroute(page);
+      await page.locator(".chat-input").fill("");
+      await closeChat(page);
+      await review("me/notes-app#12")(page);
+      const loaded = page.waitForResponse((r) => r.url().endsWith("/api/asks"));
+      await page.locator(".side-ask").click();
+      await loaded;
+      await page.locator(".chat-turn").first().waitFor();
+      await page.locator(".chat-input").focus();
+      await page.keyboard.type("And the tombstones, are they compacted before the export runs?");
+      const talking = await place("conversation");
+      for (const p of [empty, talking])
+        if (p.gap > 12 || p.below > 120)
+          failures.push(`ask-typing: with ${p.state}, the box isn't at the pane's foot: ${JSON.stringify(p)}`);
+    },
+    after: async (page) => {
+      await unroute(page);
+      if (await page.locator(".chat-input").count()) await page.locator(".chat-input").fill("");
       await closeChat(page);
     },
   },

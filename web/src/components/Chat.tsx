@@ -178,7 +178,7 @@ export function Chat({
     if (l && near.current) l.scrollTop = l.scrollHeight;
   });
   const empty = mine.length === 0;
-  const fill = empty || tall; // the box takes the pane: you write at its top, its controls at the foot
+  const fill = empty || tall; // the box takes the pane: no log above it
 
   return (
     <aside ref={aside} className="chat" aria-label="Your chat with your agent">
@@ -308,7 +308,7 @@ export function Chat({
           ))}
         </ol>
       )}
-      <div className={cls("chat-box", fill && "fill")} hidden={!!setup}>
+      <div className={cls("chat-box", fill && "fill", tall && "tall")} hidden={!!setup}>
         {questions.map((q) => (
           <p key={q.id} className="chat-hint chat-q">
             <span title={q.question}>Your agent asks: {q.question}</span>

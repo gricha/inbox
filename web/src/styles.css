@@ -5061,9 +5061,10 @@ a.c-cta {
   margin: 4px 0 0;
 }
 
-/* A fresh chat's examples: small pills in the pane's middle, between the box at its top and the controls at its foot. */
+/* A fresh chat's examples: small pills in the pane's middle, above the box at its foot. */
 .chat-examples {
   display: flex;
+  order: -1;
   flex: 1;
   flex-direction: column;
   align-items: center;
@@ -5112,15 +5113,6 @@ a.c-cta {
 
 .chat-example:hover {
   color: var(--ink);
-}
-
-/* With them showing, the box keeps its two lines and they take the room. */
-.chat-box.fill:has(.chat-examples) .chat-field {
-  flex: none;
-}
-
-.chat-box.fill:has(.chat-examples) .chat-input {
-  height: auto;
 }
 
 /* Close: the pane's own icon, at the head's right edge, bordered as New chat is. */
@@ -5248,20 +5240,22 @@ a.c-cta {
   border-top: 1px solid var(--rule);
 }
 
-/* Nothing said yet, or the box expanded: it takes the pane, you write at its top and its controls keep the foot. */
+/* Nothing said yet, or the box expanded: it takes the pane, its words and controls at the foot. */
 .chat-box.fill {
   flex: 1;
+  justify-content: flex-end;
   min-height: 0;
   margin-top: 0;
   border-top: 0;
 }
 
-.chat-box.fill .chat-field {
+/* Expanded, the words take the whole pane. */
+.chat-box.tall .chat-field {
   flex: 1;
   min-height: 0;
 }
 
-.chat-box.fill .chat-input {
+.chat-box.tall .chat-input {
   height: 100%;
   max-height: none;
   field-sizing: fixed;
