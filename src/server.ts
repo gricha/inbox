@@ -707,6 +707,18 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
     });
     return respond(c, fresh, { log });
   });
+  // Your grant for an item's agent to push to someone else's PR: from the desk's window only, never an agent's.
+  const pushGrant = (c: Context, on: boolean) =>
+    respond(
+      c,
+      Effect.gen(function* () {
+        yield* hands(c, "allow pushes from the PR's chat in the desk's window");
+        return { ok: true, ...(yield* desk.setPushGrant(c.req.param("id") ?? "", on)) };
+      }),
+      { log },
+    );
+  app.post("/api/items/:id{.+}/push", (c) => pushGrant(c, true));
+  app.delete("/api/items/:id{.+}/push", (c) => pushGrant(c, false));
   // inbox_ask: local only, so agents may read where an ask is.
   app.get("/api/asks/:id", (c) =>
     respond(

@@ -592,6 +592,11 @@ function route(api: FakeApi, method: string | undefined, url: URL, body: any): R
       const about = { url: "https://github.com/acme/web/pull/3", whose: "mine", merging: false, state: "open" } as const;
       return reply(200, { ...p, ask: { ...p.ask, item_id: "acme/web#3" }, about, push: { repo: "acme/web", branch: "fix/budget" } });
     }
+    case "GET /api/asks/f6a7b8c9": {
+      // Someone else's PR you allowed pushes to.
+      const p = askPlace("f6a7b8c9", "src/plan.ts");
+      return reply(200, { ...p, push: { repo: "acme/api", branch: "fix/budget", granted: true } });
+    }
     case "GET /api/asks/e5f6a7b8": {
       // A note's Ask button: about nothing on GitHub, the note kept with it.
       const p = askPlace("e5f6a7b8", "x");

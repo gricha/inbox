@@ -363,6 +363,7 @@ export interface ItemAgent {
   item: string;
   name: string;
   status: CoordinatorView["status"];
+  pushes?: true; // you allowed pushes to this PR (Desk.pushGrant())
 }
 
 // A device paired over Tailscale: a browser holds its token in a cookie, a machine's agents in their MCP config, a phone in
@@ -1495,6 +1496,7 @@ export interface AskAbout {
   whose: "mine" | "bot" | "theirs" | "issue"; // mine: `me.author` (yours, or a bot's opened for you: onBehalf()); bot: adoptable()
   merging: boolean;
   state: "open" | "closed" | "merged";
+  pushes?: true; // someone else's PR you allowed pushes to: its branch, never a post
 }
 
 // GET /api/asks/:id (inbox_ask): where an ask is, and where a change it asks for may go.
@@ -1503,7 +1505,8 @@ export interface AskPlace {
   about: AskAbout | null; // null: about nothing, or the item left the desk
   head: string | null; // the PR's head at the desk's last sync
   base: string | null; // the PR's base branch: removed lines are numbered there
-  push: { repo: string; branch: string } | null; // only your own open PR's branch, or an adoptable() bot's, in Merging or not; else null
+  // Only your own open PR's branch, or an adoptable() bot's, in Merging or not, or someone else's same-repo one you allowed pushes to; else null.
+  push: { repo: string; branch: string; granted?: true } | null;
   fix: { repo: string; base: string } | null; // Make PR with fix on an open issue: a new branch off base and a draft PR in repo; else null
 }
 
@@ -1525,6 +1528,7 @@ export interface Inquiry {
   // until then; absent on a dismissal, which owes nothing, and on an answer from before the desk kept it.
   answer: { text: string; at: string; dismissed: boolean; read_at?: string | null } | null;
   fix?: Recommendation; // Claude's recommendation for a held note: Agree applies it, Disagree drops both, a comment asks again
+  push?: true; // "Allow pushes to <pr>?" from its agent: your Allow sets the PR's push grant
   place?: Place; // where you dragged it among the questions leading Urgent
 }
 
@@ -1973,6 +1977,8 @@ export interface AsksView {
   asks: Ask[]; // oldest first
   coordinator: CoordinatorView; // what it's doing, for an ask that waits on its answer
   options: AgentOptions;
+  // An item's chat on someone else's open same-repo PR: whether you allow its agent to push to it. Absent elsewhere.
+  pushes?: boolean;
   // What your agent's own command lists (src/models.ts), for the chat's menus; absent until it's been read.
   models?: { models: { value: string; label: string }[]; efforts: { value: string; label: string }[] };
 }

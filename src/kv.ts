@@ -323,6 +323,7 @@ export const KeptInquirySchema = Schema.Struct({
     Schema.Struct({ text: Schema.String, at: Schema.String, dismissed: Schema.Boolean, read_at: opt(Schema.NullOr(Schema.String)) }),
   ),
   fix: opt(RecommendationSchema),
+  push: opt(Schema.Literal(true)),
   place: opt(PlaceSchema),
 });
 
@@ -426,4 +427,5 @@ export const KV_PREFIX = {
   "pushed:": PushedSchema,
   "deep:": DeepSchema,
   "sentback:": SentBackSchema,
+  "push_grant:": Schema.Struct({ at: Schema.String, by: Schema.Literal("you") }),
 } as const;

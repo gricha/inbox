@@ -536,6 +536,16 @@ test("inbox_ask gives where an ask is: the user's words and the desk's facts out
   assert.equal((await call("inbox_ask", { ask_id: "nope" })).isError, true);
 });
 
+test("inbox_ask on someone else's PR you allowed pushes to: push to its branch, never post", async () => {
+  const r = await call("inbox_ask", { ask_id: "f6a7b8c9" });
+  assert.match(r.text, /about someone else's PR acme\/api#4127/);
+  assert.match(
+    r.text,
+    /\nPush: yes, you allowed pushes to this PR: a plain push to the branch below, or --force-with-lease after a rebase; never --force; never merge, comment or review\.\n/,
+  );
+  assert.ok(r.text.includes("branch: fix/budget"), "the branch, fenced");
+});
+
 test("inbox_undo says what was undone", async () => {
   assert.deepEqual(await call("inbox_undo", { seq: 7 }), { text: "undid done on getsentry/seer#8949", isError: false });
   assert.deepEqual(lastCall(), { method: "POST", path: "/api/undo", body: { seq: 7 } });

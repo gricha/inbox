@@ -326,6 +326,7 @@ const MAX_ANSWER = 6_000; // the coordinator's answer: room for a list and a few
 const ASKS_KEPT = 200;
 const ITEM_AGENTS = 5; // live item agents at most: past it, the least recently used idle one is let go
 const INQUIRIES_KEPT = 100;
+const ALLOW = "Allow"; // the answer to "Allow pushes to <pr>?" that sets its grant
 const MAX_CONTEXT = 6_000; // an inquiry's context
 const MIN_CONTEXT = 200; // a few sentences: the owner decides from its page alone
 const MAX_LINKS = 12;
@@ -4306,6 +4307,7 @@ export class Desk {
       const e = entries.get(id);
       return !e || e.item.state !== "open" || e.status === "done";
     };
+    for (const id of this.store.byPrefix("push_grant:").keys()) if (gone(id)) this.store.unset(`push_grant:${id}`);
     const saved: string[] = [];
     for (const p of [ITEM_SEAT.key, ITEM_SEAT.codex, ITEM_SEAT.opencode, ITEM_SEAT.asks])
       saved.push(...this.store.prefixed(p, Schema.Unknown).keys());
@@ -4323,7 +4325,11 @@ export class Desk {
 
   // Settings → Agent: the item agents running now, latest used first.
   itemAgentsView(): ItemAgent[] {
-    return [...this.itemAgents].toReversed().map(([item, c]) => ({ item, name: c.seat.name, status: c.view().status }));
+    return [...this.itemAgents].toReversed().map(([item, c]) => {
+      const a: ItemAgent = { item, name: c.seat.name, status: c.view().status };
+      if (this.pushGrant(item)) a.pushes = true;
+      return a;
+    });
   }
 
   private didntStart(seat: Coordinator): Effect.Effect<never, Upstream> {
@@ -4603,6 +4609,7 @@ export class Desk {
       asks: all.slice(from).filter((a) => item === undefined || a.item_id === item),
       coordinator: seat.view(),
       options: seat.options(),
+      ...(item && this.pushable(item) && { pushes: this.pushGrant(item) }),
     };
   }
 
@@ -4651,7 +4658,40 @@ export class Desk {
     // Someone else's PR in Merging is still theirs: the coordinator only merges it.
     const whose =
       it.kind === "issue" ? "issue" : e.analysis.signals.me.author ? "mine" : adoptable(it, e.analysis.attribution) ? "bot" : "theirs";
-    return { url: it.url, whose, merging: e.inflight, state: it.state };
+    return {
+      url: it.url,
+      whose,
+      merging: e.inflight,
+      state: it.state,
+      ...(whose === "theirs" && this.pushGrant(it.id) && { pushes: true }),
+    };
+  }
+
+  // Someone else's open PR whose branch lives in its own repo (not a fork) and that the desk knows: one you may allow pushes to.
+  pushable(id: string): boolean {
+    const e = this.snapshot().entries.get(id);
+    const it = e?.item;
+    if (!e || it?.kind !== "pr" || it.state !== "open" || !it.head_ref || it.head_repo !== it.repo) return false;
+    return !e.analysis.signals.me.author && !adoptable(it, e.analysis.attribution);
+  }
+
+  // Your grant for its agent to push to someone else's PR (kv push_grant:<id>): only while it's still pushable().
+  pushGrant(id: string): boolean {
+    return !!this.store.kvAt("push_grant:", id) && this.pushable(id);
+  }
+
+  // POST and DELETE /api/items/:id/push, from the desk's window only; an Allow on its agent's question too.
+  setPushGrant(ref: string, on: boolean): Effect.Effect<{ pushes: boolean }, RefError | Conflict> {
+    return Effect.gen({ self: this }, function* () {
+      const id = yield* this.resolve(ref);
+      if (!on) this.store.unset(`push_grant:${id}`);
+      else if (!this.pushable(id))
+        return yield* new Conflict({ message: "only someone else's open PR, with its branch in its own repo, takes a push grant" });
+      else this.store.putKvAt("push_grant:", id, { at: this.now().toISOString(), by: "you" });
+      this.log(`pushes to ${id} ${on ? "allowed" : "no longer allowed"}`);
+      this.changed();
+      return { pushes: on };
+    });
   }
 
   // GET /api/asks/:id (inbox_ask): where an ask is, and the only branch a change it asks for may be pushed to.
@@ -4663,7 +4703,10 @@ export class Desk {
       const about = this.askAbout(ask.item_id);
       const it = about && ask.item_id ? this.snapshot().entries.get(ask.item_id)?.item : undefined;
       const pr = it?.kind === "pr" ? it : null;
-      const mayPush = !!pr && (about?.whose === "mine" || about?.whose === "bot") && pr.state === "open" && !!pr.head_ref && !!pr.head_repo;
+      const granted = !!pr && !!about?.pushes;
+      const mayPush =
+        !!pr &&
+        (granted || ((about?.whose === "mine" || about?.whose === "bot") && pr.state === "open" && !!pr.head_ref && !!pr.head_repo));
       // Make PR with fix: only while the issue is open and its pre-review still has the fix.
       const r = ask.fix && it?.kind === "issue" && it.state === "open" ? this.issueReview(it.id) : null;
       return {
@@ -4671,7 +4714,7 @@ export class Desk {
         about,
         head: pr ? pr.head_oid || null : null,
         base: pr ? pr.base || null : null,
-        push: mayPush ? { repo: pr.head_repo!, branch: pr.head_ref! } : null,
+        push: mayPush ? { repo: pr.head_repo!, branch: pr.head_ref!, ...(granted && { granted: true as const }) } : null,
         fix: r?.fixable && !r.injection && r.base && it ? { repo: it.repo, base: r.base } : null,
       };
     });
@@ -4827,6 +4870,9 @@ export class Desk {
         item_id: b.item ? yield* this.itemId(b.item) : null,
         answer: null,
       };
+      // An agent asking to push to someone else's PR: your Allow, from the window, sets its grant.
+      const id = q.item_id;
+      if (id && q.question.startsWith("Allow pushes to") && q.options.some((o) => o.answer === ALLOW) && this.pushable(id)) q.push = true;
       // Only answered ones age out: a question still waiting on you never goes unseen.
       const all = [...this.inquiries(), q];
       const answered = all.filter((x) => x.answer);
@@ -4898,6 +4944,14 @@ export class Desk {
         this.dropInquiry(id);
         return { ...q, answer: { text: answer, at, dismissed } };
       }
+      if (q.push && q.item_id && answer === ALLOW)
+        yield* this.setPushGrant(q.item_id, true).pipe(
+          Effect.catch((e) =>
+            Effect.sync(() => {
+              this.log(`couldn't allow pushes to ${q.item_id}: ${e.message}`);
+            }),
+          ),
+        );
       const done: Inquiry = { ...q, answer: { text: answer, at, dismissed, ...(!dismissed && { read_at: null }) } };
       this.store.set(
         "inquiries",

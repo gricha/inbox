@@ -1066,6 +1066,8 @@ const asksFix = (p: AskPlace) => !!p.ask.fix;
 
 function pushText(p: AskPlace): string {
   const b = p.about;
+  if (p.push?.granted)
+    return "Push: yes, you allowed pushes to this PR: a plain push to the branch below, or --force-with-lease after a rebase; never --force; never merge, comment or review.";
   if (p.push && b?.merging)
     return `Push: yes, only to the branch below of ${oneLine(p.push.repo)}: normally, or --force-with-lease after a rebase, as Working a PR says; never --force or -f.`;
   if (p.push)
