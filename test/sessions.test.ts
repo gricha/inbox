@@ -999,7 +999,7 @@ test(
     await post("message", { text: "run them again" });
     await until(view, (x) => x.waiting?.kind === "permission");
     await post("answer", { ask: "req-bash", allow: false, message: "Not on main" });
-    await until(view, (x) => lastSaid(x) === "Okay, not running it: Not on main");
+    await until(view, (x) => lastSaid(x) === "Okay, not running it: Not on main" && x.live?.busy === false);
     assert.deepEqual(
       m.answers().map((x) => [x.request_id, x.response]),
       [
