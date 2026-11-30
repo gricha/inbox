@@ -232,6 +232,15 @@ export function Chat({
           </svg>
         </button>
       </div>
+      {about.item && view?.pushes !== undefined && (
+        <PushSwitch
+          item={about.item}
+          on={view.pushes}
+          onError={(m) => {
+            setError(m);
+          }}
+        />
+      )}
       {setup && (
         <NotReady
           agent={setup}
@@ -877,6 +886,40 @@ function Pick({
         </>
       )}
     </span>
+  );
+}
+
+// Someone else's PR: whether its agent may push to its branch. Shown at once, then read back from the desk.
+function PushSwitch({ item, on, onError }: { item: string; on: boolean; onError: (message: string) => void }) {
+  const mine = useShown<string, boolean>(on, (_, v) => v === on);
+  const now = mine.shown.get(item) ?? on;
+  return (
+    <label
+      className="chat-push"
+      data-tip="Lets this PR's agent push commits to its branch (a rebase with --force-with-lease). It never merges, comments or reviews."
+    >
+      <input
+        className="switch"
+        type="checkbox"
+        // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- a checkbox input's state is its native checked
+        role="switch"
+        checked={now}
+        onChange={() => {
+          mine.show(item, !now);
+          runUi(
+            api.pushes(item, !now).pipe(
+              Effect.catch((e) =>
+                Effect.sync(() => {
+                  mine.drop(item);
+                  onError(e.message);
+                }),
+              ),
+            ),
+          );
+        }}
+      />
+      Allow pushes to this PR
+    </label>
   );
 }
 

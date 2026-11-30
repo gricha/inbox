@@ -5137,6 +5137,16 @@ a.c-cta {
   color: var(--ink);
 }
 
+.chat-push {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--pencil);
+  font-size: var(--text-sm);
+}
+
 .chat-about {
   flex: 0 1 auto;
   align-self: center;

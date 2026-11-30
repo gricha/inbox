@@ -4533,7 +4533,7 @@ const settingsView = (): SettingsView => ({
 // The items you asked about whose own agents run, latest used first: one working, one idle.
 const ITEM_AGENTS: SettingsView["item_agents"] = [
   { item: "me/notes-app#12", name: "Inbox agent \u00b7 notes-app#12", status: "busy" },
-  { item: "acme/api#4154", name: "Inbox agent \u00b7 api#4154", status: "idle" },
+  { item: "acme/api#4154", name: "Inbox agent \u00b7 api#4154", status: "idle", pushes: true },
 ];
 
 // Settings → This device's Tailscale rows: on with the setting, two devices paired, one used in the last hour; as of now,
@@ -4725,8 +4725,20 @@ function asksView(item?: string): AsksView {
     effort: harness === "opencode" ? "" : setting("agent.coordinator_effort"),
   };
   const session = item ? `Inbox agent \u00b7 ${item.replace(/^[^/]+\//, "")}` : "Inbox agent";
-  return { on: setting("agent.coordinator"), session, asks: ASKS, coordinator, options };
+  const r = item ? recs.find((x) => x.id === item) : undefined;
+  const pushable = !!r && (r.seed.kind ?? "pr") === "pr" && !mineOf(r.seed) && itemOf(r).state === "open";
+  return {
+    on: setting("agent.coordinator"),
+    session,
+    asks: ASKS,
+    coordinator,
+    options,
+    ...(pushable && { pushes: PUSH_GRANTS.has(item!) }),
+  };
 }
+
+// The PRs you allowed pushes to from their chats (Desk.setPushGrant()).
+const PUSH_GRANTS = new Set<string>(["acme/api#4154"]);
 
 // The JSON body for a route; an HttpError becomes an error reply.
 async function respond(req: MockRequest, url: URL): Promise<unknown> {
@@ -5025,6 +5037,14 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
   }
   if (route === "GET /api/inflight") return inflight();
   if (route === "POST /api/coordinator/wake") return { ok: true };
+  const grant = /^(POST|DELETE) \/api\/items\/(.+)\/push$/.exec(route);
+  if (grant) {
+    const id = decodeURIComponent(grant[2]!);
+    if (grant[1] === "POST") PUSH_GRANTS.add(id);
+    else PUSH_GRANTS.delete(id);
+    bump();
+    return { ok: true, pushes: grant[1] === "POST" };
+  }
   if (route === "GET /api/asks") {
     const item = url.searchParams.get("item");
     const v = asksView(item ?? undefined);

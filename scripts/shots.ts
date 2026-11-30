@@ -2496,6 +2496,29 @@ const SHOTS: Shot[] = [
       if ((await besideSays(page))?.open !== "true") failures.push("beside-chat: the list doesn't come back when the chat closes");
     },
   },
+  // Someone else's PR's chat: Allow pushes to this PR in its head, off, turned on at once, then off again.
+  {
+    name: "chat-push",
+    sizes: ["wide", "mac"],
+    writes: true,
+    go: async (page) => {
+      await at("#/")(page);
+      await review("acme/api#4127")(page);
+      await page.locator(".side-ask").click();
+      const push = page.locator(".chat .chat-push input");
+      await push.waitFor();
+      if (await push.isChecked()) failures.push("chat-push: pushes are allowed before you allow them");
+      await push.click();
+      await page.waitForTimeout(400);
+      if (!(await push.isChecked())) failures.push("chat-push: the switch doesn't stay on");
+    },
+    after: async (page) => {
+      const push = page.locator(".chat .chat-push input");
+      if (await push.isChecked()) await push.click();
+      await page.waitForTimeout(200);
+      await closeChat(page);
+    },
+  },
   // An agent's question: the Inbox beside it, the question's row marked.
   {
     name: "beside-inquiry",
@@ -5360,7 +5383,8 @@ const SHOTS: Shot[] = [
       const row = page.locator("#s-agent .s-status", { hasText: "Item agents" });
       await row.scrollIntoViewIfNeeded();
       const text = (await row.textContent()) ?? "";
-      if (!text.includes("notes-app#12 (working), api#4154.")) failures.push(`settings-agent-items: the row reads ${JSON.stringify(text)}`);
+      if (!text.includes("notes-app#12 (working), api#4154 (may push)."))
+        failures.push(`settings-agent-items: the row reads ${JSON.stringify(text)}`);
     },
   },
   {

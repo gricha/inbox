@@ -260,6 +260,8 @@ export const api = {
   inflight: () => call<InflightView>("GET", "/api/inflight"),
   // With an ask it stopped without answering: that ask goes to it again.
   wakeCoordinator: (ask?: string) => call<{ ok: true }>("POST", "/api/coordinator/wake", ask ? { ask } : {}),
+  pushes: (item: string, on: boolean) =>
+    call<{ ok: true; pushes: boolean }>(on ? "POST" : "DELETE", `/api/items/${encodeURIComponent(item)}/push`),
   asks: (item?: string) => call<AsksView>("GET", item ? `/api/asks?item=${encodeURIComponent(item)}` : "/api/asks"),
   newChat: (agent?: string, item?: string) => call<AsksView>("POST", "/api/asks/new", { ...(agent && { agent }), ...(item && { item }) }),
   ask: (b: { text: string; item_id?: string; thread_id?: string; thread_url?: string; lines?: AskLines }) =>

@@ -439,9 +439,11 @@ const AFTER: Record<string, (p: PartProps) => ReactNode> = {
                   {a.item.replace(/^[^/]+\//, "")}
                 </a>
                 {a.status === "busy" || a.status === "shell" ? " (working)" : a.status === "waiting" ? " (waiting on a permission)" : ""}
+                {a.pushes && " (may push)"}
               </Fragment>
             ))}
             . Each runs its item's asks, up to 5 at once; the least recently used idle one stops for a sixth and resumes on its next ask.
+            "May push": you allowed pushes to that PR from its chat.
           </p>
         </div>
       </div>
