@@ -37,6 +37,20 @@ export function fakeClaude() {
 const fs = require("node:fs");
 const path = require("node:path");
 const f = path.join(__dirname, "state.json");
+const args0 = process.argv[2];
+// Seats run at once now: a claude that changes the state holds the lock from its read to its write.
+const lock = path.join(__dirname, "lock");
+if (args0 !== "agents" && args0 !== "logs") {
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+  process.on("exit", () => fs.rmSync(lock, { recursive: true, force: true }));
+}
 const st = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { sessions: [], n: 0 };
 const args = process.argv.slice(2);
 fs.appendFileSync(path.join(__dirname, "calls"), JSON.stringify(args) + "\\n");
