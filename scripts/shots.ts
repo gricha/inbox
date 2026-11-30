@@ -165,6 +165,8 @@ interface Shot {
   sizes?: string[]; // only at these of SIZES; without it, at every size but the ones a shot must ask for
   held?: true; // shot with the pointer where `go` left it: a drag in progress
 }
+// The chat's asks, for every item or one (?item=).
+const ASKS_URL = /\/api\/asks(\?|$)/;
 // Your agent with nothing to do, and how it runs by default: for a shot that answers /api/asks itself.
 const IDLE_AGENT = { on: true, id: null, url: null, error: null, status: null, queued: [], activity: [], saying: "" };
 const AGENT_OPTIONS = { agent: "claude-code", bypass: true, model: "", effort: "" };
@@ -381,7 +383,7 @@ const echoAsks = async (page: Page, id: string) => {
     };
     return route.fulfill({ json: { ok: true, ask: sent } });
   });
-  await page.route("**/api/asks", async (route) => {
+  await page.route(ASKS_URL, async (route) => {
     const res = await route.fetch();
     const v: unknown = await res.json();
     const asks = field(v, "asks");
@@ -4424,7 +4426,7 @@ const SHOTS: Shot[] = [
         return route.fulfill({ json: { ok: true, ask: sent } });
       });
       // A sync mid-shot refetches the asks: they keep the one sent, as the desk's would.
-      await page.route("**/api/asks", async (route) => {
+      await page.route(ASKS_URL, async (route) => {
         const res = await route.fetch();
         const v: unknown = await res.json();
         const asks = field(v, "asks");
@@ -4448,7 +4450,7 @@ const SHOTS: Shot[] = [
       await page.locator(".cv-reply").nth(1).focus();
       await page.keyboard.press("Escape");
       // The cached asks draw at once: the fetch must land before the send, or it would replace the ask sent.
-      const loaded = page.waitForResponse((r) => r.url().endsWith("/api/asks"));
+      const loaded = page.waitForResponse((r) => ASKS_URL.test(r.url()));
       await page.locator(".side-ask").click();
       await loaded;
       await page.locator(".chat-turn", { hasText: "412 passed" }).waitFor();
@@ -4482,7 +4484,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await review("me/notes-app#12")(page);
       // The fetch lands before the scroll: a turn it adds or drops sends the log back to the newest.
-      const loaded = page.waitForResponse((r) => r.url().endsWith("/api/asks"));
+      const loaded = page.waitForResponse((r) => ASKS_URL.test(r.url()));
       await page.locator(".side-ask").click();
       await loaded;
       await page.locator(".chat .prose ol").waitFor();
@@ -4589,7 +4591,7 @@ const SHOTS: Shot[] = [
     name: "ask-empty",
     sizes: ["wide", "mac", "mid"],
     go: async (page) => {
-      await page.route("**/api/asks", (route) =>
+      await page.route(ASKS_URL, (route) =>
         route.fulfill({
           json: {
             on: true,
@@ -4684,7 +4686,7 @@ const SHOTS: Shot[] = [
           const foot = document.querySelector(".chat-send").getBoundingClientRect();
           return { state: ${JSON.stringify(state)}, gap: Math.round(foot.top - r.bottom), below: Math.round(r.height) };
         })()`);
-      await page.route("**/api/asks", (route) =>
+      await page.route(ASKS_URL, (route) =>
         route.fulfill({ json: { on: true, asks: [], coordinator: IDLE_AGENT, options: AGENT_OPTIONS } }),
       );
       await at("#/")(page);
@@ -4697,7 +4699,7 @@ const SHOTS: Shot[] = [
       await page.locator(".chat-input").fill("");
       await closeChat(page);
       await review("me/notes-app#12")(page);
-      const loaded = page.waitForResponse((r) => r.url().endsWith("/api/asks"));
+      const loaded = page.waitForResponse((r) => ASKS_URL.test(r.url()));
       await page.locator(".side-ask").click();
       await loaded;
       await page.locator(".chat-turn").first().waitFor();
@@ -4715,6 +4717,32 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // The chat on a PR shows only what you asked about it: a PR with none opens a fresh chat, and the first PR's comes back.
+    name: "ask-per-item",
+    sizes: ["wide"],
+    go: async (page) => {
+      const turns = async (id: string) => {
+        await review(id)(page);
+        const loaded = page.waitForResponse((r) => ASKS_URL.test(r.url()));
+        await page.locator(".side-ask").click();
+        await loaded;
+        await page.waitForTimeout(200);
+        const n = await page.locator(".chat-turn").count();
+        await closeChat(page);
+        return n;
+      };
+      const a = await turns("me/notes-app#12");
+      const b = await turns("acme/api#4154");
+      const back = await turns("me/notes-app#12");
+      if (a !== 3 || b !== 0 || back !== 3)
+        failures.push(`ask-per-item: notes-app#12, then api#4154, then back read ${a}, ${b}, ${back} turns`);
+      await review("acme/api#4154")(page);
+      await page.locator(".side-ask").click();
+      await page.locator(".chat-example").first().waitFor({ timeout: 5000 });
+    },
+    after: closeChat,
+  },
+  {
     // A model picked in the chat shows at once; a change made elsewhere afterwards (Settings → Agent) shows there too.
     name: "ask-options-follow",
     sizes: ["wide"],
@@ -4726,7 +4754,7 @@ const SHOTS: Shot[] = [
       await model.click();
       const put = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT", { timeout: 5000 });
       // The chat's read after the save: the desk has Opus.
-      const read = page.waitForResponse((r) => r.url().endsWith("/api/asks"), { timeout: 5000 });
+      const read = page.waitForResponse((r) => ASKS_URL.test(r.url()), { timeout: 5000 });
       await page.locator(".chat-pop .pop-item", { hasText: "Opus" }).click();
       await put;
       await read;
@@ -4754,7 +4782,7 @@ const SHOTS: Shot[] = [
     name: "ask-new",
     sizes: ["wide", "mac", "mid"],
     go: async (page) => {
-      await page.route("**/api/asks", (route) =>
+      await page.route(ASKS_URL, (route) =>
         route.fulfill({ json: { on: true, asks: [], coordinator: IDLE_AGENT, options: AGENT_OPTIONS } }),
       );
       await at("#/settings")(page);
@@ -4801,7 +4829,7 @@ const SHOTS: Shot[] = [
     name: "ask-not-ready",
     sizes: ["wide", "mid"],
     go: async (page) => {
-      await page.route("**/api/asks", (route) =>
+      await page.route(ASKS_URL, (route) =>
         route.fulfill({ json: { on: true, asks: [], coordinator: IDLE_AGENT, options: AGENT_OPTIONS } }),
       );
       await at("#/settings")(page);
@@ -4907,7 +4935,7 @@ const SHOTS: Shot[] = [
     // Your agent off: no Ask your agent anywhere.
     name: "ask-off",
     go: async (page) => {
-      await page.route("**/api/asks", (route) =>
+      await page.route(ASKS_URL, (route) =>
         route.fulfill({ json: { on: false, asks: [], coordinator: { ...IDLE_AGENT, on: false }, options: AGENT_OPTIONS } }),
       );
       await overviewAs((o) => {

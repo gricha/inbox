@@ -10,7 +10,7 @@ import { linesLabel } from "../diffLines.ts";
 import { Prose } from "./Prose.tsx";
 
 const kept = new Map<string, string>(); // what you'd typed to it, per item, in this window
-let seen: AsksView | null = null; // the last asks fetched, so a reopen draws at once
+const seenBy = new Map<string, AsksView>(); // the last asks fetched per item, so a reopen draws at once
 const OFF = "Your agent is off in Settings → Agent, so nothing is sent.";
 
 export interface Thread {
@@ -54,7 +54,7 @@ export function Chat({
 }) {
   const key = about.item ?? "";
   const [text, setText] = useState(() => kept.get(key) ?? "");
-  const [view, setView] = useState(seen);
+  const [view, setView] = useState(() => seenBy.get(key) ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tall, setTall] = useState(false); // the box over the log, to write at length
@@ -66,10 +66,10 @@ export function Chat({
 
   useKeyed(loads, (signal) => {
     runUi(
-      api.asks().pipe(
+      api.asks(about.item ?? undefined).pipe(
         Effect.tap((v) =>
           Effect.sync(() => {
-            seen = v;
+            seenBy.set(key, v);
             setView(v);
           }),
         ),
@@ -103,8 +103,11 @@ export function Chat({
           Effect.match({
             onSuccess: ({ ask }) => {
               // An update can land first and bring the ask already.
-              seen = seen && (seen.asks.some((x) => x.id === ask.id) ? seen : { ...seen, asks: [...seen.asks, ask] });
-              setView(seen);
+              const seen = seenBy.get(key);
+              if (!seen) return;
+              const v = seen.asks.some((x) => x.id === ask.id) ? seen : { ...seen, asks: [...seen.asks, ask] };
+              seenBy.set(key, v);
+              setView(v);
             },
             onFailure: (e) => {
               if (!kept.get(key)) kept.set(key, t);
@@ -143,7 +146,7 @@ export function Chat({
               setSetup(r.wants);
               return;
             }
-            seen = r.view;
+            seenBy.set(key, r.view);
             setView(r.view);
             setSetup(null);
             setTall(false);

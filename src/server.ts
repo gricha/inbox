@@ -696,7 +696,7 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       });
       return respond(c, go, { log });
     });
-  app.get("/api/asks", (c) => total(c, () => desk.chat()));
+  app.get("/api/asks", (c) => total(c, () => desk.chat(c.req.query("item"))));
   // New chat, with your agent or another one: from the desk's own window or your paired phone only, as it changes your agent.
   app.post("/api/asks/new", (c) => {
     const fresh = Effect.gen(function* () {

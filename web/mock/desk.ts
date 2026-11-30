@@ -5017,7 +5017,11 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
   }
   if (route === "GET /api/inflight") return inflight();
   if (route === "POST /api/coordinator/wake") return { ok: true };
-  if (route === "GET /api/asks") return asksView();
+  if (route === "GET /api/asks") {
+    const item = url.searchParams.get("item");
+    const v = asksView();
+    return item ? { ...v, asks: v.asks.filter((a) => a.item_id === item) } : v;
+  }
   // New chat, as Desk.newChat: another agent becomes yours, and the asks it hadn't answered are let go.
   if (route === "POST /api/asks/new") {
     if (!setting("agent.coordinator")) throw new HttpError(409, "your agent is off: Settings → Agent");

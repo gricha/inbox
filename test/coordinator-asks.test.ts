@@ -303,6 +303,23 @@ test(
   },
 );
 
+test("the chat on an item shows only the asks about it; with none, an empty chat", posix, async (c) => {
+  const t = await coordinated(c);
+  const api = asking(t);
+  const a = ((await (await api.ask({ text: "is it ready?", item_id: "web#3" })).json()) as { ask: Ask }).ask;
+  const b = ((await (await api.ask({ text: "what's first today?" })).json()) as { ask: Ask }).ask;
+  assert.deepEqual(
+    (await api.list(a.item_id!)).asks.map((x) => x.id),
+    [a.id],
+  );
+  assert.deepEqual((await api.list("acme/other#1")).asks, []);
+  assert.deepEqual(
+    (await api.list()).asks.map((x) => x.id),
+    [a.id, b.id],
+    "without an item, every ask",
+  );
+});
+
 test("an ask comes only from the desk's own window, and only while the coordinator is on", posix, async (c) => {
   const t = await coordinated(c);
   const api = asking(t);

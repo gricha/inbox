@@ -4500,8 +4500,8 @@ export class Desk {
     return item === undefined ? all : all.filter((a) => a.item_id === item);
   }
 
-  // Your chat as it stands: the asks since New chat, what your agent is doing and how it runs.
-  chat(): AsksView {
+  // Your chat as it stands: the asks since New chat (only those about `item`, given one), what your agent is doing and how it runs.
+  chat(item?: string): AsksView {
     const all = this.asks();
     const after = str(this.store.get("chat_after"));
     // The last ask of the chat before, or none: every ask kept is this chat's once that one's no longer kept.
@@ -4510,7 +4510,7 @@ export class Desk {
     return {
       ...(models && { models }),
       on: this.settings["agent.coordinator"],
-      asks: all.slice(from),
+      asks: all.slice(from).filter((a) => item === undefined || a.item_id === item),
       coordinator: this.yourAgent.view(),
       options: this.yourAgent.options(),
     };

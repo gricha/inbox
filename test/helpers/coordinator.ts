@@ -280,6 +280,7 @@ export function asking(t: Awaited<ReturnType<typeof coordinated>>) {
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
       }),
-    list: async () => (await app.request("http://127.0.0.1:49401/api/asks")).json() as Promise<AsksView>,
+    list: async (item?: string) =>
+      (await app.request(`http://127.0.0.1:49401/api/asks${item ? `?item=${encodeURIComponent(item)}` : ""}`)).json() as Promise<AsksView>,
   };
 }
