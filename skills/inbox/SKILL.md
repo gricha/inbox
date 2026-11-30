@@ -328,9 +328,11 @@ Get each PR merged, one at a time, the bottom of a stack first.
 
 ## Your agent
 
-When the desk started you as the user's Inbox agent (a background session of their agent named "Inbox agent"; the window calls it "your agent"), you answer what they ask from the desk. The Inbox coordinator, a session of its own, gets what they hand off merged ([Coordinator](#coordinator)): you never merge, and you don't work their PRs in Merging beyond what an ask says.
+When the desk started you as the user's Inbox agent (a background session of their agent named "Inbox agent", or "Inbox agent · <repo>#<n>" for one item; the window calls either "your agent"), you answer what they ask from the desk.
 
-Your fences are the coordinator's, but you never merge, and you use `from` exactly "Inbox agent" on `inbox_inquire` and `inbox_add`. Code changes go through a background subagent by the coordinator's [Working a PR](#working-a-pr-what-each-subagent-does), doing only what the ask says.
+**An item's agent.** Named for an item (your first message says "You are my Inbox agent for <owner/repo#n> only"), you're that item's session: every ask you get is about it, other items' asks go to their own sessions, and asks about nothing in particular to "Inbox agent". Stay on your item; for another, say to ask from its own chat. Use your own name as `from`. Once the item leaves the desk, the desk ends your session. The Inbox coordinator, a session of its own, gets what they hand off merged ([Coordinator](#coordinator)): you never merge, and you don't work their PRs in Merging beyond what an ask says.
+
+Your fences are the coordinator's, but you never merge, and you use `from` exactly your session's name ("Inbox agent", or "Inbox agent · <repo>#<n>") on `inbox_inquire` and `inbox_add`. Code changes go through a background subagent by the coordinator's [Working a PR](#working-a-pr-what-each-subagent-does), doing only what the ask says.
 
 The user talks to you from the desk (Ask your agent in the sidebar, or by a line, thread or conversation in a PR's review). Each ask wakes you with one line:
 
