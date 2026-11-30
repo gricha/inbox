@@ -1801,6 +1801,28 @@ test("an event automation whose run failed waits half an hour before its next, a
   assert.equal(fake.calls(), 2, "then it runs, on what landed meanwhile too");
 });
 
+test("an event automation whose run failed on the agent runs again at once when you switch your agent", async (c) => {
+  if (unixOnly(c)) return;
+  const fake = fakeClaude(c);
+  fake.fail();
+  const t = await setup([myPr(1, { ci: "green" })], { settings: { "policy.judge": false, "notify.quiet": "" } });
+  c.after(t.cleanup);
+  await runFx(t.desk.sync());
+  runSync(t.desk.automations.set("w", { name: "Watch", events: ["ci", "pushed"], prompt: "look" }, true));
+  moved(t, { "acme/web#1": { ci: "red" } });
+  await runFx(t.desk.sync());
+  await settled(t);
+  assert.equal(fake.calls(), 1);
+  moved(t, { "acme/web#1": { ci: "green" } });
+  await runFx(t.desk.sync());
+  await settled(t);
+  assert.equal(fake.calls(), 1, "held");
+  assert.equal(runsOf(t, "w").length, 1);
+  runSync(t.desk.putSettings({ set: { "agent.harness": "opencode" } }));
+  await settled(t);
+  assert.equal(runsOf(t, "w").length, 2, "it runs again on the new agent without waiting");
+});
+
 // A plugin's own, as a plugin's file declares it: the desk runs it as yours, and you only switch it.
 const TIDY = {
   id: "tidy-pings",

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
 import type { IssueDeps } from "../src/desk.ts";
+import { ClaudeApiError } from "../src/errors.ts";
 import {
   buildIssuePrompt,
   buildScreenPrompt,
@@ -231,14 +232,15 @@ test("past the screen, Claude Code reads your clone with Read, Grep and Glob onl
 });
 
 // The desk with fake issue deps: each run answers with `answer()`, and counts.
-async function desk(c: TestContext, answer: (it: Item) => IssueReview) {
+async function desk(c: TestContext, answer: (it: Item) => IssueReview | ClaudeApiError) {
   let runs = 0;
   const issues: IssueDeps = {
     fetch: () => Effect.succeed(text()),
     generate: (it) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         runs++;
-        return answer(it);
+        const r = answer(it);
+        return r instanceof ClaudeApiError ? Effect.fail(r) : Effect.succeed(r);
       }),
     clone: () => null,
   };
@@ -276,6 +278,17 @@ test("an issue on the desk gets its pre-review in the background, once for its v
   const d = runSync(t.desk.item("api#9"));
   assert.equal(d.issue_ai?.summary, "Empty lists crash");
   assert.equal(d.issue_ai_state, null);
+});
+
+test("an issue whose pre-review failed on the agent tries again at once when you switch your agent", async (c) => {
+  let down = true;
+  const t = await desk(c, (it) => (down ? new ClaudeApiError({ message: "You've hit your usage limit" }) : written(it)));
+  await until(() => !t.desk.issueRuns.size && t.runs() === 1);
+  assert.match(t.desk.issueFailure("acme/api#9")?.error ?? "", /usage limit/);
+  down = false;
+  await run(t.desk.putSettings({ set: { "agent.harness": "codex" } }));
+  await until(() => !t.desk.issueRuns.size && t.runs() === 2);
+  assert.equal(runSync(t.desk.item("api#9")).issue_ai?.summary, "Empty lists crash");
 });
 
 test("a flagged issue says so in its row, stands down, and Block mutes its author's items; nothing on GitHub", async (c) => {

@@ -98,6 +98,24 @@ test("a bot's PR the bot-pr rule hides is read too, and stays hidden only when n
   assert.equal(bucket("acme/api#4"), "hide");
 });
 
+test("a read that failed on the agent runs again at once when you switch your agent", posix, async (c) => {
+  const fake = fakeClaude(c);
+  const t = await setup([claudePr()], { settings: QUIET });
+  c.after(t.cleanup);
+  await run(t.desk.sync());
+  await idle(t.desk);
+  await until(() => !t.desk.attributions.running && t.desk.attributions.retryAt > 0);
+  assert.equal(fake.calls(), 1, "no answer.json: it failed");
+  fake.say([{ id: "acme/api#1", person: "Dana Quinn" }]);
+  // Away and back: the fake is Claude, and the switch is what retries.
+  runSync(t.desk.putSettings({ set: { "agent.harness": "opencode" } }));
+  await idle(t.desk);
+  await until(() => !t.desk.attributions.running);
+  runSync(t.desk.putSettings({ set: { "agent.harness": "claude-code" } }));
+  await settled(t);
+  assert.equal(runSync(t.desk.item("acme/api#1")).card.by, "Dana Quinn");
+});
+
 test("what the light model answers is a login or a name, never a sentence", () => {
   assert.equal(personOf("@dana"), "@dana");
   assert.equal(personOf(" Dana Quinn "), "Dana Quinn");

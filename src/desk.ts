@@ -985,7 +985,7 @@ export class Desk {
     });
   }
 
-  // What failed on the agent (AI reviews, the judge) tries again now instead of after its
+  // What failed on the agent (AI reviews, the judge, urgency, issue pre-reviews, automations, attribution) tries again now instead of after its
   // backoff. `only`: just what failed with this error, e.g. NOT_LOGGED_IN once another call shows the login works again.
   retryAgents(only?: string): void {
     const hit = (m: string | null | undefined) => !only || !!m?.endsWith(only);
@@ -1009,6 +1009,24 @@ export class Desk {
       this.urgency.held = null;
       any = true;
     }
+    let issues = false;
+    for (const [id, f] of this.store.byPrefix("issue_fail:"))
+      if (hit(f.error)) {
+        this.store.unset(`issue_fail:${id}`);
+        issues = true;
+      }
+    let automations = false;
+    for (const [id, h] of this.automations.held)
+      if (hit(h.why)) {
+        this.automations.held.delete(id);
+        automations = true;
+      }
+    if (issues) this.pumpIssues();
+    if (automations) {
+      this.automations.pump();
+      this.automations.tick();
+    }
+    if (this.attributions.retry(only)) this.attributions.pump();
     if (!any || !only) return; // a settings change pumps everything itself
     this.log("the agent works again: retrying what failed on its login");
     this.changed();

@@ -71,6 +71,7 @@ export class Attributions {
   desk: Host;
   running = false;
   retryAt = 0;
+  error: string | null = null;
   timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(desk: Host) {
@@ -168,6 +169,7 @@ export class Attributions {
       // One it left out reads as none, kept for this description so it isn't asked again until it changes.
       for (const it of batch) desk.store.set(`attribution:${it.id}`, { key: this.key(it), person: said.get(it.id) ?? "", at });
       desk.log(`attribution: the light model read ${[...said.values()].filter(Boolean).length} of ${batch.length} bot PRs' requesters`);
+      this.error = null;
       desk.changed();
     }).pipe(
       Effect.catchDefect((e) =>
@@ -195,8 +197,17 @@ export class Attributions {
 
   failed(e: unknown): void {
     this.retryAt = Date.now() + BACKOFF;
+    this.error = messageOf(e);
     if (!agentDown(e)) report(e, "attribution");
     this.desk.log(`attribution failed: ${messageOf(e)}`);
+  }
+
+  // Its backoff ends now when its last failure ended with `only`, or whatever failed when there's none.
+  retry(only?: string): boolean {
+    if (!this.retryAt || (only && !this.error?.endsWith(only))) return false;
+    this.retryAt = 0;
+    clearTimeout(this.timer);
+    return true;
   }
 
   stop(): void {
