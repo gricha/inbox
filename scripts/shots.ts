@@ -5353,6 +5353,17 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // The items whose own agent runs, under Run your agent: each a link to its review, the working one said so.
+    name: "settings-agent-items",
+    go: async (page) => {
+      await at("#/settings/agent")(page);
+      const row = page.locator("#s-agent .s-status", { hasText: "Item agents" });
+      await row.scrollIntoViewIfNeeded();
+      const text = (await row.textContent()) ?? "";
+      if (!text.includes("notes-app#12 (working), api#4154.")) failures.push(`settings-agent-items: the row reads ${JSON.stringify(text)}`);
+    },
+  },
+  {
     // Codex chosen: the status row and Connect name it, sorting and reviewing say Codex, your agent stays Claude Code's.
     name: "settings-agent-codex",
     writes: true,

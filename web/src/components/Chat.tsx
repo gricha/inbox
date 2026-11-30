@@ -130,7 +130,7 @@ export function Chat({
     setStarting(true);
     setError(null);
     type Got = { view: AsksView } | { wants: SetupAgent };
-    const start = Effect.map(api.newChat(agent), (v): Got => ({ view: v }));
+    const start = Effect.map(api.newChat(agent, about.item ?? undefined), (v): Got => ({ view: v }));
     const ready =
       agent && agent !== view.options.agent
         ? Effect.flatMap(again ? api.checkSetup() : api.setup(), (s) => {
@@ -197,7 +197,8 @@ export function Chat({
             "Your agent"
           )}
         </h2>
-        <p className="chat-about" title={about.item ?? undefined}>
+        {/* Whose session it is: an item's asks go to its own agent. */}
+        <p className="chat-about" title={about.item ? `${view?.session ?? shortId(about.item)}: this item's own session` : undefined}>
           {about.item && shortId(about.item)}
         </p>
         {about.item && !review && (

@@ -425,6 +425,27 @@ const AFTER: Record<string, (p: PartProps) => ReactNode> = {
       </div>
     );
   },
+  // The items whose own agent runs now: each ask about an item goes to that item's session.
+  "agent.coordinator": ({ view }) =>
+    view.item_agents.length > 0 && (
+      <div className="setting s-status">
+        <div className="s-label-col">
+          <p className="s-label">Item agents</p>
+          <p className="s-help">
+            {view.item_agents.map((a, i) => (
+              <Fragment key={a.item}>
+                {i > 0 && ", "}
+                <a href={`#/review/${encodeURIComponent(a.item)}`} title={a.name}>
+                  {a.item.replace(/^[^/]+\//, "")}
+                </a>
+                {a.status === "busy" || a.status === "shell" ? " (working)" : a.status === "waiting" ? " (waiting on a permission)" : ""}
+              </Fragment>
+            ))}
+            . Each runs its item's asks, up to 5 at once; the least recently used idle one stops for a sixth and resumes on its next ask.
+          </p>
+        </div>
+      </div>
+    ),
 };
 
 // A view's own head under the page's: its name and one line.
