@@ -678,7 +678,7 @@ interface AskPlace {
   about: { url: string; whose: "mine" | "theirs" | "issue"; merging: boolean; state: "open" | "closed" | "merged" } | null;
   head: string | null; // the PR's head at the last sync
   base: string | null; // removed lines are numbered there
-  push: { repo: string; branch: string } | null; // only your own open PR
+  push: { repo: string; branch: string; granted?: true } | null; // your own open PR, or someone else's you allowed pushes to (granted)
   fix: { repo: string; base: string } | null; // Make PR with fix: a new branch off base and a draft PR in repo
 }
 
@@ -1458,6 +1458,7 @@ An ask is your words to your agent (`POST /api/ask`, Ask your agent in the windo
 - **The cap:** 5 live item agents. A new one past it lets the least recently used idle one go: its process stops, its saved session stays, and its next ask resumes it. One working, or with an ask of the last half hour unanswered, is kept; the next sync looks again.
 - **Cleanup:** once its item leaves the desk (gone, merged, closed or done) and it's idle, its session is stopped, its kv dropped and its folder removed, on each sync. The coordinator and your agent are never touched.
 - **New chat** on an item (`POST /api/asks/new` with `item`) restarts that item's session only; the general New chat restarts only your agent's.
+- **Push grant:** on someone else's open PR whose branch is in its own repo (not a fork), the chat's **Allow pushes to this PR** lets its agent push to that branch (kv `push_grant:<id>`, `{ at, by: "you" }`; `POST`/`DELETE /api/items/:id/push`, from the desk's window only: 403 otherwise, 409 on a PR that can't take one). `inbox_ask` then says `Push: yes, you allowed pushes to this PR: …` (`push.granted`); it never allows a comment, review or merge. Its agent may ask with `inbox_inquire` ("Allow pushes to <pr>?", `item` the PR, an option `Allow`): your Allow from the window sets the grant (`Inquiry.push`). The agent never sets one. A grant goes when its item leaves the desk, with the agent.
 
 `agent.coordinator` off refuses it. One that isn't started and won't start is a 502, and the ask is dropped. `inbox_answer` stores the answer on the ask, updates the views and, on its first answer, notifies you with its first paragraph (`notify.enabled`, outside `notify.quiet`).
 
