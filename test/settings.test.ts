@@ -279,7 +279,7 @@ test("what sorts and reviews, and your agent, name the agent you chose", () => {
   assert.equal(codex.get("agent.harness")!.help, "Sorts your desk and reviews PRs ahead of time, on your own login.");
   assert.equal(
     codex.get("agent.coordinator")!.help,
-    "Two Codex sessions: one answers Ask your agent, the other gets what you hand off merged.",
+    "Codex sessions: one merges your hand-offs, one answers Ask your agent, and one per item you ask about.",
   );
   assert.match(codex.get("agent.coordinator_bypass")!.help!, /^No sandbox and no approvals/);
 });

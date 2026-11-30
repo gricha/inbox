@@ -355,6 +355,14 @@ export interface SettingsView {
   // Paused after failures in a row (an expired login): why, and when it tries again. Shown once in Settings, not per PR.
   paused: { ai: { why: string; until: string } | null };
   judge: JudgeStatus;
+  item_agents: ItemAgent[]; // the live sessions of items you asked about, latest used first
+}
+
+// An item's own agent session, while it's live (Desk.itemAgents): the cap lets the least recently used idle one go.
+export interface ItemAgent {
+  item: string;
+  name: string;
+  status: CoordinatorView["status"];
 }
 
 // A device paired over Tailscale: a browser holds its token in a cookie, a machine's agents in their MCP config, a phone in
@@ -1425,13 +1433,15 @@ export interface Work extends Job {
   from?: string; // an answer's: the session that asked
 }
 
-// The desk's two background sessions, as claude.ai and `claude agents` name them: the coordinator gets what you hand off
-// merged, your agent answers what you ask it. The window calls either "your agent".
+// The desk's background sessions, as claude.ai and `claude agents` name them: the coordinator gets what you hand off
+// merged, your agent answers what you ask it, and an item's agent ("Inbox agent · web#3") what you ask about that item.
+// The window calls each "your agent".
 export const COORDINATOR_NAME = "Inbox coordinator";
 export const AGENT_NAME = "Inbox agent";
 // The coordinator's name before the rename to Inbox, which its questions from then, and a session that follows the old skill, still give.
 const OLD_COORDINATOR_NAME = "Review Desk coordinator";
-export const isCoordinator = (from: string): boolean => from === COORDINATOR_NAME || from === OLD_COORDINATOR_NAME || from === AGENT_NAME;
+export const isCoordinator = (from: string): boolean =>
+  from === COORDINATOR_NAME || from === OLD_COORDINATOR_NAME || from === AGENT_NAME || from.startsWith(`${AGENT_NAME} \u00b7 `);
 
 // The background Claude Code session the desk starts and wakes (README → Coordinator).
 export interface CoordinatorView {
@@ -1959,6 +1969,7 @@ export interface HeldNoteView {
 // GET /api/asks
 export interface AsksView {
   on: boolean; // the coordinator setting: off, nothing is sent
+  session: string; // whose session it is: "Inbox agent", or an item's own ("Inbox agent · web#3")
   asks: Ask[]; // oldest first
   coordinator: CoordinatorView; // what it's doing, for an ask that waits on its answer
   options: AgentOptions;

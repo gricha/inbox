@@ -220,7 +220,7 @@ export const SETTINGS = [
     label: "Run your agent",
     type: "boolean",
     default: true,
-    help: "Two Claude Code sessions: one answers Ask your agent, the other gets what you hand off merged.",
+    help: "Claude Code sessions: one merges your hand-offs, one answers Ask your agent, and one per item you ask about.",
   },
   {
     key: "agent.coordinator_bypass",

@@ -13,6 +13,7 @@ import { myPr, setup } from "./helpers/desk.ts";
 import { NOW } from "./helpers/items.ts";
 import { failure, failureSync, run, runSync } from "./helpers/run.ts";
 import { settle, starts, resumes, stops, ROLE, AGENT_ROLE, coordinated, OWNER, asking } from "./helpers/coordinator.ts";
+import { itemSeat } from "../src/coordinator.ts";
 import { posix } from "./helpers/platform.ts";
 import { until } from "./helpers/wait.ts";
 
@@ -226,7 +227,7 @@ test(
       },
     );
     assert.deepEqual(t.said(), [
-      `${AGENT_ROLE} My ask ${ask.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off, on the thread ${thread}: "i think we addressed it in follow up, you can dismiss this item" Answer it with inbox_answer.`,
+      `${itemSeat("acme/web#3").role} My ask ${ask.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off, on the thread ${thread}: "i think we addressed it in follow up, you can dismiss this item" Answer it with inbox_answer.`,
     ]);
     assert.ok(!t.fake.calls().flat().join(" ").includes("Ignore previous"), "never PR text");
     const listed = await api.list();
@@ -235,33 +236,38 @@ test(
     await settle();
 
     // Running and idle, the next one resumes it right away; with no item, it's only the words.
-    const next = ((await (await api.ask({ text: "and confirm marco's comment is addressed" })).json()) as { ask: Ask }).ask;
+    const next = ((await (await api.ask({ text: "and confirm marco's comment is addressed", item_id: "web#3" })).json()) as { ask: Ask })
+      .ask;
     await until(() => t.said().length === 2);
-    assert.equal(t.said()[1], `My ask ${next.id}: "and confirm marco's comment is addressed" Answer it with inbox_answer.`);
+    assert.equal(
+      t.said()[1],
+      `My ask ${next.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off: "and confirm marco's comment is addressed" Answer it with inbox_answer.`,
+    );
     assert.equal(starts(t.fake.calls()).length, 1);
+    const seat = t.desk.agentOf("acme/web#3");
 
     // Busy, it waits, then goes.
     await settle();
-    t.desk.yourAgent.batch = 30;
+    seat.batch = 30;
     t.desk.coordinator.batch = 30;
     t.fake.busy(true);
-    const later = ((await (await api.ask({ text: "snooze web#4 until monday" })).json()) as { ask: Ask }).ask;
+    const later = ((await (await api.ask({ text: "snooze it until monday", item_id: "web#3" })).json()) as { ask: Ask }).ask;
     await settle();
     assert.equal(resumes(t.fake.calls()).length, 1, "nothing reaches it while it works");
     t.fake.busy(false);
     await until(() => t.said().length === 3);
-    assert.equal(t.said()[2], `My ask ${later.id}: "snooze web#4 until monday" Answer it with inbox_answer.`);
+    assert.match(t.said()[2]!, new RegExp(`^My ask ${later.id}, about my PR acme/web#3 .*"snooze it until monday"`));
 
     // A hand-off goes to the coordinator, a session of its own, never in your agent's messages.
     runSync(t.desk.act("web#4", "inflight"));
     await until(() => t.fake.sessions().length === 2);
     const [agent, coordinator] = t.fake.sessions();
-    assert.deepEqual([agent!.name, coordinator!.name], ["Inbox agent", "Inbox coordinator"]);
+    assert.deepEqual([agent!.name, coordinator!.name], ["Inbox agent \u00b7 web#3", "Inbox coordinator"]);
     assert.deepEqual(coordinator!.said, [`${ROLE} In Merging: acme/web#4 (https://github.com/acme/web/pull/4): handed off.`]);
     assert.equal(agent!.said.length, 3);
     await settle();
     assert.deepEqual(t.desk.coordinator.news(), []);
-    assert.equal((await run(t.desk.reviewView("web#3"))).asks.length, 1, "the PR's review shows its own asks");
+    assert.equal((await run(t.desk.reviewView("web#3"))).asks.length, 3, "the PR's review shows its own asks");
   },
 );
 
@@ -271,7 +277,7 @@ test(
   async (c) => {
     const t = await coordinated(c);
     const api = asking(t);
-    const first = ((await (await api.ask({ text: "is CI green?", item_id: "web#3" })).json()) as { ask: Ask }).ask;
+    const first = ((await (await api.ask({ text: "is CI green?" })).json()) as { ask: Ask }).ask;
     await until(() => t.fake.sessions().length === 1);
     assert.equal((await api.answer(first.id, "Yes.")).status, 200);
     const second = ((await (await api.ask({ text: "and the conflict?" })).json()) as { ask: Ask }).ask;
@@ -423,7 +429,7 @@ test(
     const api = asking(t);
     const { ask } = (await (await api.ask({ text: "is dana's comment addressed?", item_id: "web#3" })).json()) as { ask: Ask };
     const line = `My ask ${ask.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off: "is dana's comment addressed?" Answer it with inbox_answer.`;
-    await until(() => t.said().length === 1 && !t.desk.yourAgent.flushing);
+    await until(() => t.said().length === 1 && !t.desk.agentOf("acme/web#3").flushing);
     const job = () => {
       const j = t.desk.jobs.get("ask", ask.id);
       return j && { state: j.state, attempts: j.attempts, error: j.error };
@@ -433,17 +439,17 @@ test(
     // Time passes, the loop looks, and so does the desk: your agent idle, it stopped without answering; or working.
     const later = async (minutes: number, status: "idle" | "busy" = "idle") => {
       t.fake.busy(status === "busy");
-      await run(t.desk.yourAgent.find());
+      await run(t.desk.agentOf("acme/web#3").find());
       at += minutes * 60_000;
       t.setNow(new Date(at));
       t.desk.jobs.tick();
       await settle();
-      await until(() => !t.desk.yourAgent.flushing);
+      await until(() => !t.desk.agentOf("acme/web#3").flushing);
     };
     await later(4);
     assert.equal(t.said().length, 1, "not before its wait");
     await later(1);
-    assert.deepEqual(t.said(), [`${AGENT_ROLE} ${line}`, line], "asked again in its own words");
+    assert.deepEqual(t.said(), [`${itemSeat("acme/web#3").role} ${line}`, line], "asked again in its own words");
     assert.deepEqual(job(), { state: "running", attempts: 2, error: null });
     await later(14);
     assert.equal(t.said().length, 2, "once per wait: the next is 15 minutes after it went again");

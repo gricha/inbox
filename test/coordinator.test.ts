@@ -6,15 +6,24 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Effect } from "effect";
-import { activityOf, askLine, NO_REVIEW, sayingOf, transcriptPath, trustClaude, trustCodex, wakeFor } from "../src/coordinator.ts";
+import {
+  activityOf,
+  askLine,
+  itemSeat,
+  NO_REVIEW,
+  sayingOf,
+  transcriptPath,
+  trustClaude,
+  trustCodex,
+  wakeFor,
+} from "../src/coordinator.ts";
 import { Desk } from "../src/desk.ts";
 import { createApp } from "../src/server.ts";
 import type { Ask, AskLines, AskPlace } from "../src/types.ts";
 import { myPr, reviewAsk, setup } from "./helpers/desk.ts";
 import { hoursAgo, makeItem, NOW } from "./helpers/items.ts";
 import { run, runSync } from "./helpers/run.ts";
-import { alive, settle, starts, resumes, stops, ROLE, AGENT_ROLE, coordinated, asking, OWNER } from "./helpers/coordinator.ts";
+import { alive, settle, starts, resumes, stops, ROLE, coordinated, asking, OWNER, stubAgents } from "./helpers/coordinator.ts";
 import { posix } from "./helpers/platform.ts";
 import { until } from "./helpers/wait.ts";
 
@@ -471,7 +480,7 @@ test("a line ask keeps its lines and wakes the coordinator with where they are b
   await until(() => t.said().length === 1);
   assert.equal(
     t.said()[0],
-    `${AGENT_ROLE} My ask ${ask.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off, on lines 20-23 of its diff (inbox_ask ${ask.id} says where): "why only between batches?" Answer it with inbox_answer.`,
+    `${itemSeat("acme/web#3").role} My ask ${ask.id}, about my PR acme/web#3 (https://github.com/acme/web/pull/3), not handed off, on lines 20-23 of its diff (inbox_ask ${ask.id} says where): "why only between batches?" Answer it with inbox_answer.`,
   );
   assert.ok(!t.fake.calls().flat().join(" ").includes("ignore that"), "never the file's name");
 });
@@ -482,8 +491,9 @@ async function telling(c: TestContext, items = [myPr(3), myPr(4), reviewAsk(7, {
   c.after(t.cleanup);
   await run(t.desk.sync());
   const told: string[] = [];
-  t.desk.yourAgent.tell = (line: string) => Effect.sync(() => (told.push(line), Effect.void));
-  t.desk.yourAgent.saved = () => ({ id: "c0ffee01" });
+  stubAgents(t.desk, (line) => {
+    told.push(line);
+  });
   t.desk.coordinator.wake = () => {}; // a hand-off's news isn't what these are about
   const merged = async (id: string) => {
     const it = t.gh.items.get(id)!;

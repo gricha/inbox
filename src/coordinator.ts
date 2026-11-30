@@ -142,23 +142,28 @@ const turnKind = (agent: "codex" | "opencode"): TurnKind => {
 };
 
 // Every message is one line of ids, URLs, kinds and the owner's asks: never PR text, and an argument cmd.exe can pass (claudeSpawn).
-// The desk runs two seats, each its own background session with its own folder and saved state: the coordinator gets
-// news on PRs in Merging, your agent gets your asks. Each answers its own questions' answers. Apart, so a merge it's busy
-// with never holds up a question, and the other way round.
+// The desk runs seats, each its own background session with its own folder and saved state: the coordinator gets news on
+// PRs in Merging, your agent gets your asks, and each item you ask about gets an agent of its own (itemSeat()). Each
+// answers its own questions' answers. Apart, so a merge it's busy with never holds up a question, nor one PR's ask another's.
 export interface Seat {
   name: string; // the session's name in claude agents and on claude.ai
   dir: string; // its folder in the desk's home
   role: string; // what its first message starts with
-  key: string; // its Claude Code session; [key]_codex and [key]_opencode its others'
+  key: string; // its Claude Code session
+  own: { codex: string; opencode: string }; // its Codex and OpenCode sessions
+  usage: string; // where its transcripts were last read to
   news: string; // what changed on PRs in Merging, until delivered
-  asks: string; // your asks and answers it hasn't been told yet, as their lines
+  asks: string; // your asks and answers it hadn't been told yet, as their lines
   error: string; // why it last couldn't run; kept so a desk restart doesn't notify again
+  item?: string; // the item it's the agent of
 }
 export const MERGING: Seat = {
   name: COORDINATOR_NAME,
   dir: "coordinator",
   role: "You are my Inbox coordinator: the desk keeps you running and wakes you with a message when something changes on a PR in Merging. Follow the Coordinator section of the inbox skill.",
   key: "coordinator_bg", // "coordinator" holds the old desk-run coordinator's state
+  own: { codex: "coordinator_codex", opencode: "coordinator_opencode" },
+  usage: "coordinator_bg_usage",
   news: "coordinator_news",
   asks: "coordinator_asks",
   error: "coordinator_error",
@@ -168,20 +173,44 @@ export const AGENT: Seat = {
   dir: "agent",
   role: "You are my Inbox agent: the desk keeps you running and wakes you with a message when I ask you something in the desk. Follow the Your agent section of the inbox skill.",
   key: "agent_bg",
+  own: { codex: "agent_bg_codex", opencode: "agent_bg_opencode" },
+  usage: "agent_bg_usage",
   news: "agent_news",
   asks: "agent_asks",
   error: "agent_error",
 };
-const sessionKey = (seat: Seat, own: "codex" | "opencode" | null) =>
-  own === "codex"
-    ? seat === MERGING
-      ? "coordinator_codex"
-      : `${seat.key}_codex`
-    : own === "opencode"
-      ? seat === MERGING
-        ? "coordinator_opencode"
-        : `${seat.key}_opencode`
-      : seat.key;
+// An item's agent's kv, each `<prefix><item id>`, so it's pruned with the item.
+export const ITEM_SEAT = {
+  key: "agent_bg:",
+  codex: "agent_codex:",
+  opencode: "agent_opencode:",
+  usage: "agent_usage:",
+  news: "agent_news:",
+  asks: "agent_asks:",
+  error: "agent_error:",
+} as const;
+// What its name says: owner/repo#n without the owner, as the window shows it; `from` on inbox_inquire takes 60 characters.
+export function itemAgentName(id: string): string {
+  const full = `${AGENT_NAME} \u00b7 ${id.replace(/^[^/]+\//, "")}`;
+  return full.length <= 60 ? full : `${AGENT_NAME} \u00b7 \u2026${id.slice(id.lastIndexOf("#"))}`;
+}
+// The agent of one item: asks about it go to it alone, in a folder of its own under the agent's.
+export function itemSeat(id: string): Seat {
+  const name = itemAgentName(id);
+  return {
+    name,
+    dir: path.join("agent", "items", id.replaceAll(/[^\w.-]/g, "+")),
+    role: `You are my Inbox agent for ${id} only: the desk keeps you running and wakes you with a message when I ask you something about it in the desk. Follow the Your agent section of the inbox skill, and use from "${name}" on inbox_inquire and inbox_add.`,
+    key: ITEM_SEAT.key + id,
+    own: { codex: ITEM_SEAT.codex + id, opencode: ITEM_SEAT.opencode + id },
+    usage: ITEM_SEAT.usage + id,
+    news: ITEM_SEAT.news + id,
+    asks: ITEM_SEAT.asks + id,
+    error: ITEM_SEAT.error + id,
+    item: id,
+  };
+}
+const sessionKey = (seat: Seat, own: "codex" | "opencode" | null) => (own ? seat.own[own] : seat.key);
 const PR = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 const PERMISSION = { bypass: "bypassPermissions", default: "default" } as const;
 type Mode = keyof typeof PERMISSION;
@@ -449,7 +478,8 @@ export class Coordinator {
 
   view(): CoordinatorView {
     const s = this.saved();
-    if (s && !s.url && this.on && !this.own && Date.now() - this.checked > FRESH) this.flush();
+    // An item's agent only while the desk runs it: a read of one the cap let go mustn't start it.
+    if (s && !s.url && this.on && !this.own && (!this.seat.item || this.ticker) && Date.now() - this.checked > FRESH) this.flush();
     const own = this.turn ? "busy" : s ? "idle" : null; // nothing of Codex's or OpenCode's runs between its turns
     return {
       on: this.on,
@@ -557,7 +587,7 @@ export class Coordinator {
   tally(): void {
     if (!this.session || this.desk.stopped) return;
     const dir = path.dirname(transcriptPath(this.session));
-    const key = `${this.seat.key}_usage`;
+    const key = this.seat.usage;
     const was: Readonly<Record<string, number>> = Result.getOrElse(decode(TALLY, this.desk.store.get(key)), () => ({}));
     const files = Result.getOrElse(Result.try({ try: () => fs.readdirSync(dir), catch: () => [] }), () => []);
     const now: Record<string, number> = {};
@@ -608,9 +638,59 @@ export class Coordinator {
     if (this.timer) clearTimeout(this.timer);
     if (this.ticker) clearInterval(this.ticker);
     if (this.watching) clearInterval(this.watching);
+    if (this.following) clearInterval(this.following);
     this.timer = null;
     this.ticker = null;
     this.watching = null;
+    this.following = null;
+  }
+
+  // Let go for another item's (the cap): its process stops, its saved session stays, so its next ask resumes it.
+  release(): void {
+    this.close();
+    this.halting(!this.own && !!this.saved(), Effect.void);
+  }
+
+  // Its item left the desk: its process stops, and its session and folder go.
+  retire(): void {
+    this.close();
+    const own = this.own;
+    const seat = this.seat;
+    this.halting(
+      !own && !!this.saved(),
+      Effect.sync(() => {
+        for (const k of [seat.key, seat.own.codex, seat.own.opencode, seat.usage, seat.news, seat.asks, seat.error])
+          this.desk.store.unset(k);
+        fs.rmSync(path.join(this.desk.home, seat.dir), { recursive: true, force: true });
+      }),
+    );
+  }
+
+  // What's in flight ends, then its process stops (one it had: a look finds it in its folder), then `after`.
+  halting(had: boolean, after: Effect.Effect<void>): void {
+    const flushing = this.flushing;
+    const go = Effect.gen({ self: this }, function* () {
+      if (flushing) yield* Effect.promise(() => flushing);
+      if (this.turn) kill(this.turn);
+      const a = had ? yield* this.find() : null;
+      if (a) yield* this.halt(a);
+    });
+    // `after` runs even when the stop fails (claude gone): a retired seat's state mustn't be retried every sync.
+    this.stopping = this.fork(
+      go.pipe(
+        Effect.catch((e) =>
+          Effect.sync(() => {
+            this.desk.log(`coordinator: ${e.message}`);
+          }),
+        ),
+        Effect.ensuring(after),
+      ),
+    );
+  }
+
+  // A run or turn in flight, or something to tell it: not one to let go.
+  get busy(): boolean {
+    return !!this.flushing || !!this.turn || this.asks().length > 0;
   }
 
   // Turned off in Settings: stopped, its history kept for when it's turned on again.
@@ -708,7 +788,7 @@ export class Coordinator {
       if (stopping) yield* Effect.promise(() => stopping);
       if (!this.on) return;
       // Your agent, never started and asked nothing: nothing to look for.
-      if (this.seat === AGENT && !this.saved() && !this.news().length && !this.asks().length && !this.asked) return;
+      if (this.seat !== MERGING && !this.saved() && !this.news().length && !this.asks().length && !this.asked) return;
       const own = this.own;
       if (own) {
         yield* this.runOwn(own);
@@ -730,7 +810,7 @@ export class Coordinator {
       const NAME = this.seat.name;
       // One started under its name from before the rename to Inbox goes on as a copy under the new one, as a switch does.
       const switching =
-        changing || (this.seat === MERGING && !!a?.name && a.name !== NAME && isCoordinator(a.name) && a.name !== AGENT_NAME);
+        changing || (this.seat === MERGING && !!a?.name && a.name !== NAME && isCoordinator(a.name) && !a.name.startsWith(AGENT_NAME));
       // A copy may not keep its original's name and Remote Control, so the switch passes them again.
       const resume = a ? ["--resume", a.sessionId, "--bg", ...(switching ? ["--name", NAME, "--remote-control", NAME, ...flags] : [])] : [];
       // Stuck on a permission prompt is why bypass gets turned on: it switches now, and the copy gets a turn to carry on.
@@ -759,7 +839,8 @@ export class Coordinator {
           if (answered) yield* Effect.ignore(this.desk.answerRead(answered)); // this wake is how it reads your answer
         }
         this.saw("busy"); // it has a turn now; the next look says how it goes
-      } else if (a && (!a.pid || (switching && idle))) {
+      } else if (a && ((!a.pid && this.seat.item === undefined) || (switching && idle))) {
+        // An item's agent comes back only with an ask: one the cap let go stays stopped until then.
         yield* this.halt(a);
         yield* this.launch(resume, mode, runs); // no prompt, so no turn
       }

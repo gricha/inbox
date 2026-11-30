@@ -10,7 +10,17 @@ import { JOB_ATTEMPTS as ATTEMPTS, type Ask, type Job } from "./types.ts";
 type Host = Core &
   Pick<
     Desk,
-    "yourAgent" | "resendAsk" | "pumpAi" | "inquiries" | "generating" | "autoAiOn" | "asks" | "answerUnread" | "aiStop" | "aiGone"
+    | "yourAgent"
+    | "agentOf"
+    | "resendAsk"
+    | "pumpAi"
+    | "inquiries"
+    | "generating"
+    | "autoAiOn"
+    | "asks"
+    | "answerUnread"
+    | "aiStop"
+    | "aiGone"
   >;
 
 const MINUTE = 60_000;
@@ -195,7 +205,7 @@ export class Jobs {
 
   // Handed over and unanswered: once its wait is over with your agent idle, it goes again, or it's failed after ATTEMPTS.
   private again(j: Job, a: Ask, now: number): void {
-    const c = this.desk.yourAgent;
+    const c = this.desk.agentOf(a.item_id);
     if (j.state === "queued") return; // it gets it once it's idle
     // On it or on something else, unable to run, or about to be told it again: never asked twice.
     const idle = c.status === "idle" || c.status === "stopped" || c.status === null;

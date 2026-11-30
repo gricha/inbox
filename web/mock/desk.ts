@@ -4527,7 +4527,14 @@ const settingsView = (): SettingsView => ({
     ai: autoAiOn() && aiPaused ? { why: aiPaused, until: new Date(now() + 30 * 60_000).toISOString() } : null,
   },
   judge: judgeStatus(),
+  item_agents: setting("agent.coordinator") ? ITEM_AGENTS : [],
 });
+
+// The items you asked about whose own agents run, latest used first: one working, one idle.
+const ITEM_AGENTS: SettingsView["item_agents"] = [
+  { item: "me/notes-app#12", name: "Inbox agent \u00b7 notes-app#12", status: "busy" },
+  { item: "acme/api#4154", name: "Inbox agent \u00b7 api#4154", status: "idle" },
+];
 
 // Settings → This device's Tailscale rows: on with the setting, two devices paired, one used in the last hour; as of now,
 // since POST /api/mock/devices puts them back.
@@ -4709,7 +4716,7 @@ async function readBody(req: MockRequest): Promise<Record<string, unknown>> {
 
 const textOf = (body: Record<string, unknown>) => (typeof body.text === "string" ? body.text : "");
 
-function asksView(): AsksView {
+function asksView(item?: string): AsksView {
   const harness = setting("agent.harness");
   const options: AgentOptions = {
     agent: harness === "codex" || harness === "opencode" ? harness : "claude-code",
@@ -4717,7 +4724,8 @@ function asksView(): AsksView {
     model: setting("agent.coordinator_model"),
     effort: harness === "opencode" ? "" : setting("agent.coordinator_effort"),
   };
-  return { on: setting("agent.coordinator"), asks: ASKS, coordinator, options };
+  const session = item ? `Inbox agent \u00b7 ${item.replace(/^[^/]+\//, "")}` : "Inbox agent";
+  return { on: setting("agent.coordinator"), session, asks: ASKS, coordinator, options };
 }
 
 // The JSON body for a route; an HttpError becomes an error reply.
@@ -5019,7 +5027,7 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
   if (route === "POST /api/coordinator/wake") return { ok: true };
   if (route === "GET /api/asks") {
     const item = url.searchParams.get("item");
-    const v = asksView();
+    const v = asksView(item ?? undefined);
     return item ? { ...v, asks: v.asks.filter((a) => a.item_id === item) } : v;
   }
   // New chat, as Desk.newChat: another agent becomes yours, and the asks it hadn't answered are let go.

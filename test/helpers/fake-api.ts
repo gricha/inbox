@@ -357,6 +357,7 @@ function settingsView(overrides: Record<string, SettingValue>): SettingsView {
     errors: [],
     github: { login: "you", auth: "gh CLI", error: null, synced_at: ago(0.05), rate_limit: null, teams: [], orgs: [], catch_all: null },
     paused: { ai: null },
+    item_agents: [],
     judge: {
       state: "idle",
       off_reason: null,

@@ -112,6 +112,7 @@ import type {
   InflightRow,
   InflightView,
   Item,
+  ItemAgent,
   ItemDetail,
   ItemState,
   SessionCard,
@@ -242,7 +243,7 @@ import { readOwnSkill, REVIEW_SKILL_VERSION, type OwnSkill } from "./connectors/
 import { fixAskText, readOwnIssueSkill, type FetchIssueError, type IssueRun, type IssueText, type OwnIssueSkill } from "./issue.ts";
 import { Conversations, talked } from "./conversation.ts";
 import { checksView } from "./checks.ts";
-import { AGENT, askLine, Coordinator, MERGING, REBASE, wakeFor } from "./coordinator.ts";
+import { AGENT, askLine, Coordinator, ITEM_SEAT, itemAgentName, itemSeat, MERGING, REBASE, wakeFor } from "./coordinator.ts";
 import { modelsOf, type AgentModels } from "./models.ts";
 import {
   checkSetting,
@@ -323,6 +324,7 @@ const GITHUB_VERB: Record<GitHubAction, [string, string]> = {
 const MAX_ASK = 2_000; // your words to the coordinator, and your answer to an agent's question
 const MAX_ANSWER = 6_000; // the coordinator's answer: room for a list and a few lines of code, as an inquiry's context
 const ASKS_KEPT = 200;
+const ITEM_AGENTS = 5; // live item agents at most: past it, the least recently used idle one is let go
 const INQUIRIES_KEPT = 100;
 const MAX_CONTEXT = 6_000; // an inquiry's context
 const MIN_CONTEXT = 200; // a few sentences: the owner decides from its page alone
@@ -528,6 +530,9 @@ export class Desk {
   convos: Conversations;
   coordinator: Coordinator; // gets what you hand off merged
   yourAgent: Coordinator; // answers what you ask, apart, so a merge never holds up a question
+  itemAgents = new Map<string, Coordinator>(); // each item's own, least recently used first (kv item_agents)
+  itemCap = ITEM_AGENTS;
+  letGo = new Map<string, Promise<void>>(); // a capped item agent's stop, which its next one waits for
   sessions: Sessions;
   opener: (url: string) => Effect.Effect<void, CommandError>;
   automations: Automations;
@@ -740,6 +745,8 @@ export class Desk {
     this.moveAsks();
     this.coordinator.start();
     this.yourAgent.start();
+    // The item agents live before a restart, so an ask they hadn't answered still goes.
+    for (const id of strings(this.store.get("item_agents")) ?? []) this.agentFor(id);
     this.sessions.start();
     this.jobs.start();
     this.updates.start();
@@ -767,6 +774,7 @@ export class Desk {
     this.convos.stop();
     this.coordinator.close();
     this.yourAgent.close();
+    for (const c of this.itemAgents.values()) c.close();
     this.sessions.stop();
     this.automations.stop();
     this.urgency.stop();
@@ -959,7 +967,7 @@ export class Desk {
         this.automations.held.clear();
         this.urgency.held = null;
       }
-      for (const seat of [this.coordinator, this.yourAgent]) {
+      for (const seat of [this.coordinator, this.yourAgent, ...this.itemAgents.values()]) {
         if (coordinator && !this.settings["agent.coordinator"]) seat.stop();
         if (!coordinator && this.settings["agent.coordinator"]) seat.flush();
         else if (ran !== runs(this.settings) && this.settings["agent.coordinator"])
@@ -1153,6 +1161,7 @@ export class Desk {
         ai: this.aiPausedNow() ? { why: this.aiPaused!.why, until: new Date(this.aiPaused!.until).toISOString() } : null,
       },
       judge: this.judge.status(),
+      item_agents: this.itemAgentsView(),
     };
   }
 
@@ -1367,6 +1376,9 @@ export class Desk {
     this.warmReviewers();
     this.recheckLogin();
     const kept = new Set(this.store.itemMeta().keys());
+    this.retireAgents();
+    this.capAgents();
+    this.store.pruneKv("chat_after:", kept);
     this.store.pruneKv("review:", kept);
     this.store.pruneKv("issue_ai:", kept);
     this.store.pruneKv("issue_fail:", kept);
@@ -4215,12 +4227,13 @@ export class Desk {
       const a = askId ? this.asks().find((x) => x.id === askId && !x.answer) : undefined;
       if (a) {
         if (a.item_id) yield* this.requireConfig(); // askAbout reads the snapshot
-        const told = yield* this.yourAgent
+        const seat = this.agentFor(a.item_id);
+        const told = yield* seat
           .tell(askLine(a, this.askAbout(a.item_id)))
           .pipe(Effect.mapError((e) => new BadRequest({ message: e.message })));
         this.jobs.queue("ask", a.id, a.item_id, true);
         yield* told;
-        return yield* this.yourAgent.saved() ? Effect.void : this.didntStart(this.yourAgent);
+        return yield* seat.saved() ? Effect.void : this.didntStart(seat);
       }
       yield* this.coordinator.ran(this.coordinator.now());
       return yield* this.coordinator.saved() ? Effect.void : this.didntStart(this.coordinator);
@@ -4230,7 +4243,7 @@ export class Desk {
   // The loop's: an ask your agent stopped without answering goes to it again, as Wake it sends it, its tries counted.
   resendAsk(a: Ask): void {
     this.log(`your agent didn't answer ask ${a.id}: asking it again`);
-    const tell = Effect.flatten(this.yourAgent.tell(askLine(a, this.askAbout(a.item_id)))).pipe(
+    const tell = Effect.flatten(this.agentFor(a.item_id).tell(askLine(a, this.askAbout(a.item_id)))).pipe(
       Effect.catchTag("UnsafeArgument", (e) =>
         Effect.sync(() => {
           this.jobs.fail("ask", a.id, e.message);
@@ -4239,6 +4252,78 @@ export class Desk {
     );
     this.jobs.queue("ask", a.id, a.item_id);
     this.runner.fork("coordinator", tell);
+  }
+
+  // Whose asks about `item` are: your agent's with none, else that item's own, started on demand and kept as the latest used.
+  agentFor(item: string | null): Coordinator {
+    if (!item) return this.yourAgent;
+    const had = this.itemAgents.get(item);
+    this.itemAgents.delete(item);
+    const c = had ?? new Coordinator(this, itemSeat(item));
+    this.itemAgents.set(item, c);
+    if (!had) {
+      c.stopping = this.letGo.get(item) ?? null; // its last one's process must be gone first, or the resume starts a copy
+      this.letGo.delete(item);
+      c.batch = this.yourAgent.batch;
+      c.watchEvery = this.yourAgent.watchEvery;
+      if (!this.stopped) c.start();
+      this.capAgents();
+    }
+    this.store.set("item_agents", [...this.itemAgents.keys()]);
+    return c;
+  }
+
+  // The same, without starting one: an item with no live agent reads its saved state.
+  agentOf(item: string | null): Coordinator {
+    if (!item) return this.yourAgent;
+    return this.itemAgents.get(item) ?? new Coordinator(this, itemSeat(item));
+  }
+
+  // Past the cap, the least recently used idle ones are let go; their sessions are kept, so their next ask resumes one.
+  capAgents(): void {
+    for (const [id, c] of this.itemAgents) {
+      if (this.itemAgents.size <= this.itemCap) break;
+      if (this.working(id, c) || id === [...this.itemAgents.keys()].at(-1)) continue;
+      this.itemAgents.delete(id);
+      this.log(`your agent for ${id} let go: ${this.itemCap} item agents at most`);
+      c.release();
+      if (c.stopping) this.letGo.set(id, c.stopping);
+    }
+    this.store.set("item_agents", [...this.itemAgents.keys()]);
+  }
+
+  // On something, or on an ask of the last half hour it hasn't answered (as its watch looks): kept, and looked at again on the next sync.
+  private working(id: string, c: Coordinator): boolean {
+    const since = new Date(this.now().getTime() - 30 * 60_000).toISOString();
+    return c.busy || this.asks(id).some((a) => !a.answer && a.at > since);
+  }
+
+  // An item that left the desk (gone, merged, closed or done) takes its agent with it: its session, state and folder.
+  private retireAgents(): void {
+    if (!this.loaded) return;
+    const entries = this.snapshot().entries;
+    const gone = (id: string) => {
+      const e = entries.get(id);
+      return !e || e.item.state !== "open" || e.status === "done";
+    };
+    const saved: string[] = [];
+    for (const p of [ITEM_SEAT.key, ITEM_SEAT.codex, ITEM_SEAT.opencode, ITEM_SEAT.asks])
+      saved.push(...this.store.prefixed(p, Schema.Unknown).keys());
+    let changed = false;
+    for (const id of new Set([...this.itemAgents.keys(), ...saved])) {
+      const live = this.itemAgents.get(id);
+      if (!gone(id) || (live && this.working(id, live))) continue;
+      this.itemAgents.delete(id);
+      changed = true;
+      this.log(`your agent for ${id} closed: it left the desk`);
+      (live ?? new Coordinator(this, itemSeat(id))).retire();
+    }
+    if (changed) this.store.set("item_agents", [...this.itemAgents.keys()]);
+  }
+
+  // Settings → Agent: the item agents running now, latest used first.
+  itemAgentsView(): ItemAgent[] {
+    return [...this.itemAgents].toReversed().map(([item, c]) => ({ item, name: c.seat.name, status: c.view().status }));
   }
 
   private didntStart(seat: Coordinator): Effect.Effect<never, Upstream> {
@@ -4503,22 +4588,28 @@ export class Desk {
   // Your chat as it stands: the asks since New chat (only those about `item`, given one), what your agent is doing and how it runs.
   chat(item?: string): AsksView {
     const all = this.asks();
-    const after = str(this.store.get("chat_after"));
-    // The last ask of the chat before, or none: every ask kept is this chat's once that one's no longer kept.
-    const from = after ? all.findIndex((a) => a.id === after) + 1 : 0;
+    // The last ask before this chat's New chat (an item's own, or the general one's), or none: then every ask kept is this chat's.
+    const after = (key: string) => {
+      const id = str(this.store.get(key));
+      return id ? all.findIndex((a) => a.id === id) + 1 : 0;
+    };
+    const from = after(item ? `chat_after:${item}` : "chat_after");
     const models = this.agentModels();
+    const seat = this.agentOf(item ?? null);
     return {
       ...(models && { models }),
       on: this.settings["agent.coordinator"],
+      session: item ? itemAgentName(item) : AGENT_NAME,
       asks: all.slice(from).filter((a) => item === undefined || a.item_id === item),
-      coordinator: this.yourAgent.view(),
-      options: this.yourAgent.options(),
+      coordinator: seat.view(),
+      options: seat.options(),
     };
   }
 
   // POST /api/asks/new, from the desk's window: a new chat with your agent, or with another one, which becomes your agent as
   // Settings → Agent's choice does. Its session starts afresh on your next ask; asks the old one hadn't answered are let go.
-  newChat(id: string | undefined, mcpUrl: string): Effect.Effect<AsksView, BadRequest | Conflict | Upstream | FsError> {
+  // About an item, only that item's agent starts afresh, and only its unanswered asks are let go.
+  newChat(id: string | undefined, mcpUrl: string, item?: string): Effect.Effect<AsksView, BadRequest | Conflict | Upstream | FsError> {
     return Effect.gen({ self: this }, function* () {
       if (!this.settings["agent.coordinator"]) return yield* new Conflict({ message: "your agent is off: Settings → Agent" });
       if (id !== undefined && id !== this.agent()) {
@@ -4535,13 +4626,20 @@ export class Desk {
         this.log(`your agent is ${a.name}, picked in its chat`);
       }
       const all = this.asks();
-      for (const a of all) if (!a.answer) this.jobs.drop("ask", a.id);
-      const kept = all.filter((a) => a.answer);
+      // The general New chat restarts your agent alone: each item's agent has its own.
+      const mine = (a: Ask) => a.item_id === (item ?? null);
+      for (const a of all) if (!a.answer && mine(a)) this.jobs.drop("ask", a.id);
+      const kept = all.filter((a) => a.answer !== null || !mine(a));
       this.store.set("asks", kept);
-      this.yourAgent.fresh();
-      this.store.set("chat_after", kept.at(-1)?.id ?? null);
+      if (item === undefined) {
+        this.yourAgent.fresh();
+        this.store.set("chat_after", kept.at(-1)?.id ?? null);
+      } else {
+        this.agentOf(item).fresh();
+        this.store.set(`chat_after:${item}`, kept.findLast(mine)?.id ?? null);
+      }
       this.changed();
-      return this.chat();
+      return this.chat(item);
     });
   }
 
@@ -4630,24 +4728,25 @@ export class Desk {
         answer: null,
       };
       const line = askLine(a, this.askAbout(a.item_id));
-      const started = !!this.yourAgent.saved();
+      const seat = this.agentFor(a.item_id);
+      const started = !!seat.saved();
       const send = Effect.gen({ self: this }, function* () {
-        const told = yield* this.yourAgent.tell(line).pipe(Effect.mapError((e) => new BadRequest({ message: e.message })));
+        const told = yield* seat.tell(line).pipe(Effect.mapError((e) => new BadRequest({ message: e.message })));
         this.store.set("asks", [...this.asks(), a].slice(-ASKS_KEPT));
         this.jobs.queue("ask", a.id, a.item_id, true);
         this.changed();
         // Like Wake it: a coordinator that won't start says so now, rather than the ask waiting for an answer that never comes.
         if (started) return a;
         yield* told;
-        if (this.yourAgent.saved()) return a;
-        this.yourAgent.untell(line);
+        if (seat.saved()) return a;
+        seat.untell(line);
         this.store.set(
           "asks",
           this.asks().filter((x) => x.id !== a.id),
         );
         this.jobs.drop("ask", a.id);
         this.changed();
-        return yield* this.didntStart(this.yourAgent);
+        return yield* this.didntStart(seat);
       });
       return yield* Effect.uninterruptible(send);
     });
@@ -4813,7 +4912,12 @@ export class Desk {
         const line = dismissed ? `I dismissed ${asked}: decide yourself.` : `My answer to ${asked}: "${answer.replaceAll(/\s+/g, " ")}"`;
         // tell() keeps the line and wakes it; nothing here waits for that run.
         // Back to whichever seat asked it.
-        const seat = q.from === AGENT_NAME ? this.yourAgent : this.coordinator;
+        const seat =
+          q.from === AGENT_NAME
+            ? this.yourAgent
+            : q.from.startsWith(`${AGENT_NAME} \u00b7 `)
+              ? this.agentFor([...this.itemAgents].find(([, c]) => c.seat.name === q.from)?.[0] ?? q.item_id)
+              : this.coordinator;
         const tell = seat.tell(line).pipe(
           Effect.asVoid,
           Effect.catch((e) =>
@@ -5018,7 +5122,7 @@ export class Desk {
         all.map((x) => (x === a ? done : x)),
       );
       this.jobs.done("ask", id);
-      this.yourAgent.answered(id);
+      this.agentOf(a.item_id).answered(id);
       this.changed();
       const said = lead(done.answer!.text);
       if (!a.answer && this.mayNotify()) {

@@ -14,6 +14,7 @@ import { myPr, reviewAsk, setup, WINDOW_HEADERS } from "./helpers/desk.ts";
 import { NOW } from "./helpers/items.ts";
 import { refuseWrites } from "./helpers/writer.ts";
 import { Effect } from "effect";
+import { stubAgents } from "./helpers/coordinator.ts";
 import { run, runSync } from "./helpers/run.ts";
 import { request } from "./helpers/http.ts";
 
@@ -403,9 +404,10 @@ test("Wake it under an ask it stopped without answering hands that ask over agai
   c.after(t.cleanup);
   await run(t.desk.sync());
   const told: string[] = [];
-  t.desk.yourAgent.tell = (line: string) => Effect.sync(() => (told.push(line), Effect.void));
+  stubAgents(t.desk, (line) => {
+    told.push(line);
+  });
   t.desk.coordinator.now = () => Promise.reject(new Error("not this one"));
-  t.desk.yourAgent.saved = () => ({ id: "c0ffee01" });
   const a = {
     id: "a1",
     at: new Date().toISOString(),

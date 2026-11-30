@@ -3,7 +3,8 @@ import type { TestContext } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AGENT, MERGING } from "../../src/coordinator.ts";
+import { Effect } from "effect";
+import { AGENT, MERGING, type Coordinator } from "../../src/coordinator.ts";
 import { Desk } from "../../src/desk.ts";
 import { createApp } from "../../src/server.ts";
 import type { AsksView } from "../../src/types.ts";
@@ -297,4 +298,16 @@ export function asking(t: Awaited<ReturnType<typeof coordinated>>) {
     list: async (item?: string) =>
       (await app.request(`http://127.0.0.1:49401/api/asks${item ? `?item=${encodeURIComponent(item)}` : ""}`)).json() as Promise<AsksView>,
   };
+}
+
+// Every agent seat's tell() and saved() stubbed, your agent's and each item's as it's made: for tests about the lines told.
+export function stubAgents(desk: Desk, tell: (line: string) => void) {
+  const stub = (c: Coordinator) => {
+    c.tell = (line: string) => Effect.sync(() => (tell(line), Effect.void));
+    c.saved = () => ({ id: "c0ffee01" });
+    return c;
+  };
+  stub(desk.yourAgent);
+  const made = desk.agentFor.bind(desk);
+  desk.agentFor = (item) => stub(made(item));
 }

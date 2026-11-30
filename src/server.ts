@@ -702,7 +702,8 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
     const fresh = Effect.gen(function* () {
       yield* hands(c, "start a new chat from the desk's window");
       const b = yield* bodyOf(c);
-      return yield* desk.newChat(typeof b.agent === "string" ? b.agent : undefined, `http://localhost:${port}/mcp`);
+      const item = typeof b.item === "string" && b.item ? b.item : undefined;
+      return yield* desk.newChat(typeof b.agent === "string" ? b.agent : undefined, `http://localhost:${port}/mcp`, item);
     });
     return respond(c, fresh, { log });
   });
