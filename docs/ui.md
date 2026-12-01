@@ -668,7 +668,7 @@ The Sessions plugin's part ([api.md → Sessions](api.md#sessions)):
 
 ### MCP servers
 
-`McpServers.tsx`: your agent's own servers ([api.md → MCP servers](api.md#mcp-servers)). The first row says which file keeps them, with **Check connections** for Claude Code; then a row a server: its name (after a check, Connected, Needs sign-in or Can't connect beside it), where it is, whether it sends headers, the automations that name it, and **Remove** (not on the desk's own or a connector). Under **Add a server**: Name, URL or command, and for a URL a Header; Add runs the agent's CLI and the list redraws.
+`McpServers.tsx`: your agent's own servers ([api.md → MCP servers](api.md#mcp-servers)). The first row says which file keeps them, with **Check connections** (any agent); then a row a server: its name (after a check, Connected, Needs sign-in or Can't connect beside it), where it is, whether it sends headers, the automations that name it, and **Remove** (not on the desk's own or a connector). Under **Add a server**: Name, URL or command, and for a URL a Header; Add runs the agent's CLI and the list redraws.
 
 ## The first run
 

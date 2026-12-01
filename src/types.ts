@@ -420,13 +420,15 @@ export interface McpServer {
   headers: boolean; // it sends headers (their values are never shown)
   desk: boolean; // this desk's own (Settings → Agent connects it)
   used_by: string[]; // the automations that name it
-  status?: { state: "connected" | "needs-auth" | "failed"; detail: string }; // after a check
+  status?: { state: "connected" | "needs-auth" | "failed"; detail: string; sign_in?: string }; // after a check; sign_in: what to run
 }
 export interface McpView {
   agent: string; // "Claude Code"
   config: string; // the file it keeps them in
   servers: McpServer[];
-  checked: boolean; // statuses came from a check (Claude Code only)
+  checked: boolean; // statuses came from your agent's check
+  add: string; // its command that adds one at user level ("claude mcp add --scope user")
+  header: boolean; // its CLI keeps a header for a remote one
 }
 // POST /api/mcp: a server added through your agent's CLI, at user scope.
 export interface McpAdd {

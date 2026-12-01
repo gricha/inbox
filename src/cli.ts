@@ -542,7 +542,7 @@ const connectTo = Effect.fnUntraced(function* (x: Ctx) {
   const skill = yield* Effect.tryPromise({ try: () => res.text(), catch: (cause) => noSkill(messageOf(cause), cause) });
   yield* agents.connectRemote(driver.id, `${at}/mcp`, token, skill);
   x.out(`${x.c.green("✓")} ${driver.label}: paired with ${at}, MCP tools and skill connected`);
-  if (driver.id !== "claude-code") {
+  if (!agents.keepsToken(driver.id)) {
     x.out(
       `# ${driver.label} reads the token from ${agents.TOKEN_VAR}: put this line in your shell's profile (it's a password for your desk)`,
     );

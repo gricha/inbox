@@ -25,8 +25,7 @@ function line(s: McpServer): string {
     s.used_by.length > 0 && `used by ${s.used_by.join(", ")}`,
   ];
   const failed = s.status?.state === "failed" && s.status.detail;
-  const signIn =
-    s.status?.state === "needs-auth" && (s.kind === "connector" ? "connect it at claude.ai" : "sign in: run `claude`, then /mcp");
+  const signIn = s.status?.state === "needs-auth" && s.status.sign_in && `sign in: ${s.status.sign_in}`;
   return `${[...parts, failed, signIn].filter(Boolean).join("; ")}.`;
 }
 
@@ -143,7 +142,6 @@ export function McpServers({ active, refresh, flash }: { active: boolean; refres
         )}
       </div>
     );
-  const claude = view.agent === "Claude Code";
   return (
     <>
       <div className="lines s-sheet">
@@ -154,13 +152,11 @@ export function McpServers({ active, refresh, flash }: { active: boolean; refres
               Kept in <code>{view.config}</code>. An automation that names one reads through it, with no other of yours.
             </p>
           </div>
-          {claude && (
-            <div className="s-control">
-              <button type="button" className="act" disabled={checking} onClick={check}>
-                {checking ? "Checking…" : "Check connections"}
-              </button>
-            </div>
-          )}
+          <div className="s-control">
+            <button type="button" className="act" disabled={checking} onClick={check}>
+              {checking ? "Checking…" : "Check connections"}
+            </button>
+          </div>
         </div>
         {view.servers.length === 0 && (
           <div className="setting s-status">
@@ -221,7 +217,7 @@ export function McpServers({ active, refresh, flash }: { active: boolean; refres
             }}
           />
         </label>
-        {/^https?:\/\//.test(target.trim()) && view.agent !== "Codex" && (
+        {/^https?:\/\//.test(target.trim()) && view.header && (
           <label className="au-field">
             <span className="s-label">Header</span>
             <input
@@ -241,8 +237,7 @@ export function McpServers({ active, refresh, flash }: { active: boolean; refres
           </button>
         </div>
         <p className="s-help">
-          Added for every project, as{" "}
-          <code>{claude ? "claude mcp add --scope user" : view.agent === "Codex" ? "codex mcp add" : "opencode mcp add"}</code> would.
+          Added for every project, as <code>{view.add}</code> would.
         </p>
       </form>
     </>

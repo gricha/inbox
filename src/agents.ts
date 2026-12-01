@@ -40,6 +40,22 @@ interface Driver {
   remove?: (name: string) => string[]; // and unregisters one; OpenCode has no command for it, and its add replaces
   servers: (home: string) => unknown; // the agent's user-level MCP servers, by name
   skills: (home: string) => string;
+  // Settings → MCP servers: how its CLI adds one (null: a header, or a local one, it can't keep), its words for user level
+  // after `mcp add`, whether Connect hands it a desk's token (else it reads TOKEN_VAR), its check, and how to sign in to one.
+  addUrl: (name: string, url: string, header: string | null) => string[] | null;
+  addLocal: (name: string, argv: string[]) => string[] | null;
+  userScope: string;
+  keepsToken: boolean;
+  check: { args: string[]; parse: (out: string) => Seen[] };
+  signIn: (name: string) => string;
+}
+
+// A server as an agent's check saw it; `connector`: one your login brings (claude.ai's), which no file lists.
+export interface Seen {
+  name: string;
+  target: string;
+  status: NonNullable<McpServer["status"]>;
+  connector?: boolean;
 }
 
 const DRIVERS = {
@@ -62,6 +78,22 @@ const DRIVERS = {
     remove: (name) => ["mcp", "remove", "--scope", "user", name],
     servers: (home) => field(JSON.parse(fs.readFileSync(claudeJson(home), "utf8")), "mcpServers"),
     skills: (home) => path.join(home, ".claude", "skills"),
+    addUrl: (name, url, header) => [
+      "mcp",
+      "add",
+      "--transport",
+      "http",
+      "--scope",
+      "user",
+      name,
+      url,
+      ...(header ? ["--header", header] : []),
+    ],
+    addLocal: (name, argv) => ["mcp", "add", "--scope", "user", name, "--", ...argv],
+    userScope: " --scope user",
+    keepsToken: true,
+    check: { args: ["mcp", "list"], parse: (out) => parseMcpList(out) },
+    signIn: () => "run `claude`, then /mcp",
   },
   // Codex reads user skills from ~/.agents/skills (developers.openai.com/codex/skills).
   codex: {
@@ -72,6 +104,13 @@ const DRIVERS = {
     remove: (name) => ["mcp", "remove", name],
     servers: (home) => parse(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8")).mcp_servers,
     skills: (home) => path.join(home, ".agents", "skills"),
+    // Codex keeps no header from its CLI, only bearer_token_env_var in its config.
+    addUrl: (name, url, header) => (header ? null : ["mcp", "add", name, "--url", url]),
+    addLocal: (name, argv) => ["mcp", "add", name, "--", ...argv],
+    userScope: "",
+    keepsToken: false,
+    check: { args: ["mcp", "list", "--json"], parse: (out) => parseCodexList(out) },
+    signIn: (name) => `run \`codex mcp login ${name}\``,
   },
   // OpenCode's global config and skills (opencode.ai/docs/skills); its add writes the remote server there, replacing one of that name.
   opencode: {
@@ -80,6 +119,12 @@ const DRIVERS = {
     addRemote: (url) => ["mcp", "add", NAME, "--url", url, "--header", `Authorization=Bearer {env:${TOKEN_VAR}}`],
     servers: (home) => field(JSON.parse(fs.readFileSync(path.join(home, ".config", "opencode", "opencode.json"), "utf8")), "mcp"),
     skills: (home) => path.join(home, ".config", "opencode", "skills"),
+    addUrl: (name, url, header) => ["mcp", "add", name, "--url", url, ...(header ? ["--header", header.replace(/:\s*/, "=")] : [])],
+    addLocal: () => null, // OpenCode adds a local server only in its config
+    userScope: "",
+    keepsToken: false,
+    check: { args: ["mcp", "list"], parse: (out) => parseOpencodeList(out) },
+    signIn: (name) => `run \`opencode mcp auth ${name}\``,
   },
 } satisfies Record<string, Driver>;
 export type DriverId = keyof typeof DRIVERS;
@@ -397,6 +442,9 @@ export const refreshSkills = Effect.fn("agents.refreshSkills")(function* (deskHo
   return done;
 });
 
+// Whether Connect hands your agent a desk's token itself; else it reads it from TOKEN_VAR in your shell.
+export const keepsToken = (driver: DriverId): boolean => DRIVERS[driver].keepsToken;
+
 // What to paste on another machine to give its agents a desk at `at` (https://<tailnet name>) with `token`: inbox pair --print.
 export function remoteCommands(at: string, token: string): string[] {
   const skill = (dir: string) =>
@@ -498,42 +546,94 @@ function rowOf(name: string, entry: unknown, url: string): McpServer {
 export function mcpServers(driver: DriverId, url: string): McpView {
   const home = os.homedir();
   const servers = listed(DRIVERS[driver], home);
+  const d: Driver = DRIVERS[driver];
   return {
     agent: AGENT_NAME[driver],
     config: CONFIG[driver](home),
     servers: Object.entries(servers).map(([n, e]) => rowOf(n, e, url)),
     checked: false,
+    add: `${d.bin} mcp add${d.userScope}`,
+    header: d.addUrl("x", "https://x", "A: b") !== null,
   };
 }
 
 // `claude mcp list`'s lines: "name: target - ✔ Connected", "! Needs authentication", "✘ Failed to connect — why".
 const LISTED = /^(.+?): (.+) - (✔|!|✘) (.+)$/;
 const STATE = { "✔": "connected", "!": "needs-auth", "✘": "failed" } as const;
-export function parseMcpList(out: string): { name: string; target: string; status: NonNullable<McpServer["status"]> }[] {
+export function parseMcpList(out: string): Seen[] {
   return out.split("\n").flatMap((line) => {
     const m = LISTED.exec(line.trim());
     if (!m) return [];
     const mark = m[3] ?? "";
     if (!isKeyOf(STATE, mark)) return [];
-    return [{ name: m[1]!, target: m[2]!.replace(/ \((?:HTTP|SSE|stdio)\)$/, ""), status: { state: STATE[mark], detail: m[4]!.trim() } }];
+    const name = m[1]!;
+    const target = m[2]!.replace(/ \((?:HTTP|SSE|stdio)\)$/, "");
+    return [
+      { name, target, status: { state: STATE[mark], detail: m[4]!.trim() }, ...(name.startsWith("claude.ai ") && { connector: true }) },
+    ];
   });
 }
 
-// Claude Code's own check: each server's state, and the claude.ai connectors your login brings, which no file lists.
-// Other agents have no such check, and their view comes back as it is. Run from your home, so no repo's servers join in.
+// `codex mcp list --json`: it connects to none, so only what it knows of each one's sign-in.
+const CODEX_AUTH = {
+  o_auth: { state: "connected", detail: "Signed in" },
+  not_logged_in: { state: "needs-auth", detail: "Not signed in" },
+} as const;
+function parseCodexList(out: string): Seen[] {
+  const all = Result.getOrNull(Result.try({ try: (): unknown => JSON.parse(out), catch: () => null }));
+  return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
+    const name = str(field(x, "name"));
+    const auth = str(field(x, "auth_status")) ?? "";
+    if (!name || field(x, "enabled") === false || !isKeyOf(CODEX_AUTH, auth)) return [];
+    const t = field(x, "transport");
+    return [{ name, target: str(field(t, "url")) ?? str(field(t, "command")) ?? "", status: CODEX_AUTH[auth] }];
+  });
+}
+
+// `opencode mcp list`: "✓ name connected", "⚠ name needs authentication", "✗ name failed", then its indented lines (a
+// failure's why, then its URL or command), drawn with colors and box lines.
+const OC_STATE = { "✓": "connected", "⚠": "needs-auth", "✗": "failed" } as const;
+function parseOpencodeList(out: string): Seen[] {
+  const seen: Seen[] = [];
+  let at: { s: Seen; lines: string[] } | null = null;
+  const done = () => {
+    if (!at) return;
+    at.s.target = at.lines.at(-1) ?? "";
+    if (at.s.status.state === "failed" && at.lines.length > 1) at.s.status.detail = at.lines[0]!;
+    seen.push(at.s);
+    at = null;
+  };
+  for (const raw of out
+    .replaceAll(String.fromCodePoint(27), "")
+    .replaceAll(/\[[0-9;]*m/g, "")
+    .split("\n")) {
+    const line = raw.replace(/^[│●└┌\s]+/, "").trim();
+    const m = /^([✓⚠✗])\s+(\S+)\s+(.+)$/.exec(line);
+    const mark = m?.[1] ?? "";
+    if (m && isKeyOf(OC_STATE, mark)) {
+      done();
+      at = { s: { name: m[2]!, target: "", status: { state: OC_STATE[mark], detail: m[3]!.trim() } }, lines: [] };
+    } else if (at && line && raw.startsWith("│ ")) at.lines.push(line);
+    else done();
+  }
+  done();
+  return seen;
+}
+
+// Your agent's own check, run from your home so no repo's servers join in: each server's state, and what your login brings
+// that no file lists (claude.ai's connectors).
 export const checkMcp = Effect.fn("agents.checkMcp")(function* (driver: DriverId, url: string) {
   const view = mcpServers(driver, url);
-  if (driver !== "claude-code") return view;
-  const d = DRIVERS[driver];
-  const spawnAs = yield* claudeSpawn(d.bin, ["mcp", "list"]);
+  const d: Driver = DRIVERS[driver];
+  const spawnAs = yield* claudeSpawn(d.bin, d.check.args);
   const out = yield* runCommand(spawnAs, { cwd: os.homedir(), timeout: 120_000, missing: `${d.bin} isn't on PATH` });
-  const seen = parseMcpList(out);
+  const seen = d.check.parse(out);
   const servers = view.servers.map((s) => {
     const got = seen.find((x) => x.name === s.name);
     return got ? { ...s, status: got.status } : s;
   });
   const connectors = seen
-    .filter((x) => x.name.startsWith("claude.ai ") && !servers.some((s) => s.name === x.name))
+    .filter((x) => x.connector && !servers.some((s) => s.name === x.name))
     .map((x): McpServer => ({
       name: x.name,
       kind: "connector",
@@ -543,11 +643,17 @@ export const checkMcp = Effect.fn("agents.checkMcp")(function* (driver: DriverId
       used_by: [],
       status: x.status,
     }));
-  return { ...view, servers: [...servers, ...connectors], checked: true };
+  return { ...view, servers: [...servers, ...connectors].map((s) => signIn(d, s)), checked: true };
 });
 
-// Added at user level through your agent's own CLI, as you'd run it: a remote one by URL (a header for Claude Code and
-// OpenCode), or a local one's argv. Nothing replaces one you have.
+// What to run to sign in to one that needs it, in its agent's words.
+const signIn = (d: Driver, s: McpServer): McpServer =>
+  s.status?.state === "needs-auth"
+    ? { ...s, status: { ...s.status, sign_in: s.kind === "connector" ? "connect it at claude.ai" : d.signIn(s.name) } }
+    : s;
+
+// Added at user level through your agent's own CLI, as you'd run it: a remote one by URL (a header where its CLI keeps
+// one), or a local one's argv. Nothing replaces one you have.
 export const addMcp = Effect.fn("agents.addMcp")(function* (driver: DriverId, url: string, b: McpAdd) {
   const name = b.name.trim();
   if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(name))
@@ -561,25 +667,13 @@ export const addMcp = Effect.fn("agents.addMcp")(function* (driver: DriverId, ur
   const header = b.header?.trim();
   if (header && !remote) return yield* new BadRequest({ message: "a header goes with a URL" });
   if (header && !/^[\w-]+:\s*\S/.test(header)) return yield* new BadRequest({ message: 'write the header as "Name: value"' });
-  if (header && driver === "codex")
-    return yield* new BadRequest({
-      message: "Codex keeps no header from its CLI: add the server without it, then set bearer_token_env_var in ~/.codex/config.toml",
-    });
-  const d = DRIVERS[driver];
-  const args = remote
-    ? driver === "claude-code"
-      ? ["mcp", "add", "--transport", "http", "--scope", "user", name, remote, ...(header ? ["--header", header] : [])]
-      : driver === "codex"
-        ? ["mcp", "add", name, "--url", remote]
-        : ["mcp", "add", name, "--url", remote, ...(header ? ["--header", header.replace(/:\s*/, "=")] : [])]
-    : driver === "claude-code"
-      ? ["mcp", "add", "--scope", "user", name, "--", ...argv]
-      : driver === "codex"
-        ? ["mcp", "add", name, "--", ...argv]
-        : null;
+  const d: Driver = DRIVERS[driver];
+  const args = remote ? d.addUrl(name, remote, header ?? null) : d.addLocal(name, argv);
   if (!args)
     return yield* new BadRequest({
-      message: `OpenCode adds a local server only in its config: add it under mcp in ${CONFIG[driver](os.homedir())}`,
+      message: remote
+        ? `${AGENT_NAME[driver]} keeps no header from its CLI: add the server without it, then set bearer_token_env_var in ${CONFIG[driver](os.homedir())}`
+        : `${AGENT_NAME[driver]} adds a local server only in its config: add it under mcp in ${CONFIG[driver](os.homedir())}`,
     });
   // The command to run yourself, shown on failure: never with the header's value.
   const yourself = commandOf(d, header ? args.map((x) => (x === header ? "<header>" : x)) : args);

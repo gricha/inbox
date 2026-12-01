@@ -707,3 +707,68 @@ test("your Claude Code's servers are read where CLAUDE_CONFIG_DIR keeps them", (
   const view = mcpServers("claude-code", MCP);
   assert.deepEqual([view.config, view.servers.map((s) => s.name)], [join(dir, ".claude.json"), ["tracker"]]);
 });
+
+// Every harness has a check: Codex's `mcp list --json` sign-in states, OpenCode's `mcp list` with its colors and box lines.
+test("MCP servers: Check connections runs Codex's and OpenCode's own lists too", posix, async () => {
+  write(
+    ".codex/config.toml",
+    `[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\n[mcp_servers.sentry]\nurl = "https://mcp.sentry.dev/mcp"\n`,
+  );
+  write(
+    "codex-list.json",
+    JSON.stringify([
+      {
+        name: "linear",
+        enabled: true,
+        transport: { type: "streamable_http", url: "https://mcp.linear.app/mcp" },
+        auth_status: "not_logged_in",
+      },
+      {
+        name: "sentry",
+        enabled: true,
+        transport: { type: "streamable_http", url: "https://mcp.sentry.dev/mcp" },
+        auth_status: "o_auth",
+      },
+    ]),
+  );
+  fake("codex", `/bin/cat "$HOME/codex-list.json"`);
+  const c = await run(checkMcp("codex", MCP));
+  assert.deepEqual(readFileSync(join(home, "codex-args"), "utf8").trim().split("\n"), ["mcp", "list", "--json"]);
+  assert.deepEqual(
+    c.servers.map((s) => [s.name, s.status?.state, s.status?.sign_in ?? null]),
+    [
+      ["linear", "needs-auth", "run `codex mcp login linear`"],
+      ["sentry", "connected", null],
+    ],
+  );
+  assert.equal(c.checked, true);
+  write(
+    ".config/opencode/opencode.json",
+    JSON.stringify({
+      mcp: {
+        notion: { type: "remote", url: "https://mcp.notion.com/mcp" },
+        x: { type: "remote", url: "https://x.test/mcp" },
+      },
+    }),
+  );
+  write(
+    "oc-list.txt",
+    "\x1b[0m\n┌  MCP Servers\n│\n●  ⚠ notion \x1b[90mneeds authentication\n│      \x1b[90mhttps://mcp.notion.com/mcp\n│\n●  ✗ x \x1b[90mfailed\n│      SSE error: 405\n│      \x1b[90mhttps://x.test/mcp\n│\n└  2 server(s)\n",
+  );
+  fake("opencode", `/bin/cat "$HOME/oc-list.txt"`);
+  const o = await run(checkMcp("opencode", MCP));
+  assert.deepEqual(readFileSync(join(home, "opencode-args"), "utf8").trim().split("\n"), ["mcp", "list"]);
+  assert.deepEqual(
+    o.servers.map((s) => [s.name, s.status?.state, s.status?.detail, s.status?.sign_in ?? null]),
+    [
+      ["notion", "needs-auth", "needs authentication", "run `opencode mcp auth notion`"],
+      ["x", "failed", "SSE error: 405", null],
+    ],
+  );
+  assert.deepEqual([mcpServers("codex", MCP).add, mcpServers("codex", MCP).header], ["codex mcp add", false]);
+  assert.deepEqual([mcpServers("opencode", MCP).add, mcpServers("opencode", MCP).header], ["opencode mcp add", true]);
+  assert.match(
+    (await failure(addMcp("opencode", MCP, { name: "y", command: ["srv"] }))).message,
+    /OpenCode adds a local server only in its config/,
+  );
+});
