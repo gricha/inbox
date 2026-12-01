@@ -1514,7 +1514,10 @@ export interface AskPlace {
 }
 
 // The note an Ask button was pressed on, kept with the ask (the note itself is done): untrusted, an automation's run wrote it.
-export type AskNote = Pick<Note, "text" | "body" | "url" | "from" | "fields">;
+// On an ask from the note's own page (its agent), `mcp`: its automation's servers, which that agent may act through on your words.
+export interface AskNote extends Pick<Note, "text" | "body" | "url" | "from" | "fields"> {
+  mcp?: string[];
+}
 
 // A question an agent session put to you through the desk (inbox_inquire): a row on the main page until you answer it, and
 // its own page with all you need to decide without opening anything else. Everything but the answer is untrusted: an agent wrote it.
@@ -1590,6 +1593,7 @@ export interface Note {
   waiting?: WaitingStep[]; // on QueueView.notes: the head of an "after" chain, as on a Card; never stored
   place?: Place; // where you dragged it among the notes of a section
   stuck?: Stuck; // on a view: the desk's own, while an agent can't run and work waits on it; never stored, no Done
+  mcp?: string[]; // on GET /api/notes/:id: its automation's MCP servers, which the note's own agent may act through on your words
 }
 
 // An agent seat that can't run while work waits on it: Merging's coordinator, your agent, or an item's agent (its id).

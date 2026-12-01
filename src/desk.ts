@@ -1394,7 +1394,7 @@ export class Desk {
     const kept = new Set(this.store.itemMeta().keys());
     this.retireAgents();
     this.capAgents();
-    this.store.pruneKv("chat_after:", kept);
+    this.store.pruneKv("chat_after:", new Set([...kept, ...this.notes().map((n) => noteRef(n.id))]));
     this.store.pruneKv("review:", kept);
     this.store.pruneKv("issue_ai:", kept);
     this.store.pruneKv("issue_fail:", kept);
@@ -4375,7 +4375,9 @@ export class Desk {
   private retireAgents(): void {
     if (!this.loaded) return;
     const entries = this.snapshot().entries;
+    const notes = new Set(this.notes().map((n) => noteRef(n.id)));
     const gone = (id: string) => {
+      if (isNoteRef(id)) return !notes.has(id);
       const e = entries.get(id);
       return !e || e.item.state !== "open" || e.status === "done";
     };
@@ -4954,9 +4956,12 @@ export class Desk {
   }): Effect.Effect<Ask, Conflict | RefError | BadRequest | Upstream> {
     return Effect.gen({ self: this }, function* () {
       if (!this.settings["agent.coordinator"]) return yield* new Conflict({ message: "your agent is off: Settings → Agent" });
-      const ref = b.item_id ? yield* this.resolve(b.item_id) : null; // before the snapshot, which needs the config
-      const item = ref ? this.snapshot().entries.get(ref)!.item : null;
       const bad = (message: string) => new BadRequest({ message });
+      const onNote = b.item_id && isNoteRef(b.item_id) ? this.notes().find((n) => noteRef(n.id) === b.item_id) : undefined;
+      if (b.item_id && isNoteRef(b.item_id) && !onNote?.from)
+        return yield* new NotFound({ message: `no automation's note "${b.item_id}"` });
+      const ref = b.item_id && !onNote ? yield* this.resolve(b.item_id) : null; // before the snapshot, which needs the config
+      const item = ref ? this.snapshot().entries.get(ref)!.item : null;
       const l = b.lines;
       if (l) {
         if (!item) return yield* bad("lines are on a PR's diff: send its item_id");
@@ -4973,7 +4978,7 @@ export class Desk {
         id: randomBytes(4).toString("hex"),
         at: this.now().toISOString(),
         text: yield* this.paragraphs(b.text, "ask", MAX_ASK),
-        item_id: item?.id ?? null,
+        item_id: item?.id ?? (onNote ? noteRef(onNote.id) : null),
         thread_id: item && b.thread_id ? b.thread_id : null,
         thread_url: item && b.thread_url ? b.thread_url : null,
         // Rebuilt, so keys the window didn't mean to send never reach the store.
@@ -4989,6 +4994,7 @@ export class Desk {
           : null,
         ...(b.fix && item?.kind === "issue" && { fix: true }),
         ...(b.note && { note: b.note }),
+        ...(onNote && { note: this.askedNote(onNote, true) }),
         answer: null,
       };
       const line = askLine(a, this.askAbout(a.item_id));
@@ -5310,19 +5316,30 @@ export class Desk {
       if (!n) return yield* new NotFound({ message: `no note "${id}"` });
       const b = n.buttons?.[button];
       if (b?.do !== "ask" || !b.prompt) return yield* new BadRequest({ message: "that button doesn't ask your agent anything" });
-      const a = yield* this.ask({
-        text: b.prompt,
-        note: {
-          text: n.text,
-          ...(n.body && { body: n.body }),
-          ...(n.url && { url: n.url }),
-          ...(n.from && { from: n.from }),
-          ...(n.fields && { fields: n.fields }),
-        },
-      });
+      const a = yield* this.ask({ text: b.prompt, note: this.askedNote(n, false) });
       yield* Effect.ignore(this.doneNote(id));
       return a;
     });
+  }
+
+  // The note as an ask keeps it; from its own page (`own`), with its automation's MCP servers, which its agent may act through.
+  askedNote(n: Note, own: boolean): AskNote {
+    const mcp = own ? this.noteMcp(noteRef(n.id)) : [];
+    return {
+      text: n.text,
+      ...(n.body && { body: n.body }),
+      ...(n.url && { url: n.url }),
+      ...(n.from && { from: n.from }),
+      ...(n.fields && { fields: n.fields }),
+      ...(mcp.length > 0 && { mcp }),
+    };
+  }
+
+  // A note's own agent's MCP servers: its automation's, as it names them now; none for anything else.
+  noteMcp(item: string): string[] {
+    if (!isNoteRef(item)) return [];
+    const from = this.notes().find((n) => noteRef(n.id) === item)?.from;
+    return (from && this.automations.all().find((a) => a.id === from.id)?.mcp) ?? [];
   }
 
   // GET /api/notes/:id (inbox_item for a note): as the opened note shows it, its automation's facts read.
@@ -5333,7 +5350,8 @@ export class Desk {
       const a = n.from && this.automations.own().find((x) => x.id === n.from?.id);
       const facts = n.fields ? factsOf(a ? typeOf(a) : null, n.fields) : [];
       const icon = a?.icon ?? n.icon;
-      return Effect.succeed({ ...n, ...(icon && { icon }), ...(facts.length > 0 && { facts }) });
+      const mcp = a?.mcp ?? [];
+      return Effect.succeed({ ...n, ...(icon && { icon }), ...(facts.length > 0 && { facts }), ...(mcp.length > 0 && { mcp }) });
     });
   }
 
@@ -5346,6 +5364,7 @@ export class Desk {
         this.notes().filter((n) => n.id !== id),
       );
       this.store.unset(`after:${noteRef(id)}`);
+      this.retireAgents(); // its own agent goes with it
       this.changed();
       this.notifyNew(); // what came after it is next
       return Effect.void;

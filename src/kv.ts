@@ -286,6 +286,7 @@ export const AskSchema = schemaOf<Ask>()(
         url: opt(Schema.String),
         from: opt(Schema.Struct({ id: Schema.String, name: Schema.String })),
         fields: opt(Schema.Record(Schema.String, Schema.Unknown)),
+        mcp: opt(arrayOf(Schema.String)),
       }),
     ),
     answer: Schema.NullOr(Schema.Struct({ text: Schema.String, at: Schema.String })),
@@ -327,7 +328,7 @@ export const KeptInquirySchema = Schema.Struct({
   place: opt(PlaceSchema),
 });
 
-export const NoteSchema = schemaOf<Omit<Note, "waiting" | "facts" | "stuck">>()(
+export const NoteSchema = schemaOf<Omit<Note, "waiting" | "facts" | "stuck" | "mcp">>()(
   Schema.Struct({
     id: Schema.String,
     at: Schema.String,

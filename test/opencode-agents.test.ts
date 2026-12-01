@@ -498,3 +498,32 @@ test("an OpenCode session that's gone is let go: a fresh one gets its role and t
   assert.equal(f.runs().length, 5);
   assert.match(view().error!, /Session not found/);
 });
+
+test("on OpenCode a note's own agent keeps its automation's server on", posix, async (c) => {
+  const f = fakeOpencode(c);
+  f.file(
+    "config",
+    JSON.stringify({
+      mcp: {
+        executor: { type: "remote", url: "https://executor.example/mcp", enabled: true },
+        linear: { type: "remote", url: "https://mcp.linear.app/mcp", enabled: true },
+      },
+    }),
+  );
+  const t = await setup([], {
+    settings: { "agent.harness": "opencode", "policy.judge": false, "review.auto_ai": false, "agent.coordinator_bypass": false },
+    desk: { mcpUrl: MCP },
+  });
+  c.after(async () => {
+    t.desk.stop();
+    await t.cleanup();
+  });
+  runSync(t.desk.automations.set("mail", { name: "Mail", schedule: "weekdays 09:00", prompt: "Read my mail.", mcp: ["executor"] }, true));
+  const n = t.desk.raiseNote({ id: "mail", name: "Mail" }, { text: "Dana: venue deposit" });
+  await run(t.desk.ask({ text: "forward this to my wife", item_id: `note:${n.id}` }));
+  await until(() => f.runs().length === 1);
+  const [turn] = f.runs();
+  assert.equal(fs.realpathSync(turn!.cwd), fs.realpathSync(path.join(t.home, "agent", "items", `note+${n.id}`)));
+  const got = config(turn!);
+  assert.deepEqual([got.mcp.executor, got.mcp.linear], [{ enabled: true }, { enabled: false }]);
+});
