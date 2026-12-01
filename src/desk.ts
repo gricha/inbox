@@ -91,6 +91,7 @@ import type {
   Inquiry,
   Note,
   NoteButton,
+  Stuck,
   AskNote,
   NotesView,
   InquiryLink,
@@ -307,6 +308,9 @@ const MAX_LINE = 300; // a hand-back's why, a note, a hand-off's why
 const UNASKED = "nobody's asked to review it: add reviewers";
 // Why a merge that's yours is on top of your desk whatever your rules say: its author can't merge it (mergeOwed()).
 const owedWhy = (author: string) => `yours to merge: ${author} can't`;
+const STUCK_READY = 20 * 60_000; // a PR in Merging ready to merge this long, unmerged, comes back to you
+const STUCK_REMIND = 3 * HOUR; // a stuck agent notifies again after this
+const spanOf = (ms: number) => (ms < HOUR ? `${Math.round(ms / 60_000)}m` : `${Math.floor(ms / HOUR)}h`);
 const UNASKED_AFTER = 10 / 60; // hours: a workflow or CODEOWNERS asks someone within moments of a PR opening or going ready
 const MAX_FROM = 60; // which task sends it, as an inquiry's from
 const MAX_REPLY = 5_000;
@@ -764,6 +768,8 @@ export class Desk {
         "reminders",
         Effect.sync(() => {
           this.remindDue();
+          this.handBackStuckReady();
+          this.watchStuck();
         }),
       );
     }, 30_000);
@@ -1372,6 +1378,7 @@ export class Desk {
     this.changed();
     this.rebaseConflicts();
     this.handBackUnasked();
+    this.handBackStuckReady();
     this.trackBlocked();
     this.dropStaleSorts();
     // After trackBlocked, whose events are this pass's too, and before notifyNew: a rule that clears what this pass brought
@@ -4162,28 +4169,7 @@ export class Desk {
         if (!e.state.inflight_at || it.kind !== "pr") continue;
         if (it.state !== "open" && (it.closed_at ?? it.updated_at) < cutoff) continue;
         const m = this.merging(it.id);
-        const { approved_by, changes_by } = verdicts(it, e.analysis.signals.me.author ? me : it.author); // on theirs, your approval counts
-        const row = {
-          state: it.state,
-          base: it.base,
-          stacked: e.analysis.signals.pr.stacked,
-          review_optional: e.analysis.signals.pr.review_optional,
-          merge_method: it.merge_method ?? null,
-          ci: it.ci,
-          failing: it.checks_failed ?? [],
-          approved_by,
-          changes_by,
-          waiting_on: it.review_requests.map((r) => (r.type === "team" ? `@${r.reviewer}` : r.reviewer)),
-          threads_unresolved: it.threads_unresolved,
-          mergeable: it.mergeable,
-          draft: it.draft,
-          rebase: !!m.rebase,
-          theirs: !e.analysis.signals.me.author && !adoptable(it, e.analysis.attribution),
-          blocked_by: e.analysis.signals.pr.blocked
-            ? { ref: e.analysis.signals.pr.blocker, waits: e.analysis.signals.pr.blocker_waits }
-            : null,
-          requires_closed: e.analysis.signals.pr.requires_closed,
-        };
+        const row = this.mergingFacts(e, me);
         rows.push({ card: this.card(e, this.shownAt(e, snap), snap), ...row, waits_on: waitsOn(row), note: m.note ?? null });
       }
       rows.sort(
@@ -4227,22 +4213,23 @@ export class Desk {
   // w, or Wake it under an ask it stopped without answering: that ask goes to it again, your words as you wrote them.
   // What cmd.exe can't pass is a BadRequest, as in ask; one that didn't start says so, with what stopped its run (reported
   // there) as the cause.
-  wakeCoordinator(askId?: string): Effect.Effect<void, Conflict | BadRequest | Upstream | Unavailable> {
+  wakeCoordinator(askId?: string, seat?: string): Effect.Effect<void, Conflict | BadRequest | Upstream | Unavailable> {
     return Effect.gen({ self: this }, function* () {
       if (!this.settings["agent.coordinator"]) return yield* new Conflict({ message: "your agent is off: Settings → Agent" });
       const a = askId ? this.asks().find((x) => x.id === askId && !x.answer) : undefined;
       if (a) {
         if (a.item_id) yield* this.requireConfig(); // askAbout reads the snapshot
-        const seat = this.agentFor(a.item_id);
-        const told = yield* seat
+        const to = this.agentFor(a.item_id);
+        const told = yield* to
           .tell(askLine(a, this.askAbout(a.item_id)))
           .pipe(Effect.mapError((e) => new BadRequest({ message: e.message })));
         this.jobs.queue("ask", a.id, a.item_id, true);
         yield* told;
-        return yield* seat.saved() ? Effect.void : this.didntStart(seat);
+        return yield* to.saved() ? Effect.void : this.didntStart(to);
       }
-      yield* this.coordinator.ran(this.coordinator.now());
-      return yield* this.coordinator.saved() ? Effect.void : this.didntStart(this.coordinator);
+      const c = seat === "agent" ? this.yourAgent : ((seat ? this.itemAgents.get(seat) : undefined) ?? this.coordinator);
+      yield* c.ran(c.now());
+      return yield* c.saved() ? Effect.void : this.didntStart(c);
     });
   }
 
@@ -4442,6 +4429,97 @@ export class Desk {
       this.changed();
       return { text: note.text };
     });
+  }
+
+  // A PR in Merging as its row says it: what's between it and a merge.
+  private mergingFacts(e: Entry, me: string) {
+    const it = e.item;
+    const { approved_by, changes_by } = verdicts(it, e.analysis.signals.me.author ? me : it.author); // on theirs, your approval counts
+    return {
+      state: it.state,
+      base: it.base,
+      stacked: e.analysis.signals.pr.stacked,
+      review_optional: e.analysis.signals.pr.review_optional,
+      merge_method: it.merge_method ?? null,
+      ci: it.ci,
+      failing: it.checks_failed ?? [],
+      approved_by,
+      changes_by,
+      waiting_on: it.review_requests.map((r) => (r.type === "team" ? `@${r.reviewer}` : r.reviewer)),
+      threads_unresolved: it.threads_unresolved,
+      mergeable: it.mergeable,
+      draft: it.draft,
+      rebase: !!this.merging(it.id).rebase,
+      theirs: !e.analysis.signals.me.author && !adoptable(it, e.analysis.attribution),
+      blocked_by: e.analysis.signals.pr.blocked ? { ref: e.analysis.signals.pr.blocker, waits: e.analysis.signals.pr.blocker_waits } : null,
+      requires_closed: e.analysis.signals.pr.requires_closed,
+    };
+  }
+
+  // Your PRs in Merging ready to merge past STUCK_READY and still open: something kept the coordinator from merging, so each
+  // comes back to you, whatever the reason. It never merges anything itself.
+  handBackStuckReady(): void {
+    if (!this.loaded || this.stopped) return;
+    const snap = this.snapshot();
+    const me = this.me().toLowerCase();
+    const now = this.now();
+    const was = this.store.kv("ready_since") ?? {};
+    const next: Record<string, string> = {};
+    for (const e of snap.entries.values()) {
+      if (!e.inflight || e.item.kind !== "pr" || e.item.state !== "open") continue;
+      if (waitsOn(this.mergingFacts(e, me)) !== "ready to merge") continue;
+      const since = was[e.item.id] ?? now.toISOString();
+      const held = now.getTime() - Date.parse(since);
+      if (held < STUCK_READY) next[e.item.id] = since;
+      else this.sendBack(e.item.id, `ready to merge for ${spanOf(held)}, the coordinator hasn't merged it`, "desk");
+    }
+    this.store.putKv("ready_since", next);
+  }
+
+  // Each agent seat that can't run with work waiting on it, as the coordinator sees it.
+  stuckSeats(): (Stuck & { name: string })[] {
+    const seats: [string, Coordinator][] = [
+      ["merging", this.coordinator],
+      ["agent", this.yourAgent],
+      ...[...this.itemAgents].map(([id, c]): [string, Coordinator] => [id, c]),
+    ];
+    return seats.flatMap(([seat, c]) => {
+      const s = c.stuck();
+      return s ? [{ seat, name: c.seat.name, ...s }] : [];
+    });
+  }
+
+  // The stuck seats as the desk's own notes leading Urgent: never stored, gone once a run succeeds.
+  stuckNotes(): Note[] {
+    const since = this.store.kv("stuck") ?? {};
+    return this.stuckSeats().map(({ seat, error, waiting }): Note => {
+      const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      const text =
+        seat === "merging"
+          ? `Merging is stuck: your agent can't run (${plural(waiting, "PR")} waiting)`
+          : `Your agent${seat === "agent" ? "" : ` for ${seat}`} is stuck: it can't run (${plural(waiting, "ask")} waiting)`;
+      const at = since[seat]?.since ?? this.now().toISOString();
+      return { id: `stuck-${seat}`, at, text, remind_at: null, reminded_at: null, section: "urgent", stuck: { seat, error, waiting } };
+    });
+  }
+
+  // Tells you once when a seat gets stuck, and again every STUCK_REMIND while it stays so; quiet hours hold it back.
+  watchStuck(): void {
+    if (this.stopped) return;
+    const was = this.store.kv("stuck") ?? {};
+    const now = this.now();
+    const next: Record<string, { since: string; told: string | null }> = {};
+    for (const n of this.stuckNotes()) {
+      const seat = n.stuck!.seat;
+      const kept = was[seat] ?? { since: now.toISOString(), told: null };
+      const due = !kept.told || now.getTime() - Date.parse(kept.told) >= STUCK_REMIND;
+      const tell = due && this.mayNotify();
+      if (tell) this.notify(kept.told ? "Still stuck" : "Your agent can't run", `${n.text}: ${n.stuck!.error}`);
+      next[seat] = { since: kept.since, told: tell ? now.toISOString() : kept.told };
+    }
+    if (JSON.stringify(next) === JSON.stringify(was)) return;
+    this.store.putKv("stuck", next);
+    this.changed();
   }
 
   // inbox_hand_back: the coordinator can't realistically get it merged. The PR leaves Merging for your desk with the line as its
@@ -5015,7 +5093,7 @@ export class Desk {
       });
     return {
       due: withSteps(v.due),
-      urgent: withSteps(v.urgent),
+      urgent: [...this.stuckNotes(), ...withSteps(v.urgent)],
       open: withSteps(v.open),
       fyi: withSteps(v.fyi),
       later: withSteps(v.later),
@@ -5550,7 +5628,8 @@ export class Desk {
   // The menu bar and dock's count, the window's (inboxCount()): Urgent with the questions and sessions that need you, as `now`; Standard as `today`.
   status(): Effect.Effect<{ now: number; today: number; new: number; text: string }, Unavailable> {
     return Effect.map(this.queue(), (v) => {
-      const now = v.inbox.urgent.length + v.inquiries.length + v.sessions.filter((s) => s.status === "active").length;
+      const stuck = v.notes.urgent.filter((n) => n.stuck).length;
+      const now = stuck + v.inbox.urgent.length + v.inquiries.length + v.sessions.filter((s) => s.status === "active").length;
       const today = v.inbox.standard.length;
       const fresh = [...v.inbox.urgent, ...v.inbox.standard].filter((c) => c.new).length;
       const parts = [`${now + today}`, fresh ? `+${fresh}` : ""].filter(Boolean);

@@ -369,7 +369,7 @@ test("when claude can't start or resume it, Merging says why and the owner is no
   t.desk.coordinator.flush();
   await t.desk.coordinator.flushing;
   assert.equal(starts(t.fake.calls()).length, 2, "it tried again");
-  assert.deepEqual(t.notes, ["Not logged in"], "notified once");
+  assert.deepEqual(t.notes, ["Merging is stuck: your agent can't run (1 PR waiting): Not logged in"], "notified once");
   t.fake.fail(false);
   t.desk.coordinator.flush();
   await t.desk.coordinator.flushing;

@@ -315,6 +315,7 @@ const noteJson = (n: Note) => ({
   at: n.at,
   remind_at: n.remind_at,
   ...(n.from && { from: n.from.name }),
+  ...(n.stuck && { stuck: n.stuck.error }),
   ...(n.url && { url: n.url }),
   ...(n.fields && { fields: n.fields }),
   ...(n.waiting && { waiting: n.waiting.map((w) => w.id) }),

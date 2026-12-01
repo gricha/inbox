@@ -64,7 +64,7 @@ import { report } from "./sentry.ts";
 import { transcriptUsage } from "./usage.ts";
 import { reviewOptional } from "./stage.ts";
 
-type Host = Core & Pick<Desk, "jobs" | "answerRead" | "mcpUrl" | "asks" | "agent">;
+type Host = Core & Pick<Desk, "jobs" | "answerRead" | "mcpUrl" | "asks" | "agent" | "watchStuck">;
 
 const FRESH = 15_000; // how often Merging may look for its claude.ai link until it has one
 const TURN = 60 * 60_000; // a wake on Codex or OpenCode is one turn the desk waits on; past this it's stopped
@@ -466,14 +466,23 @@ export class Coordinator {
     return str(this.desk.store.get(this.seat.error)) ?? null;
   }
 
-  // Shown in Merging until a run succeeds, and notified once: news waits on it, and the log alone went unseen for hours.
+  // Shown in Merging until a run succeeds; with work waiting it's stuck, which the desk puts on your Inbox and notifies.
   failed(why: string | null): void {
     if (this.desk.stopped) return;
     const was = this.error();
-    if (was === why) return;
-    this.desk.store.set(this.seat.error, why);
-    this.desk.changed();
-    if (why && !was && this.desk.mayNotify()) this.desk.notify("Your agent can't run", why);
+    if (was !== why) {
+      this.desk.store.set(this.seat.error, why);
+      this.desk.changed();
+      if (why && !was && !this.stuck() && this.desk.mayNotify()) this.desk.notify("Your agent can't run", why);
+    }
+    this.desk.watchStuck(); // news may have come since it first failed
+  }
+
+  // What waits on it while it can't run: PRs in Merging with news, or asks it hasn't had; null when it isn't stuck.
+  stuck(): { error: string; waiting: number } | null {
+    const error = this.on ? this.error() : null;
+    const waiting = this.seat === MERGING ? new Set(this.news().map(([id]) => id)).size : this.asks().length;
+    return error && waiting ? { error, waiting } : null;
   }
 
   // The desk home's coordinator directory; its project settings keep every rule of the deny list, beside the owner's own.

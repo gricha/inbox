@@ -632,8 +632,8 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
   app.post("/api/coordinator/wake", (c) => {
     const wake = Effect.gen(function* () {
       yield* up;
-      const { ask } = yield* bodyOf(c);
-      yield* desk.wakeCoordinator(typeof ask === "string" ? ask : undefined);
+      const { ask, seat } = yield* bodyOf(c);
+      yield* desk.wakeCoordinator(typeof ask === "string" ? ask : undefined, typeof seat === "string" ? seat : undefined);
       return { ok: true };
     });
     return respond(c, wake, { log });

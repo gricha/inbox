@@ -1586,6 +1586,14 @@ export interface Note {
   facts?: NoteFact[]; // on a view: its fields as its automation's type reads them, for the opened note; never stored
   waiting?: WaitingStep[]; // on QueueView.notes: the head of an "after" chain, as on a Card; never stored
   place?: Place; // where you dragged it among the notes of a section
+  stuck?: Stuck; // on a view: the desk's own, while an agent can't run and work waits on it; never stored, no Done
+}
+
+// An agent seat that can't run while work waits on it: Merging's coordinator, your agent, or an item's agent (its id).
+export interface Stuck {
+  seat: string; // "merging", "agent", or the item's id
+  error: string;
+  waiting: number; // PRs in Merging with news, or asks it hasn't had
 }
 
 // One of a typed note's fields as the opened note shows it: its name in words, and its value as plain text, a number or a

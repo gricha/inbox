@@ -443,6 +443,8 @@ What you do on a row takes it off. It comes back when the PR it waits on merges.
 **The agent line**, above the rows: "Your agent", **Watch on claude.ai**, **Copy attach command** (the command in its tooltip), **Wake it**.
 
 - When it can't run: "**Your agent can't run:**" in red, the reason, and **Try again**.
+- While it can't run and work waits on it (news on a PR here, an ask), it's stuck: the Inbox leads Urgent with "Merging is stuck: your agent can't run (3 PRs waiting)" in red, the reason in its tooltip, **Try again** and **Open Merging** (an ask's agent: **Open chat**). No Done or menu: it goes once a run succeeds. You're notified once, again every 3 hours while it stays stuck (not in quiet hours), and the tray counts it.
+- A PR here that's been ready to merge for 20 minutes without merging comes back to your Inbox in Urgent as "handed back: ready to merge for 2h, the coordinator hasn't merged it", whatever kept it.
 - Before it's started: "Your agent starts on your first hand-off or ask." and **Start it now**.
 - Off: says it's off in Settings → Agent.
 

@@ -327,7 +327,7 @@ export const KeptInquirySchema = Schema.Struct({
   place: opt(PlaceSchema),
 });
 
-export const NoteSchema = schemaOf<Omit<Note, "waiting" | "facts">>()(
+export const NoteSchema = schemaOf<Omit<Note, "waiting" | "facts" | "stuck">>()(
   Schema.Struct({
     id: Schema.String,
     at: Schema.String,
@@ -421,7 +421,9 @@ const DeepSchema = Schema.Struct({ review: Schema.NullOr(DeepReviewSchema), erro
 
 // The kv keys with a shape of their own, and the prefixes whose keys (`issue_fail:<id>`) share one, read and written typed
 // through Store.kv(), putKv(), kvAt(), putKvAt() and byPrefix(). The rest still go through read() and set().
-export const KV = { blocked: BlockedSchema } as const;
+// Agent seats stuck (an error with work waiting): since when, and when you were last told. PRs in Merging ready to merge: since when.
+const StuckSchema = Schema.Record(Schema.String, Schema.Struct({ since: Schema.String, told: Schema.NullOr(Schema.String) }));
+export const KV = { blocked: BlockedSchema, stuck: StuckSchema, ready_since: Schema.Record(Schema.String, Schema.String) } as const;
 export const KV_PREFIX = {
   "issue_fail:": IssueFailSchema,
   "pushed:": PushedSchema,
