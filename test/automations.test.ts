@@ -2288,3 +2288,36 @@ test("Settings → MCP servers lists your Claude Code's with the automations tha
   const own = await req("DELETE", "/api/mcp/inbox", undefined, DESK);
   assert.equal(own.status, 400, "the desk's own is Settings → Agent's");
 });
+
+// The automations folder denies the desk's writes under the name your agent's own config gives its server, on every harness.
+const NAMED = {
+  "claude-code": [".claude.json", JSON.stringify({ mcpServers: { mydesk: { type: "http", url: "http://localhost:49499/mcp" } } })],
+  codex: [".codex/config.toml", `[mcp_servers.mydesk]\nurl = "http://localhost:49499/mcp"\n`],
+  opencode: [".config/opencode/opencode.json", JSON.stringify({ mcp: { mydesk: { type: "remote", url: "http://localhost:49499/mcp" } } })],
+} as const;
+for (const [agent, [file, text]] of Object.entries(NAMED))
+  test(`on ${agent}, an automation's folder denies the desk's writes under the name your config gives it`, async (c) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-named-"));
+    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+    fs.writeFileSync(path.join(home, file), text);
+    const was = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = home;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    const t = await setup([], {
+      settings: { "agent.harness": agent, "policy.judge": false },
+      desk: { mcpUrl: "http://localhost:49499/mcp" },
+    });
+    c.after(() => {
+      t.cleanup();
+      Object.assign(process.env, was);
+      if (was.CLAUDE_CONFIG_DIR === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+    const dir = await runFx(t.desk.automations.dir());
+    const deny = (
+      JSON.parse(fs.readFileSync(path.join(dir, ".claude", "settings.json"), "utf8")) as {
+        permissions: { deny: string[] };
+      }
+    ).permissions.deny;
+    assert.ok(deny.includes("mcp__mydesk__inbox_add"), deny.filter((r) => r.includes("inbox_add")).join());
+  });

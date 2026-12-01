@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { as, meter } from "./usage.ts";
 import path from "node:path";
 import { Effect, Result, Schema, type Fiber } from "effect";
-import { claudeServers, DESK_NAMES, serverName } from "./agents.ts";
+import { claudeServers, DESK_NAMES, serverName, type DriverId } from "./agents.ts";
 
 import { DENY as COORDINATOR_DENY, denyDir, wakeFor } from "./coordinator.ts";
 import type { Core, Desk } from "./desk.ts";
@@ -1085,11 +1085,19 @@ export class Automations {
     return Effect.map(Effect.forEach(asked, one, { concurrency: AT_ONCE }), (xs): Said[] => xs.flat());
   }
 
-  // An agent: your own Claude Code with read-only tools, handed the items when there are any; it may look further.
+  // An agent: your own, with read-only tools, handed the items when there are any; it may look further. A runner per harness.
   byAgent(a: Automation, run: AutomationRun, last: AutomationRun | null, passed: string[] | null, batch?: Batch) {
+    const runners = {
+      "claude-code": () => this.byClaude(a, run, last, passed, batch),
+      codex: () => this.byDeskTools(a, run, last, passed, batch, "codex"),
+      opencode: () => this.byDeskTools(a, run, last, passed, batch, "opencode"),
+    } satisfies Record<DriverId, unknown>;
+    return runners[this.desk.agent()]();
+  }
+
+  // On Claude Code: gh's reads and the desk's read tools, the rest denied by name.
+  byClaude(a: Automation, run: AutomationRun, last: AutomationRun | null, passed: string[] | null, batch?: Batch) {
     return Effect.gen({ self: this }, function* () {
-      const agent = this.desk.agent();
-      if (agent !== "claude-code") return yield* this.byCodex(a, run, last, passed, batch, agent);
       const handed = passed?.slice(0, ITEMS_MAX) ?? null;
       const dir = yield* this.dir();
       const scoped = a.mcp ? yield* this.claudeMcp(a.mcp) : null;
@@ -1130,7 +1138,7 @@ export class Automations {
 
   // On Codex: no shell, since Codex can't hold one to gh's reads, so only the desk's read tools, in a read-only sandbox.
   // On OpenCode the same tools, every other permission denied.
-  byCodex(
+  byDeskTools(
     a: Automation,
     run: AutomationRun,
     last: AutomationRun | null,
@@ -1622,9 +1630,9 @@ export class Automations {
     return denyDir(this.desk.home, "automations", [...deny(this.serverName()), secretsDeny(this.desk.home)]);
   }
 
-  // What your Claude Code calls this desk's MCP server, when Connect named it.
+  // What your agent calls this desk's MCP server, when Connect named it.
   private serverName(): string | null {
-    return this.desk.mcpUrl && this.desk.agent() === "claude-code" ? serverName("claude-code", this.desk.mcpUrl) : null;
+    return this.desk.mcpUrl ? serverName(this.desk.agent(), this.desk.mcpUrl) : null;
   }
 }
 
