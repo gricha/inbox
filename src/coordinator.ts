@@ -214,6 +214,11 @@ export function itemSeat(id: string): Seat {
 const HARNESS_NAME: Record<DriverId, string> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const lost = (agent: DriverId, why: string) => HARNESS[agent].lost.test(why);
 const sessionKey = (seat: Seat, own: "codex" | "opencode" | null) => (own ? seat.own[own] : seat.key);
+// Who runs each harness's turns: Claude Code's own daemon (null), else the desk, as that harness.
+const TURNS = { "claude-code": null, codex: "codex", opencode: "opencode" } as const satisfies Record<
+  DriverId,
+  "codex" | "opencode" | null
+>;
 const PR = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 const PERMISSION = { bypass: "bypassPermissions", default: "default" } as const;
 type Mode = keyof typeof PERMISSION;
@@ -440,8 +445,7 @@ export class Coordinator {
 
   // The agent whose turns the desk runs itself (Codex, OpenCode); null: Claude Code's daemon runs them.
   get own(): "codex" | "opencode" | null {
-    const a = this.desk.agent();
-    return a === "claude-code" ? null : a;
+    return TURNS[this.desk.agent()];
   }
 
   // The chosen agent's session. A record from before the bypass setting has no mode: that session was started in default.
@@ -517,7 +521,7 @@ export class Coordinator {
   }
 
   options(): AgentOptions {
-    return { agent: this.own ?? "claude-code", bypass: this.desk.settings["agent.coordinator_bypass"], ...this.runs() };
+    return { agent: this.desk.agent(), bypass: this.desk.settings["agent.coordinator_bypass"], ...this.runs() };
   }
 
   // Desk start: the one it has is picked up, and checked every few minutes so one that crashed or was stopped comes back.
@@ -913,7 +917,7 @@ export class Coordinator {
     });
   }
   forgot(agent: DriverId): void {
-    this.desk.store.set(sessionKey(this.seat, agent === "claude-code" ? null : agent), null);
+    this.desk.store.set(sessionKey(this.seat, TURNS[agent]), null);
     this.desk.log(`coordinator: ${HARNESS_NAME[agent]} couldn't continue its session; started a fresh one`);
     this.desk.changed();
   }

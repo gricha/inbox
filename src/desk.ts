@@ -1234,7 +1234,6 @@ export class Desk {
   // An AI review's MCP servers: all of your agent's but the desk's own.
   yourMcp(): YourMcp {
     const desk = this.mcpUrl;
-    if (this.agent() !== "claude-code") return { desk, claude: {} };
     const own = desk ? agents.serverName("claude-code", desk) : null;
     const claude = Object.fromEntries(Object.entries(agents.claudeServers()).filter(([n]) => n !== own && n !== "inbox"));
     return { desk, claude };
