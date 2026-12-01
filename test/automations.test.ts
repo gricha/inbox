@@ -23,6 +23,7 @@ import { unixOnly } from "./helpers/platform.ts";
 import { hoursAgo, makeItem, NOW } from "./helpers/items.ts";
 import { run as runFx, runSync } from "./helpers/run.ts";
 import { until } from "./helpers/wait.ts";
+import { oauthServer, ownerHome } from "./helpers/owner-home.ts";
 
 const DESK = { origin: "http://localhost:47823", "sec-fetch-site": "same-origin" };
 const WARDEN = {
@@ -2124,6 +2125,43 @@ test("an agent run with MCP servers gets only those of yours, beside the desk's,
   const p = fake.args(4);
   assert.ok(!p.includes("--strict-mcp-config"));
   assert.ok(!("notes" in (JSON.parse(p[p.indexOf("--json-schema") + 1]!) as { properties: object }).properties));
+});
+
+test("on Claude Code a server only your other agents have comes in for the run; one that signs in with OAuth asks for Claude Code's sign-in", async (c) => {
+  if (unixOnly(c)) return;
+  const fake = fakeClaude(c);
+  const executor = await oauthServer(c);
+  ownerHome(c, {
+    ".claude.json": JSON.stringify({ mcpServers: {} }),
+    ".config/opencode/opencode.json": JSON.stringify({
+      mcp: {
+        tracker: { type: "local", command: ["tracker", "--read"], environment: { TRACKER_KEY: "k3y" } },
+        linear: { type: "remote", url: "https://mcp.linear.app/mcp", headers: { Authorization: "Bearer l1n" } },
+        executor: { type: "remote", url: executor },
+      },
+    }),
+  });
+  const t = await setup([], { settings: { "policy.judge": false, "notify.quiet": "" }, desk: { mcpUrl: "http://localhost:47823/mcp" } });
+  c.after(t.cleanup);
+  fake.answer("Nothing new.", [], { notes: [] });
+  const mail = { name: "Mail", schedule: "weekdays 09:00", prompt: "Read my mail." };
+  const a = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["tracker", "linear"] }, true));
+  assert.equal((await t.desk.automations.run(a, "now").p).error, null);
+  assert.deepEqual(fake.mcp(1), {
+    mcpServers: {
+      inbox: { type: "http", url: "http://localhost:47823/mcp" },
+      tracker: { type: "stdio", command: "tracker", args: ["--read"], env: { TRACKER_KEY: "k3y" } },
+      linear: { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: "Bearer l1n" } },
+    },
+  });
+
+  const b = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["executor"] }, true));
+  const r = await t.desk.automations.run(b, "now").p;
+  assert.equal(
+    r.error,
+    `executor needs signing in on Claude Code: run \`claude mcp add --transport http --scope user executor ${executor}\`, then \`claude\`, then /mcp (your OpenCode's sign-in doesn't carry over)`,
+  );
+  assert.equal(fake.calls(), 1, "it never started");
 });
 
 test("an automation's notes carry a markdown body, an https link and its buttons; Open is the default, and only with a link", async (c) => {

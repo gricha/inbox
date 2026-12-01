@@ -25,6 +25,7 @@ import { makeItem } from "./helpers/items.ts";
 import { failure, run, runSync } from "./helpers/run.ts";
 import { posix } from "./helpers/platform.ts";
 import { until } from "./helpers/wait.ts";
+import { oauthServer, ownerHome } from "./helpers/owner-home.ts";
 
 const MCP = "http://localhost:49402/mcp";
 const ROLE =
@@ -295,6 +296,45 @@ test(
       },
     });
     assert.ok(!f.calls().some((x) => x.args[0] === "session"), "kept, so opencode --session shows what it did");
+  },
+);
+
+test(
+  "on OpenCode a server only your other agents have comes in for the run; one that signs in with OAuth asks for OpenCode's sign-in",
+  posix,
+  async (c) => {
+    const f = fakeOpencode(c);
+    const executor = await oauthServer(c);
+    ownerHome(c, {
+      ".codex/config.toml": `[mcp_servers.tracker]\ncommand = "tracker"\nargs = ["--read"]\nenv = { TRACKER_KEY = "k3y" }\n\n[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\nhttp_headers = { Authorization = "Bearer l1n" }\n\n[mcp_servers.executor]\nurl = "${executor}"\n`,
+    });
+    const t = await setup([], { settings: { "agent.harness": "opencode", "policy.judge": false }, desk: { mcpUrl: MCP } });
+    c.after(t.cleanup);
+    f.file("answer", JSON.stringify({ summary: "Nothing new.", items: [], notes: [] }));
+    const mail = { name: "Mail", schedule: "weekdays 09:00", prompt: "Read my mail." };
+    const a = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["tracker", "linear"] }, true));
+    assert.equal((await t.desk.automations.run(a, "now").p).error, null);
+    const got = config(f.runs()[0]!);
+    assert.deepEqual(got.mcp.tracker, {
+      type: "local",
+      command: ["tracker", "--read"],
+      environment: { TRACKER_KEY: "k3y" },
+      enabled: true,
+    });
+    assert.deepEqual(got.mcp.linear, {
+      type: "remote",
+      url: "https://mcp.linear.app/mcp",
+      headers: { Authorization: "Bearer l1n" },
+      enabled: true,
+    });
+
+    const b = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["executor"] }, true));
+    const r = await t.desk.automations.run(b, "now").p;
+    assert.equal(
+      r.error,
+      `executor needs signing in on OpenCode: run \`opencode mcp add executor --url ${executor}\`, then \`opencode mcp auth executor\` (your Codex's sign-in doesn't carry over)`,
+    );
+    assert.equal(f.runs().length, 1, "it never started");
   },
 );
 

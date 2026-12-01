@@ -12,6 +12,8 @@ import {
   CommandTimeout,
   Conflict,
   fsError,
+  McpServerMissing,
+  McpServerNeedsLogin,
   type FsError,
   type UnsafeArgument,
 } from "./errors.ts";
@@ -693,3 +695,113 @@ export const removeMcp = Effect.fn("agents.removeMcp")(function* (driver: Driver
   yield* run(d.bin, args, commandOf(d, args), TIMEOUT);
   return mcpServers(driver, url);
 });
+
+// ---------------------------------------------------------------- a server another of your agents has
+
+// A server an automation names that the running agent's config lacks, as another of your agents keeps it: its URL and
+// headers, or its command, args and env, each value resolved (${VAR}, {env:VAR}, a header's variable) for this run only.
+export interface Borrowed {
+  name: string;
+  from: DriverId;
+  url: string | null;
+  headers: Record<string, string>;
+  command: string | null;
+  args: string[];
+  env: Record<string, string>;
+}
+
+const resolve = (v: unknown) =>
+  typeof v === "string"
+    ? v.replaceAll(/\$\{(\w+)\}|\{env:(\w+)\}/g, (_, a: string | undefined, b: string | undefined) => process.env[a ?? b ?? ""] ?? "")
+    : "";
+const table = (v: unknown): Record<string, string> =>
+  isRecord(v)
+    ? Object.fromEntries(
+        Object.entries(v).flatMap(([k, x]): [string, string][] => {
+          const got = resolve(x);
+          return got ? [[k, got]] : [];
+        }),
+      )
+    : {};
+
+// One agent's entry in its own words (Claude Code's headers, Codex's http_headers and the variables it reads them from,
+// OpenCode's whole-argv command and environment).
+function borrowedOf(name: string, from: DriverId, e: unknown): Borrowed {
+  const url = str(field(e, "url")) ?? null;
+  const headers = { ...table(field(e, "headers")), ...table(field(e, "http_headers")) };
+  const fromEnv = field(e, "env_http_headers");
+  if (isRecord(fromEnv))
+    for (const [k, v] of Object.entries(fromEnv)) if (typeof v === "string" && process.env[v]) headers[k] = process.env[v];
+  const bearer = str(field(e, "bearer_token_env_var"));
+  if (bearer && process.env[bearer]) headers.Authorization = `Bearer ${process.env[bearer]}`;
+  const command = field(e, "command");
+  const argv = Array.isArray(command) ? command.map(String) : typeof command === "string" ? [command] : [];
+  const args = field(e, "args");
+  return {
+    name,
+    from,
+    url,
+    headers,
+    command: url ? null : (argv[0] ?? null),
+    args: url ? [] : [...argv.slice(1), ...(Array.isArray(args) ? args.map(String) : [])],
+    env: { ...table(field(e, "env")), ...table(field(e, "environment")) },
+  };
+}
+
+// A remote server with no static credentials that answers a bare request with 401 Bearer signs in with OAuth, and that
+// login stays with the agent holding it. Unreachable counts as no sign-in needed: the run says what then fails.
+const wantsOAuth = (url: string) =>
+  Effect.promise(() =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "inbox", version: "0" } },
+      }),
+      signal: AbortSignal.timeout(5000),
+    }).then(
+      async (r) => {
+        await r.body?.cancel();
+        return r.status === 401 && /bearer/i.test(r.headers.get("www-authenticate") ?? "");
+      },
+      () => false,
+    ),
+  );
+
+const DRIVER_IDS: readonly DriverId[] = ["claude-code", "codex", "opencode"];
+
+// The servers named that `driver`'s config lacks, each from another of your agents for this run; one none has, or one
+// whose OAuth sign-in only that other agent holds, fails the run naming the cause.
+export const borrow = Effect.fnUntraced(function* (driver: DriverId, names: readonly string[]) {
+  const home = os.homedir();
+  const got: Borrowed[] = [];
+  const gone: string[] = [];
+  for (const name of names) {
+    // A claude.ai connector comes only with Claude Code's login, never in a file.
+    const from = name.startsWith("claude.ai ")
+      ? undefined
+      : DRIVER_IDS.find((d) => d !== driver && Object.hasOwn(listed(DRIVERS[d], home), name));
+    const b = from ? borrowedOf(name, from, listed(DRIVERS[from], home)[name]) : null;
+    if (!b || (!b.url && !b.command)) {
+      gone.push(name);
+      continue;
+    }
+    if (b.url && Object.keys(b.headers).length === 0 && (yield* wantsOAuth(b.url))) {
+      const d: Driver = DRIVERS[driver];
+      const steps = `run \`${commandOf(d, d.add(name, b.url))}\`, then ${d.signIn(name).replace(/^run /, "")}`;
+      return yield* new McpServerNeedsLogin({ name, agent: AGENT_NAME[driver], from: AGENT_NAME[b.from], steps });
+    }
+    got.push(b);
+  }
+  if (gone.length) return yield* new McpServerMissing({ names: gone, agent: AGENT_NAME[driver] });
+  return got;
+});
+
+// A borrowed server as Claude Code's --mcp-config entry.
+export const claudeEntry = (b: Borrowed): Record<string, unknown> =>
+  b.url
+    ? { type: "http", url: b.url, ...(Object.keys(b.headers).length > 0 && { headers: b.headers }) }
+    : { type: "stdio", command: b.command, args: b.args, ...(Object.keys(b.env).length > 0 && { env: b.env }) };

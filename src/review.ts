@@ -12,7 +12,6 @@ import {
   ClaudeApiError,
   CODEX_NOT_LOGGED_IN,
   CodexServersUnknown,
-  McpServerMissing,
   NOT_LOGGED_IN,
   OPENCODE_NOT_LOGGED_IN,
   ClaudeBadOutput,
@@ -29,7 +28,7 @@ import {
   type CommandError,
   type FsError,
 } from "./errors.ts";
-import { DESK_NAMES, type DriverId } from "./agents.ts";
+import { borrow, DESK_NAMES, type Borrowed, type DriverId } from "./agents.ts";
 
 import { BUDGETS, skillText, type OwnSkill } from "./connectors/github-review.ts";
 import { parseDiagram } from "./diagram.ts";
@@ -1071,14 +1070,43 @@ const kin = (listed: Listed[], yours?: YourMcp) =>
 
 // What a Codex or OpenCode run's servers come to: the name the desk's goes by (inbox when yours of that name is the desk's,
 // else inbox_desk, since a url merged into another server's entry wouldn't parse) and the servers of yours it keeps. A kept
-// name the agent doesn't list fails the run before it starts.
-const deskEntry = (listed: Listed[], agent: string, desk?: DeskMcp, yours?: YourMcp) => {
+// name the agent doesn't list comes from another of your agents' config for this run (`borrowed`), or fails the run
+// before it starts, naming why.
+const deskEntry = Effect.fnUntraced(function* (listed: Listed[], agent: DriverId, desk?: DeskMcp, yours?: YourMcp) {
   const gone = (desk?.keep ?? []).filter((n) => !listed.some((s) => s.name === n));
-  if (gone.length) return Effect.fail(new McpServerMissing({ names: gone, agent }));
+  const borrowed = gone.length ? yield* borrow(agent, gone) : [];
   const theirs = listed.find((s) => s.name === "inbox");
   const name = desk && theirs && theirs.url !== desk.url ? "inbox_desk" : "inbox";
-  return Effect.succeed({ name, kept: new Set([...(desk?.keep ?? []), ...kin(listed, yours)]) });
-};
+  const kept = new Set([...(desk?.keep ?? []).filter((n) => !gone.includes(n)), ...kin(listed, yours)]);
+  return { name, kept, borrowed };
+});
+
+// Borrowed servers as Codex's -c overrides; their values go in the run's environment (env_http_headers, env_vars), not argv.
+function codexBorrowed(b: Borrowed[]): { args: string[]; env: Record<string, string> } {
+  const env: Record<string, string> = {};
+  const args = b.flatMap((s, i) => {
+    const set = (k: string, v: string) => ["-c", `mcp_servers.${tomlKey(s.name)}.${k}=${v}`];
+    if (s.url) {
+      const vars = Object.entries(s.headers).map(([k, v], j) => {
+        env[`INBOX_MCP_${i}_${j}`] = v;
+        return `${JSON.stringify(k)}=${JSON.stringify(`INBOX_MCP_${i}_${j}`)}`;
+      });
+      return [
+        ...set("url", JSON.stringify(s.url)),
+        ...(vars.length ? set("env_http_headers", `{${vars.join(",")}}`) : []),
+        ...set("enabled", "true"),
+      ];
+    }
+    Object.assign(env, s.env);
+    return [
+      ...set("command", JSON.stringify(s.command)),
+      ...set("args", JSON.stringify(s.args)),
+      ...(Object.keys(s.env).length ? set("env_vars", JSON.stringify(Object.keys(s.env))) : []),
+      ...set("enabled", "true"),
+    ];
+  });
+  return { args, env };
+}
 
 // A desk with no server has no MCP address to give Codex: a bug, since only a served desk runs agents.
 export const deskMcp = (url: string | null): Effect.Effect<string> =>
@@ -1087,11 +1115,14 @@ export const deskMcp = (url: string | null): Effect.Effect<string> =>
 // The -c overrides that leave a Codex run only the desk's MCP server, if any: every other one turned off by name. Yours
 // named inbox is used when it is the desk's (the same address), else turned off with the rest and the desk's added as
 // inbox_desk, since a url merged into another transport's entry wouldn't parse.
+// A server only another of your agents has comes in for this run, its values in `env`.
 export const codexMcp = Effect.fnUntraced(function* (command: string, dir: string, desk?: DeskMcp, yours?: YourMcp) {
   const listed = yield* codexServers(command, dir);
-  const { name, kept } = yield* deskEntry(listed, "Codex", desk, yours);
+  const { name, kept, borrowed } = yield* deskEntry(listed, "codex", desk, yours);
   const off = listed.filter((s) => s.enabled && !(desk && s.name === name) && !kept.has(s.name)).map((s) => s.name);
-  return [
+  const lent = codexBorrowed(borrowed);
+  const args = [
+    ...lent.args,
     ...off.flatMap((n) => ["-c", `mcp_servers.${tomlKey(n)}.enabled=false`]),
     ...[...kept].flatMap((n) => ["-c", `mcp_servers.${tomlKey(n)}.enabled=true`]),
     ...(desk
@@ -1104,6 +1135,7 @@ export const codexMcp = Effect.fnUntraced(function* (command: string, dir: strin
         ]
       : []),
   ];
+  return { args, env: lent.env };
 });
 
 // The schema and the final message go through two files in the agent's directory, removed after the run however it ends.
@@ -1121,7 +1153,7 @@ export const codexRun = Effect.fn("codexRun")(function* (
   const out = `${stem}.answer.json`;
   const run = Effect.gen(function* () {
     // The agent's own directory, made by the desk: failing to write in it is a defect.
-    const mcp = yield* codexMcp(command, opts.dir, opts.desk, opts.mcp);
+    const { args: mcp, env: lent } = yield* codexMcp(command, opts.dir, opts.desk, opts.mcp);
     fs.writeFileSync(schema, JSON.stringify(strictSchema(opts.schema ?? SCHEMA)));
     const events = yield* probing(opts.probe, (env) =>
       Effect.gen(function* () {
@@ -1132,7 +1164,7 @@ export const codexRun = Effect.fn("codexRun")(function* (
           timeout: opts.timeout ?? TIMEOUT,
           stdoutOnError: true,
           missing: codexMissing(command),
-          ...(env && { env }),
+          ...((env ?? Object.keys(lent).length > 0) && { env: { ...lent, ...env } }),
         });
       }),
     ).pipe(
@@ -1327,10 +1359,17 @@ export const opencodeConfig = Effect.fnUntraced(function* (
   yours?: YourMcp,
 ) {
   const listed = yield* opencodeServers(command, dir);
-  const { name, kept } = yield* deskEntry(listed, "OpenCode", desk, yours);
+  const { name, kept, borrowed } = yield* deskEntry(listed, "opencode", desk, yours);
   const mcp: Record<string, object> = Object.fromEntries(
     listed.filter((s) => s.enabled && !(desk && s.name === name)).map((s) => [s.name, { enabled: kept.has(s.name) }]),
   );
+  // A server only another of your agents has, for this run: passed in the environment, never written.
+  for (const b of borrowed) {
+    mcp[b.name] = b.url
+      ? { type: "remote", url: b.url, ...(Object.keys(b.headers).length > 0 && { headers: b.headers }), enabled: true }
+      : { type: "local", command: [b.command, ...b.args], ...(Object.keys(b.env).length > 0 && { environment: b.env }), enabled: true };
+    kept.add(b.name);
+  }
   if (desk) mcp[name] = { type: "remote", url: desk.url, enabled: true };
   const agent = { mode: "primary", description: "Inbox runs this agent for you.", permission: permits(name, [...kept]) };
   const ours = { share: "disabled", mcp, agent: { [OPENCODE_AGENT]: agent } };

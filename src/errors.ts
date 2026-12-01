@@ -382,11 +382,24 @@ export class CodexUntrusted extends Data.TaggedError("CodexUntrusted")<{ readonl
 // An automation names MCP servers your agent doesn't have (by the names it lists them under): the run fails, naming them.
 export class McpServerMissing extends Data.TaggedError("McpServerMissing")<{ readonly names: readonly string[]; readonly agent: string }> {
   override get message(): string {
-    return `${this.agent} has no MCP server named ${this.names.map((n) => `"${n}"`).join(", ")}: add it to ${this.agent}, or fix the name in the automation`;
+    return `${this.agent} has no MCP server named ${this.names.map((n) => `"${n}"`).join(", ")}, nor does another of your agents: add it to ${this.agent}, or fix the name in the automation`;
   }
 }
 
-export type ClaudeError = ClaudeNotLoggedIn | ClaudeApiError | ClaudeBadOutput | CodexServersUnknown | McpServerMissing;
+// An automation names a server only another of your agents has, which signs in with OAuth: that login stays with that agent.
+export class McpServerNeedsLogin extends Data.TaggedError("McpServerNeedsLogin")<{
+  readonly name: string;
+  readonly agent: string;
+  readonly from: string;
+  readonly steps: string;
+}> {
+  override get message(): string {
+    return `${this.name} needs signing in on ${this.agent}: ${this.steps} (your ${this.from}'s sign-in doesn't carry over)`;
+  }
+}
+
+export type ClaudeError =
+  ClaudeNotLoggedIn | ClaudeApiError | ClaudeBadOutput | CodexServersUnknown | McpServerMissing | McpServerNeedsLogin;
 
 // ---------------------------------------------------------------- the decision model (OpenRouter's Decisions API)
 

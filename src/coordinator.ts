@@ -1051,7 +1051,7 @@ export class Coordinator {
       this.told = { agent, text, resumed: !!id };
       if (agent === "codex") {
         const dir = yield* this.codexDir();
-        const mcp = yield* codexMcp(kind.command, dir, { url });
+        const { args: mcp } = yield* codexMcp(kind.command, dir, { url });
         return yield* this.ownTurn(kind, codexArgs(this.seat.role, dir, mcp, bypass, id, text, this.runs()), dir);
       }
       const dir = yield* this.dir();

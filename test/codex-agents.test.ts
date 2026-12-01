@@ -13,6 +13,7 @@ import { run, runSync } from "./helpers/run.ts";
 import { posix } from "./helpers/platform.ts";
 import { until } from "./helpers/wait.ts";
 import { fakeAgent } from "./helpers/fake-agent.ts";
+import { oauthServer, ownerHome } from "./helpers/owner-home.ts";
 
 const MCP = "http://localhost:49401/mcp";
 const ROLE =
@@ -45,7 +46,8 @@ if (args.includes("mcp")) {
 }
 const n = (fs.existsSync(at("count")) ? Number(fs.readFileSync(at("count"), "utf8")) : 0) + 1;
 fs.writeFileSync(at("count"), String(n));
-fs.appendFileSync(at("calls"), JSON.stringify({ args, cwd: process.cwd(), stdin: args.at(-1) === "-" ? fs.readFileSync(0, "utf8") : "" }) + "\\n");
+const lent = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("INBOX_MCP_") || k === "TRACKER_KEY"));
+fs.appendFileSync(at("calls"), JSON.stringify({ args, cwd: process.cwd(), stdin: args.at(-1) === "-" ? fs.readFileSync(0, "utf8") : "", lent }) + "\\n");
 if (fs.existsSync(at("fail"))) {
   process.stderr.write(fs.readFileSync(at("fail"), "utf8"));
   process.exit(1);
@@ -92,13 +94,13 @@ say({ type: "turn.completed" });
     trust: (folder: string) => {
       file("codex-home/config.toml", `[projects."${fs.realpathSync(folder)}"]\ntrust_level = "trusted"\n`);
     },
-    calls: (): { args: string[]; cwd: string; stdin: string }[] =>
+    calls: (): { args: string[]; cwd: string; stdin: string; lent: Record<string, string> }[] =>
       fs.existsSync(path.join(dir, "calls"))
         ? fs
             .readFileSync(path.join(dir, "calls"), "utf8")
             .trim()
             .split("\n")
-            .map((l) => JSON.parse(l) as { args: string[]; cwd: string; stdin: string })
+            .map((l) => JSON.parse(l) as { args: string[]; cwd: string; stdin: string; lent: Record<string, string> })
         : [],
   };
 }
@@ -229,6 +231,48 @@ test("a Codex automation with MCP servers keeps those of yours on and every othe
   assert.match((await t.desk.automations.run(b, "now").p).error ?? "", /Codex has no MCP server named "claude\.ai Gmail"/);
   assert.equal(t.fake.calls().length, 1);
 });
+
+test(
+  "on Codex a server only your other agents have comes in for the run; one that signs in with OAuth asks for Codex's sign-in",
+  posix,
+  async (c) => {
+    const t = await automating(c);
+    const executor = await oauthServer(c);
+    ownerHome(c, {
+      ".claude.json": JSON.stringify({
+        mcpServers: {
+          tracker: { type: "stdio", command: "tracker", args: ["--read"], env: { TRACKER_KEY: "k3y" } },
+          linear: { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: "Bearer l1n" } },
+          executor: { type: "http", url: executor },
+        },
+      }),
+    });
+    t.fake.servers([]);
+    t.fake.file("answer", JSON.stringify({ summary: "Nothing new.", items: [], notes: [] }));
+    const mail = { name: "Mail", schedule: "weekdays 09:00", prompt: "Read my mail." };
+    const a = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["tracker", "linear"] }, true));
+    assert.equal((await t.desk.automations.run(a, "now").p).error, null);
+    const call = t.fake.calls()[0]!;
+    for (const arg of [
+      'mcp_servers.tracker.command="tracker"',
+      'mcp_servers.tracker.args=["--read"]',
+      'mcp_servers.tracker.env_vars=["TRACKER_KEY"]',
+      'mcp_servers.linear.url="https://mcp.linear.app/mcp"',
+      'mcp_servers.linear.env_http_headers={"Authorization"="INBOX_MCP_1_0"}',
+    ])
+      assert.ok(call.args.includes(arg), arg);
+    assert.ok(!call.args.some((x) => x.includes("l1n") || x.includes("k3y")), "no secret in argv");
+    assert.deepEqual(call.lent, { TRACKER_KEY: "k3y", INBOX_MCP_1_0: "Bearer l1n" });
+
+    const b = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["executor"] }, true));
+    const r = await t.desk.automations.run(b, "now").p;
+    assert.equal(
+      r.error,
+      `executor needs signing in on Codex: run \`codex mcp add executor --url ${executor}\`, then \`codex mcp login executor\` (your Claude Code's sign-in doesn't carry over)`,
+    );
+    assert.equal(t.fake.calls().length, 1, "it never started");
+  },
+);
 
 // OpenAI's strict mode makes every property required, so an optional field is nullable: null is none, never a value.
 test("a typed note on Codex: optional fields are required but nullable in its schema, and a null is a field left out", posix, async (c) => {

@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { as, meter } from "./usage.ts";
 import path from "node:path";
 import { Effect, Result, Schema, type Fiber } from "effect";
-import { claudeServers, DESK_NAMES, serverName, type DriverId } from "./agents.ts";
+import { borrow, claudeEntry, claudeServers, DESK_NAMES, serverName, type DriverId } from "./agents.ts";
 
 import { DENY as COORDINATOR_DENY, denyDir, wakeFor } from "./coordinator.ts";
 import type { Core, Desk } from "./desk.ts";
@@ -16,7 +16,7 @@ import { compile } from "./expr.ts";
 import { fit, itemType, readType, typeOf, type ItemType } from "./itemtype.ts";
 import { describe, itemKey, textHash } from "./judge.ts";
 import { decodeEach, decodeValues, field, jsonOf, schemaOf, str } from "./narrow.ts";
-import { BadRequest, ClaudeBadOutput, McpServerMissing, messageOf, NotFound, type FsError } from "./errors.ts";
+import { BadRequest, ClaudeBadOutput, McpServerMissing, McpServerNeedsLogin, messageOf, NotFound, type FsError } from "./errors.ts";
 import {
   agentDown,
   askAgent,
@@ -1577,19 +1577,19 @@ export class Automations {
   // The --mcp-config of a run with MCP servers: the desk's and those it names, copied from your Claude Code's user-level
   // config, in a file of its own (their headers may hold tokens), so none other of yours loads. A claude.ai connector
   // ("claude.ai Gmail") comes only with your login, never in such a file: with one named, every server of yours loads and
-  // only the named ones' tools are allowed.
-  claudeMcp(names: readonly string[]): Effect.Effect<Scoped, McpServerMissing> {
-    return Effect.suspend((): Effect.Effect<Scoped, McpServerMissing> => {
+  // only the named ones' tools are allowed. One only another of your agents has comes from its config, for this run.
+  claudeMcp(names: readonly string[]): Effect.Effect<Scoped, McpServerMissing | McpServerNeedsLogin> {
+    return Effect.gen({ self: this }, function* () {
       const servers = claudeServers();
       const connectors = names.filter((n) => n.startsWith("claude.ai "));
       const gone = names.filter((n) => !connectors.includes(n) && !Object.hasOwn(servers, n));
-      if (gone.length) return Effect.fail(new McpServerMissing({ names: gone, agent: "Claude Code" }));
-      if (connectors.length) return Effect.succeed({ servers: null, desk: this.serverName() });
+      const lent = Object.fromEntries((gone.length ? yield* borrow("claude-code", gone) : []).map((b) => [b.name, claudeEntry(b)]));
+      if (connectors.length) return { servers: null, desk: this.serverName() };
       const desk = this.serverName() ?? "inbox";
       const entry: unknown = this.serverName() ? servers[desk] : this.desk.mcpUrl && { type: "http", url: this.desk.mcpUrl };
       const own: [string, unknown][] = entry ? [[desk, entry]] : [];
-      const picked = [...own, ...names.map((n): [string, unknown] => [n, servers[n]])];
-      return Effect.succeed({ servers: Object.fromEntries(picked), desk });
+      const picked = [...own, ...names.map((n): [string, unknown] => [n, servers[n] ?? lent[n]])];
+      return { servers: Object.fromEntries(picked), desk };
     });
   }
 
