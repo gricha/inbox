@@ -1668,6 +1668,14 @@ function Head({
           </span>
         </p>
       )}
+      {card.handed_back && (
+        <p className="rv-meta rv-handoff" title={`Back on your desk since ${when(card.handed_back.at)}`}>
+          <span>
+            <b>Handed back</b> {Date.parse(card.handed_back.at) > now - 60_000 ? "just now" : `${age(card.handed_back.at, now)} ago`}:{" "}
+            {card.handed_back.reason}
+          </span>
+        </p>
+      )}
       {resolved && (
         <p className="rv-meta rv-resolved">
           <span>{resolved}</span>

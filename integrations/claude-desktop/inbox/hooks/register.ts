@@ -19,7 +19,7 @@ type Card = {
   by: string;
   stage?: string;
   cta?: keyof typeof CTA;
-  handed_back?: boolean;
+  handed_back?: { reason: string; at: string };
   group?: string;
   waiting_since: string;
 };

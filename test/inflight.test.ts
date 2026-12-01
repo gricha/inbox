@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { createApp } from "../src/server.ts";
 import type { GitHubWriter } from "../src/github/write.ts";
 import { REBASE } from "../src/coordinator.ts";
+
+const UNASKED_WHY = "nobody's asked to review it: add reviewers";
 import type { Item } from "../src/types.ts";
 import { myPr, reviewAsk, setup } from "./helpers/desk.ts";
 import { hoursAgo, makeItem, NOW } from "./helpers/items.ts";
@@ -404,8 +406,14 @@ test("inbox_hand_back: the PR leaves Merging for the top of Now with the why, wr
   const [top] = runSync(t.desk.queue()).sections.now;
   assert.deepEqual(
     [top?.id, top?.why, top?.handed_back, top?.inflight],
-    ["acme/web#3", "handed back: Dana wants the cache redesigned first", true, false],
+    [
+      "acme/web#3",
+      "handed back: Dana wants the cache redesigned first",
+      { reason: "Dana wants the cache redesigned first", at: NOW.toISOString() },
+      false,
+    ],
   );
+  assert.deepEqual(runSync(t.desk.item("web#3")).card.handed_back, top?.handed_back, "the item's details carry it too");
   assert.deepEqual(t.notes, ["web#3 · handed back: Dana wants the cache redesigned first"]);
   assert.equal((await post(`/api/inflight/${encodeURIComponent("acme/web#3")}/handback`, { why: "again" })).status, 409);
   // Done puts it away for good; m again starts afresh.
@@ -617,8 +625,8 @@ test("your ready PR nobody's asked to review tops your desk with Add reviewers; 
   await run(t.desk.sync());
   const card = (ref: string) => runSync(t.desk.item(ref)).card;
   assert.deepEqual(
-    [card("web#3").cta, card("web#3").why, card("web#3").handed_back, card("web#3").bucket],
-    ["reviewers", "nobody's asked to review it: add reviewers", true, "now"],
+    [card("web#3").cta, card("web#3").why, card("web#3").handed_back?.reason, card("web#3").bucket],
+    ["reviewers", UNASKED_WHY, UNASKED_WHY, "now"],
   );
   const top = runSync(t.desk.focus()).sections.now[0];
   assert.deepEqual([top?.id, top?.group, top?.stage], ["acme/web#3", "back", "waiting for review"], "on top; nobody handed it back");
@@ -685,8 +693,8 @@ test("a PR in Merging nobody's asked to review any more comes back to you on the
   await run(t.desk.sync());
   const d = runSync(t.desk.item("web#3"));
   assert.deepEqual(
-    [d.card.inflight, d.card.handed_back, d.card.cta, d.card.why],
-    [false, true, "reviewers", "handed back: nobody's asked to review it: add reviewers"],
+    [d.card.inflight, d.card.handed_back?.reason, d.card.cta, d.card.why],
+    [false, "nobody's asked to review it: add reviewers", "reviewers", "handed back: nobody's asked to review it: add reviewers"],
   );
   const by = t.desk.store.db.prepare("SELECT agent FROM events WHERE item_id = 'acme/web#3' AND action = 'takeback'").all();
   assert.deepEqual(
@@ -808,7 +816,11 @@ test("Add reviewers and m's refusal agree, from the first minute; quiet is Later
   const card = (ref: string) => runSync(t.desk.item(ref)).card;
   assert.deepEqual([card("web#3").cta, card("web#3").handed_back], ["reviewers", undefined], "not on top yet, but it says what m needs");
   assert.throws(() => runSync(t.desk.act("web#3", "inflight")), /add reviewers first/);
-  assert.deepEqual([card("web#4").cta, card("web#4").handed_back], ["reviewers", true], "20 days old, pushed to an hour ago");
+  assert.deepEqual(
+    [card("web#4").cta, card("web#4").handed_back?.reason],
+    ["reviewers", UNASKED_WHY],
+    "20 days old, pushed to an hour ago",
+  );
 });
 
 test("on a bot's PR opened for you, your own review doesn't count as anyone reviewing it", async (c) => {

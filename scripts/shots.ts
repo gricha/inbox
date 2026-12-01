@@ -2856,6 +2856,27 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // The coordinator handed it back: why and since when, in the header's meta line.
+    name: "review-handed-back",
+    go: async (page) => {
+      await reviewAs((v) => {
+        if (v.card.id !== "acme/api#4127") return;
+        v.card.handed_back = {
+          reason: "getsentry CI needs a collaborator's 'Trigger: getsentry tests' label on a bot's PR",
+          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        };
+      })(page);
+      await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
+      await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
+      if (!(await page.locator(".rv-handoff", { hasText: "Handed back 2h ago:" }).count()))
+        failures.push("review-handed-back: no hand-back line in the header");
+    },
+    after: async (page) => {
+      await unroute(page);
+      await fresh(page);
+    },
+  },
+  {
     // Nothing to show yet: no comments, no AI review, no files, one quiet line each.
     name: "review-empty",
     go: async (page) => {
@@ -3063,7 +3084,12 @@ const SHOTS: Shot[] = [
       await queueAs((q) => {
         for (const c of Object.values(q.inbox).flat())
           if (c.id === "acme/api#3051")
-            Object.assign(c, { cta: "reviewers", handed_back: true, group: "back", why: "nobody's asked to review it: add reviewers" });
+            Object.assign(c, {
+              cta: "reviewers",
+              handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+              group: "back",
+              why: "nobody's asked to review it: add reviewers",
+            });
       })(page);
       await top(page);
     },
@@ -3080,7 +3106,11 @@ const SHOTS: Shot[] = [
       await fresh(page);
       await reviewAs((v) => {
         if (v.card.id !== "acme/api#3051") return;
-        Object.assign(v.card, { cta: "reviewers", handed_back: true, why: "nobody's asked to review it: add reviewers" });
+        Object.assign(v.card, {
+          cta: "reviewers",
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+          why: "nobody's asked to review it: add reviewers",
+        });
         delete v.card.hands_off;
         v.item = { ...v.item, review_requests: [] };
       })(page);
@@ -3109,7 +3139,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#3051") return;
         Object.assign(v.card, {
           cta: "reviewers",
-          handed_back: true,
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
           why: "nobody's asked to review it: add reviewers",
           review: "none",
           hands_off: true,

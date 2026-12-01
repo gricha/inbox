@@ -2140,7 +2140,7 @@ export class Desk {
       resolved: e.resolved?.reason ?? null,
       resolved_at: e.resolved ? (e.resolved.at ?? it.updated_at) : null,
       inflight: e.inflight,
-      ...(back && { handed_back: true }),
+      ...(back && { handed_back: this.handedBack(it.id, handed, snap.needs.get(it.id)!, e.analysis.activity_at) }),
       // Even with red CI: getting it green is the coordinator's once it's ready, so the desk never holds this back.
       ...(it.kind === "pr" && it.draft && it.state === "open" && me.author && this.writer && { cta: "ready" as const }),
       ...(snap.unasked.has(it.id) && this.writer && { cta: "reviewers" as const }),
@@ -4480,6 +4480,12 @@ export class Desk {
         after: () => Effect.sync(() => ({ check })),
       });
     });
+  }
+
+  // Why it's back on top and since when: the coordinator's words when it handed it back, else the desk's why.
+  private handedBack(id: string, handed: boolean, why: string, since: string): { reason: string; at: string } {
+    const stored = handed ? this.merging(id).handback : undefined;
+    return stored ? { reason: stored.reason, at: stored.at } : { reason: why, at: since };
   }
 
   // A PR in Merging as its row says it: what's between it and a merge.

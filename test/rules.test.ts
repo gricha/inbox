@@ -368,9 +368,9 @@ test("the queue's order within Now or Today: handed back, close looks, then the 
     card(6, { ci: "red", chips: ["CI red"], preflight: look }),
     card(7, { demoted: "3 from PRs to review are urgent already" }),
     card(8, { preflight: { state: "ready", verdict: "skim", risk: "high" } }),
-    card(9, { author: "me", handed_back: true, why: "handed back: Dana wants a redesign" }),
+    card(9, { author: "me", handed_back: { reason: "Dana wants a redesign", at: hoursAgo(1) }, why: "handed back: Dana wants a redesign" }),
     // An AI review you asked for on your own PR says skip: handed back, it still comes first.
-    card(10, { author: "me", handed_back: true, preflight: { state: "ready", verdict: "skip" } }),
+    card(10, { author: "me", handed_back: { reason: "skip", at: hoursAgo(1) }, preflight: { state: "ready", verdict: "skip" } }),
   ];
   assert.deepEqual(
     queueOrder(cards).map((c) => c.id.split("#")[1]),

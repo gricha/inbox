@@ -713,7 +713,7 @@ export interface Card {
   verdict: AiReview["verdict"] | null; // from the AI review of the current commit
   risk?: AiReview["risk"]; // the same review's, so a row says what its review does
   preflight?: Preflight; // Now and Today cards only
-  handed_back?: boolean; // your PR back on top: the coordinator can't get it merged, or nobody's asked to review it; its why says which
+  handed_back?: { reason: string; at: string }; // your PR back on top and why: the coordinator's hand-back, nobody's asked to review it, or a merge that's yours
   cta?: "ready" | "reply" | "reviewers" | "handoff"; // the row's one call to action: Ready for review on your own open draft, Reply on your PR whose only action is answering someone, Add reviewers on your ready PR nobody's asked to review, or Hand off for merge on yours that's approved, green and mergeable (merging it yourself is in More)
   hands_off?: true; // Hand off for merge is offered: an open PR through its review, yours or approved (beside Add reviewers where its repo needs none)
   talk?: true; // a PR people said something on (a thread, a comment, a review that commented): its review keeps the conversation's line while it loads

@@ -24,7 +24,12 @@ const QUEUE = {
   ],
   sections: {
     now: [
-      card("acme/web#88", "Retry uploads on 503", { group: "back", stage: "approved", handed_back: true, waiting_since: ago(2 * 1440) }),
+      card("acme/web#88", "Retry uploads on 503", {
+        group: "back",
+        stage: "approved",
+        handed_back: { reason: "kofi wants a smaller retry budget", at: ago(60) },
+        waiting_since: ago(2 * 1440),
+      }),
       card("acme/web#90", "Add a cache to search", { group: "mine", stage: "draft", cta: "ready", waiting_since: ago(1440) }),
     ],
     today: [

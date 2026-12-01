@@ -341,7 +341,7 @@ interface Card {
   verdict: "look" | "skim" | "skip" | null; // the current commit's AI review
   risk?: "low" | "medium" | "high"; // the same review's
   preflight?: Preflight; // Now and Today only
-  handed_back?: boolean; // your PR back on top; its why says why
+  handed_back?: { reason: string; at: string }; // your PR back on top: why (the coordinator's words, or the desk's) and since when
   cta?: "ready" | "reply" | "reviewers" | "handoff"; // the row's one call to action
   hands_off?: true; // Hand off for merge is offered: an open PR through its review, yours or approved
   talk?: true; // people said something on it
