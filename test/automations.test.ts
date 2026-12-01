@@ -2300,8 +2300,9 @@ for (const [agent, [file, text]] of Object.entries(NAMED))
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-named-"));
     fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
     fs.writeFileSync(path.join(home, file), text);
-    const was = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
-    process.env.HOME = home;
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    // os.homedir() reads USERPROFILE on Windows.
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
     delete process.env.CLAUDE_CONFIG_DIR;
     const t = await setup([], {
       settings: { "agent.harness": agent, "policy.judge": false },
