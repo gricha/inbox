@@ -3288,7 +3288,7 @@ if (DEMO) MCP_SERVERS.splice(0, MCP_SERVERS.length, ...DEMO_MCP);
 function mcpView(checked: boolean): McpView {
   const ok = { state: "connected" as const, detail: "Connected" };
   const servers = MCP_SERVERS.map((x) => ({ ...x }));
-  const claude = { agent: "Claude Code", config: "~/.claude.json", add: "claude mcp add --scope user", header: true };
+  const claude = { agent: "Claude Code", config: "~/.claude.json", add: "claude mcp add --scope user", header: true, elsewhere: [] };
   if (!checked) return { ...claude, servers, checked };
   return {
     ...claude,

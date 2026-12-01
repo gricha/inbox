@@ -187,6 +187,16 @@ export function McpServers({ active, refresh, flash }: { active: boolean; refres
             )}
           </div>
         ))}
+        {view.elsewhere.map((s) => (
+          <div key={`elsewhere-${s.name}`} className="setting s-status">
+            <div className="s-label-col">
+              <p className="s-label">{s.name}</p>
+              <p className="s-help">
+                {`Not in your ${view.agent}: from your ${s.agent} (${s.target}), lent to each run that names it. One that signs in needs its own sign-in here.`}
+              </p>
+            </div>
+          </div>
+        ))}
         {error && (
           <div className="setting s-status">
             <p className="s-help t-bad">{withCode(error)}</p>

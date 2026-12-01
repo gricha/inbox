@@ -556,6 +556,7 @@ export function mcpServers(driver: DriverId, url: string): McpView {
     checked: false,
     add: `${d.bin} mcp add${d.userScope}`,
     header: d.addUrl("x", "https://x", "A: b") !== null,
+    elsewhere: elsewhere(driver),
   };
 }
 
@@ -805,3 +806,18 @@ export const claudeEntry = (b: Borrowed): Record<string, unknown> =>
   b.url
     ? { type: "http", url: b.url, ...(Object.keys(b.headers).length > 0 && { headers: b.headers }) }
     : { type: "stdio", command: b.command, args: b.args, ...(Object.keys(b.env).length > 0 && { env: b.env }) };
+
+// Settings → MCP servers: your other agents' servers this one lacks, which a run naming one gets for that run.
+function elsewhere(driver: DriverId): McpView["elsewhere"] {
+  const home = os.homedir();
+  const mine = listed(DRIVERS[driver], home);
+  const seen = new Set<string>();
+  return DRIVER_IDS.filter((d) => d !== driver).flatMap((d) =>
+    Object.entries(listed(DRIVERS[d], home)).flatMap(([name, e]) => {
+      if (Object.hasOwn(mine, name) || seen.has(name) || DESK_NAMES.includes(name) || deskOf(e)) return [];
+      seen.add(name);
+      const b = borrowedOf(name, d, e);
+      return [{ name, agent: AGENT_NAME[d], target: b.url ?? [b.command ?? "", ...b.args].join(" ") }];
+    }),
+  );
+}

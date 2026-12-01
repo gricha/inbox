@@ -429,6 +429,7 @@ export interface McpView {
   checked: boolean; // statuses came from your agent's check
   add: string; // its command that adds one at user level ("claude mcp add --scope user")
   header: boolean; // its CLI keeps a header for a remote one
+  elsewhere: { name: string; agent: string; target: string }[]; // your other agents' servers this one lacks: a run naming one gets it
 }
 // POST /api/mcp: a server added through your agent's CLI, at user scope.
 export interface McpAdd {
