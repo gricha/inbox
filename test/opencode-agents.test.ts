@@ -64,6 +64,10 @@ const n = (fs.existsSync(at("count")) ? Number(fs.readFileSync(at("count"), "utf
 fs.writeFileSync(at("count"), String(n));
 const s = args.includes("--session") ? args[args.indexOf("--session") + 1] : "ses-" + n;
 say({ type: "step_start", sessionID: s, part: { type: "step-start" } });
+if ((args.includes("--session") || fs.existsSync(at("lostall"))) && fs.existsSync(at("lost"))) {
+  say({ type: "error", sessionID: s, error: { name: "NotFoundError", data: { message: "Session not found: " + s } } });
+  process.exit(1);
+}
 while (fs.existsSync(at("hold"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (fs.existsSync(at("fail"))) { say({ type: "error", sessionID: s, error: JSON.parse(fs.readFileSync(at("fail"), "utf8")) }); process.exit(1); }
 say({ type: "text", sessionID: s, part: { type: "text", text: "Looking at it." } });
@@ -410,4 +414,47 @@ test("an AI review on OpenCode keeps your MCP servers that are on, every tool of
   assert.equal(permission["linear_*"], "allow");
   assert.equal(permission["desk_*"], undefined);
   assert.equal(permission["off_*"], undefined);
+});
+
+test("an OpenCode session that's gone is let go: a fresh one gets its role and the wake, once", posix, async (c) => {
+  const f = fakeOpencode(c);
+  f.file("config", JSON.stringify({ mcp: { inbox: { type: "remote", url: MCP } } }));
+  const t = await setup(
+    [3, 4, 5].map((n) => myPr(n, { ci: "pending" })),
+    {
+      settings: {
+        "agent.harness": "opencode",
+        "policy.judge": false,
+        "review.auto_ai": false,
+        "agent.coordinator_bypass": false,
+      },
+      desk: { mcpUrl: MCP },
+    },
+  );
+  c.after(async () => {
+    t.desk.stop();
+    await t.cleanup();
+  });
+  t.desk.coordinator.batch = 30;
+  await run(t.desk.sync());
+  const view = () => runSync(t.desk.inflight()).coordinator;
+  const merging = (n: number) => `In Merging: acme/web#${n} (https://github.com/acme/web/pull/${n}): handed off.`;
+  runSync(t.desk.act("web#3", "inflight"));
+  await until(() => view().id === "ses-1" && view().status === "idle");
+  f.file("lost", "");
+  runSync(t.desk.act("web#4", "inflight"));
+  await until(() => f.runs().length === 3 && view().status === "idle");
+  assert.deepEqual(f.runs()[1]!.args, [...RUN, "--session", "ses-1", merging(4)]);
+  assert.deepEqual(f.runs()[2]!.args, [...RUN, "--title", "Inbox coordinator", `${ROLE} ${merging(4)}`]);
+  assert.equal(view().id, "ses-3");
+  assert.equal(view().error, null);
+
+  f.file("lostall", "");
+  runSync(t.desk.act("web#5", "inflight"));
+  await until(() => view().error !== null && view().status === "idle");
+  await new Promise((r) => {
+    setTimeout(r, 200);
+  });
+  assert.equal(f.runs().length, 5);
+  assert.match(view().error!, /Session not found/);
 });

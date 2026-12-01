@@ -55,6 +55,10 @@ const sc = args.indexOf("--output-schema");
 if (sc >= 0) fs.copyFileSync(args[sc + 1], at("schema." + n));
 const o = args.indexOf("-o");
 if (o >= 0 && fs.existsSync(at("answer"))) fs.copyFileSync(at("answer"), args[o + 1]);
+if ((args[1] === "resume" || fs.existsSync(at("lostall"))) && fs.existsSync(at("lost"))) {
+  say({ type: "error", message: fs.readFileSync(at("lost"), "utf8") });
+  process.exit(1);
+}
 while (fs.existsSync(at("hold"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (fs.existsSync(at("turnfail"))) {
   say({ type: "turn.failed", error: { message: fs.readFileSync(at("turnfail"), "utf8") } });
@@ -498,4 +502,31 @@ test("switching agents keeps each one's session: a wake goes to the chosen agent
   await until(() => t.turns().length === 2 && t.view().status === "idle");
   assert.deepEqual(t.turns()[1]!.args.slice(-2), ["th-1", merging(5)]);
   assert.deepEqual(t.desk.store.get("coordinator_bg"), { id: "c0ffee01", mode: "default" });
+});
+
+const UNREADABLE =
+  '{"type":"error","error":{"message":"The encrypted content for item rs_1 could not be verified.","type":"invalid_request_error","code":"invalid_encrypted_content"},"status":400}';
+
+test("a Codex session it can't continue is let go: a fresh one gets its role and the wake, once", posix, async (c) => {
+  const t = await coordinating(c);
+  runSync(t.desk.act("web#3", "inflight"));
+  await until(() => t.view().id === "th-1" && t.view().status === "idle");
+  t.fake.file("lost", UNREADABLE);
+  runSync(t.desk.act("web#4", "inflight"));
+  await until(() => t.turns().length === 3 && t.view().status === "idle");
+  assert.equal(t.turns()[1]!.args.at(-2), "th-1");
+  assert.deepEqual(t.turns()[2]!.args.slice(0, 2), ["exec", "--json"]);
+  assert.equal(t.turns()[2]!.args.at(-1), `${ROLE} ${merging(4)}`);
+  assert.equal(t.view().id, "th-3");
+  assert.equal(t.view().error, null);
+
+  // The fresh one failing too is shown, not retried.
+  t.fake.file("lostall", "");
+  runSync(t.desk.act("web#5", "inflight"));
+  await until(() => t.view().error !== null && t.view().status === "idle");
+  await new Promise((r) => {
+    setTimeout(r, 200);
+  });
+  assert.equal(t.turns().length, 5);
+  assert.match(t.view().error!, /invalid_encrypted_content/);
 });

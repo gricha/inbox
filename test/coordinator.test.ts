@@ -833,3 +833,26 @@ test("a note's Ask button asks your agent its prompt about the note, kept with t
     from: { id: "mail", name: "Mail" },
   });
 });
+
+test("a Claude Code session that's gone is let go: a fresh one gets its role and the wake; one failing too is shown", posix, async (c) => {
+  const t = await coordinated(c);
+  runSync(t.desk.act("web#3", "inflight"));
+  await until(() => t.fake.sessions().length === 1);
+  await settle();
+  t.fake.lost(true);
+  t.event(3, "commented");
+  await until(() => t.fake.sessions().length === 2);
+  await settle();
+  assert.equal(resumes(t.fake.calls()).length, 1);
+  assert.deepEqual(t.said(), [`${ROLE} In Merging: acme/web#3 (https://github.com/acme/web/pull/3): new comment.`]);
+  assert.equal(runSync(t.desk.inflight()).coordinator.id, "c0ffee02");
+  assert.equal(runSync(t.desk.inflight()).coordinator.error, null);
+
+  t.fake.lost("always");
+  t.event(3, "ci", { from: "pending", to: "red" });
+  await until(() => runSync(t.desk.inflight()).coordinator.error !== null);
+  await settle();
+  assert.equal(resumes(t.fake.calls()).length, 2);
+  assert.equal(starts(t.fake.calls()).length, 3);
+  assert.match(runSync(t.desk.inflight()).coordinator.error!, /No conversation found/);
+});

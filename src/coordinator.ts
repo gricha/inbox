@@ -27,6 +27,7 @@ import {
   type FsError,
   type UnsafeArgument,
 } from "./errors.ts";
+import type { DriverId } from "./agents.ts";
 import { oldHome, ownersHome } from "./home.ts";
 import { answerOf, askOf } from "./jobs.ts";
 import { decode, field, isRecord, jsonOf, num, oneOf, str, strings } from "./narrow.ts";
@@ -210,6 +211,8 @@ export function itemSeat(id: string): Seat {
     item: id,
   };
 }
+const HARNESS_NAME: Record<DriverId, string> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
+const lost = (agent: DriverId, why: string) => HARNESS[agent].lost.test(why);
 const sessionKey = (seat: Seat, own: "codex" | "opencode" | null) => (own ? seat.own[own] : seat.key);
 const PR = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 const PERMISSION = { bypass: "bypassPermissions", default: "default" } as const;
@@ -421,6 +424,8 @@ export class Coordinator {
   failure: unknown = null; // the last run's, already reported: the routes' "didn't start" carries it
   turn: ChildProcess | null = null; // on Codex or OpenCode: the wake in flight
   turnOf: TurnKind | null = null; // and whose it is
+  told: { agent: "codex" | "opencode"; text: string; resumed: boolean } | null = null; // what that turn was told
+  retry: string | null = null; // a wake its saved session couldn't take: the next run gives it to a fresh one
 
   seat: Seat;
 
@@ -819,16 +824,17 @@ export class Coordinator {
       if ((waiting && idle) || stuck) {
         const text = this.message(news, asks);
         this.asked = false;
+        const fresh = ["--bg", "--name", NAME, "--remote-control", NAME, ...(mode === "bypass" ? flags : as), `${this.seat.role} ${text}`];
         // Created only with something to deliver: a scratch desk's would reach the owner's desk through its MCP tools.
-        if (!a)
-          yield* this.launch(
-            ["--bg", "--name", NAME, "--remote-control", NAME, ...(mode === "bypass" ? flags : as), `${this.seat.role} ${text}`],
-            mode,
-            runs,
-          );
+        if (!a) yield* this.launch(fresh, mode, runs);
         else {
           yield* this.halt(a);
-          yield* this.launch([...resume, text], mode, runs);
+          yield* this.launch([...resume, text], mode, runs).pipe(
+            Effect.catchIf(
+              (e) => lost("claude-code", e.message),
+              () => Effect.andThen(this.forget("claude-code"), this.launch(fresh, mode, runs)),
+            ),
+          );
         }
         this.desk.store.set(this.seat.news, this.news().slice(news.length));
         this.desk.store.set(this.seat.asks, this.asks().slice(asks.length));
@@ -842,7 +848,13 @@ export class Coordinator {
       } else if (a && ((!a.pid && this.seat.item === undefined) || (switching && idle))) {
         // An item's agent comes back only with an ask: one the cap let go stays stopped until then.
         yield* this.halt(a);
-        yield* this.launch(resume, mode, runs); // no prompt, so no turn
+        // No prompt, so no turn; a session it can't continue is let go, and the next wake starts a fresh one.
+        yield* this.launch(resume, mode, runs).pipe(
+          Effect.catchIf(
+            (e) => lost("claude-code", e.message),
+            () => this.forget("claude-code"),
+          ),
+        );
       }
       const s = this.saved();
       if (s && !s.url) {
@@ -883,6 +895,18 @@ export class Coordinator {
 
   halt(a: Agent): Effect.Effect<void, CommandError> {
     return halt(a);
+  }
+
+  // Its saved session can't go on (Codex's reasoning unreadable after a login or model change, a session that's gone): let go.
+  forget(agent: DriverId): Effect.Effect<void> {
+    return Effect.sync(() => {
+      this.forgot(agent);
+    });
+  }
+  forgot(agent: DriverId): void {
+    this.desk.store.set(sessionKey(this.seat, agent === "claude-code" ? null : agent), null);
+    this.desk.log(`coordinator: ${HARNESS_NAME[agent]} couldn't continue its session; started a fresh one`);
+    this.desk.changed();
   }
 
   message(news: [string, string][], asks: string[]): string {
@@ -973,29 +997,24 @@ export class Coordinator {
       if (this.turn) return;
       const news = this.news();
       const asks = this.asks();
-      if (!news.length && !asks.length && !this.asked) return;
-      const text = this.message(news, asks);
+      const retry = this.retry;
+      this.retry = null;
+      if (!news.length && !asks.length && !this.asked && retry === null) return;
+      const told = news.length || asks.length || retry === null ? this.message(news, asks) : "";
+      const text = [retry, told].filter(Boolean).join(" ");
       this.asked = false;
-      const id = this.saved()?.id;
-      const url = yield* deskMcp(this.desk.mcpUrl);
-      const bypass = this.desk.settings["agent.coordinator_bypass"];
-      const kind = turnKind(agent);
-      let started: string;
-      if (agent === "codex") {
-        const dir = yield* this.codexDir();
-        const mcp = yield* codexMcp(kind.command, dir, { url });
-        started = yield* this.ownTurn(kind, codexArgs(this.seat.role, dir, mcp, bypass, id, text, this.runs()), dir);
-      } else {
-        const dir = yield* this.dir();
-        const config = yield* opencodeConfig(kind.command, dir, () => ({ bash: OPENCODE_RULES }), { url });
-        const model = this.runs().model;
-        const args = [...opencodeRunArgs(this.seat.name, id), ...(model ? ["--model", model] : [])];
-        // Nobody is there to answer what your config asks about: with bypass it's approved (--auto), without it refused.
-        const said = id ? text : `${this.seat.role} ${text}`;
-        started = yield* this.ownTurn(kind, [...args, ...(bypass ? ["--auto"] : []), said], dir, { OPENCODE_CONFIG_CONTENT: config });
-      }
+      let id = this.saved()?.id;
+      const started = yield* this.ownStart(agent, id, text).pipe(
+        Effect.catchIf(
+          (e) => !!id && lost(agent, e.message),
+          () => {
+            id = undefined;
+            return Effect.andThen(this.forget(agent), this.ownStart(agent, undefined, text));
+          },
+        ),
+      );
       if (started !== id) this.desk.store.set(sessionKey(this.seat, agent), { id: started });
-      this.desk.log(`coordinator: ${id ? "woke" : "created"} ${started} on ${agent === "codex" ? "Codex" : "OpenCode"}`);
+      this.desk.log(`coordinator: ${id ? "woke" : "created"} ${started} on ${HARNESS_NAME[agent]}`);
       this.desk.store.set(this.seat.news, this.news().slice(news.length));
       this.desk.store.set(this.seat.asks, this.asks().slice(asks.length));
       for (const l of asks) {
@@ -1007,6 +1026,28 @@ export class Coordinator {
       this.failure = null;
       this.failed(null);
       this.desk.changed();
+    });
+  }
+
+  // One turn: a wake of its saved session, or a fresh one told its role first.
+  ownStart(agent: "codex" | "opencode", id: string | undefined, text: string): Effect.Effect<string, RunError> {
+    return Effect.gen({ self: this }, function* () {
+      const url = yield* deskMcp(this.desk.mcpUrl);
+      const bypass = this.desk.settings["agent.coordinator_bypass"];
+      const kind = turnKind(agent);
+      this.told = { agent, text, resumed: !!id };
+      if (agent === "codex") {
+        const dir = yield* this.codexDir();
+        const mcp = yield* codexMcp(kind.command, dir, { url });
+        return yield* this.ownTurn(kind, codexArgs(this.seat.role, dir, mcp, bypass, id, text, this.runs()), dir);
+      }
+      const dir = yield* this.dir();
+      const config = yield* opencodeConfig(kind.command, dir, () => ({ bash: OPENCODE_RULES }), { url });
+      const model = this.runs().model;
+      const args = [...opencodeRunArgs(this.seat.name, id), ...(model ? ["--model", model] : [])];
+      // Nobody is there to answer what your config asks about: with bypass it's approved (--auto), without it refused.
+      const said = id ? text : `${this.seat.role} ${text}`;
+      return yield* this.ownTurn(kind, [...args, ...(bypass ? ["--auto"] : []), said], dir, { OPENCODE_CONFIG_CONTENT: config });
     });
   }
 
@@ -1140,11 +1181,17 @@ export class Coordinator {
   // A Codex or OpenCode turn ended: what it failed with is shown as a run's error, and what queued meanwhile goes now.
   turnEnded(why: string | null): void {
     const kind = this.turnOf;
+    const told = this.told;
     this.turn = null;
     this.turnOf = null;
+    this.told = null;
     this.saying = "";
     if (this.desk.stopped || !this.on) return; // turned off: stop() ended it
-    if (why) {
+    // A wake its saved session couldn't take goes to a fresh one, once: that one's failure is shown.
+    if (why && told?.resumed && lost(told.agent, why)) {
+      this.retry = told.text;
+      this.forgot(told.agent);
+    } else if (why) {
       const e = kind?.down.test(why) ? kind.error(why) : new ClaudeApiError({ message: why });
       this.broke(e, e.message);
     }

@@ -1327,13 +1327,14 @@ export const OPENCODE_PAUSED = "OpenCode isn't logged in, so nothing is being so
 
 // Each agent's CLI as the desk drives it: its command (DESK_CLAUDE and the rest point it at a fake), the words when it isn't
 // installed, the queue's line and the not-logged-in words when it's logged out (what a success on it retries, by suffix),
-// and its error from its own words.
+// its error from its own words, and its words for a saved session it can't continue (a fresh one starts instead).
 interface Harness {
   command: () => string;
   missing: (command: string) => string;
   paused: string;
   notLoggedIn: string;
   failure: (raw: string) => ClaudeNotLoggedIn | ClaudeApiError;
+  lost: RegExp;
 }
 export const HARNESS: Record<DriverId, Harness> = {
   "claude-code": {
@@ -1342,14 +1343,24 @@ export const HARNESS: Record<DriverId, Harness> = {
     paused: CLAUDE_PAUSED,
     notLoggedIn: NOT_LOGGED_IN,
     failure: (raw) => claudeError(raw),
+    lost: /No conversation found with session ID|session no longer exists/i,
   },
-  codex: { command: codexCommand, missing: codexMissing, paused: CODEX_PAUSED, notLoggedIn: CODEX_NOT_LOGGED_IN, failure: codexError },
+  codex: {
+    command: codexCommand,
+    missing: codexMissing,
+    paused: CODEX_PAUSED,
+    notLoggedIn: CODEX_NOT_LOGGED_IN,
+    failure: codexError,
+    // A login, org or model change leaves its stored reasoning unreadable to OpenAI; a removed rollout leaves no thread.
+    lost: /invalid_encrypted_content|no rollout found for (thread|conversation) id|thread not found/i,
+  },
   opencode: {
     command: opencodeCommand,
     missing: opencodeMissing,
     paused: OPENCODE_PAUSED,
     notLoggedIn: OPENCODE_NOT_LOGGED_IN,
     failure: opencodeError,
+    lost: /Session not found/i,
   },
 };
 export const pausedWords = (agent: DriverId) => HARNESS[agent].paused;

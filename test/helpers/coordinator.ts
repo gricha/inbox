@@ -63,6 +63,10 @@ try {
   busy = fs.readFileSync(path.join(__dirname, "busy"), "utf8");
 } catch {}
 const fail = fs.existsSync(path.join(__dirname, "fail"));
+let lost = null;
+try {
+  lost = fs.readFileSync(path.join(__dirname, "lost"), "utf8");
+} catch {}
 const nobypass = fs.existsSync(path.join(__dirname, "nobypass"));
 const cp = require("node:child_process");
 const alive = (pid) => {
@@ -111,6 +115,9 @@ if (args[0] === "agents") {
   process.exitCode = 1;
 } else if (nobypass && args.includes("bypassPermissions")) {
   console.error("Bypass permissions mode is disabled");
+  process.exitCode = 1;
+} else if ((args[0] === "--resume" || lost === "always") && lost !== null) {
+  console.error("No conversation found with session ID: " + args[1]);
   process.exitCode = 1;
 } else if (args[0] === "--resume") {
   const s = st.sessions.find((x) => x.sessionId === args[1]);
@@ -171,6 +178,11 @@ if (args[0] !== "agents" && args[0] !== "logs") {
     fail: (on: boolean) => {
       if (on) fs.writeFileSync(path.join(dir, "fail"), "");
       else fs.rmSync(path.join(dir, "fail"), { force: true });
+    },
+    // Its sessions gone from disk: every --resume fails as claude does ("always": a fresh start too).
+    lost: (on: boolean | "always") => {
+      if (on) fs.writeFileSync(path.join(dir, "lost"), on === true ? "resume" : on);
+      else fs.rmSync(path.join(dir, "lost"), { force: true });
     },
     hold: (on: boolean) => {
       if (on) fs.writeFileSync(path.join(dir, "hold"), "");
