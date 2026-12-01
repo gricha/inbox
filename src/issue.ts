@@ -336,7 +336,7 @@ export interface IssueRun {
   trusted?: boolean; // you said what the screen flagged isn't an injection: no screen this time
 }
 
-// The screen when outsiders wrote any of it, then the analysis: in the clone with read-only tools on Claude Code, else
+// The screen when outsiders wrote any of it, then the analysis: in the clone with each harness's read-only tools, else
 // tool-less from the text alone.
 export const generateIssueReview = Effect.fn("generateIssueReview")(function* (
   item: Item,
@@ -373,7 +373,7 @@ export const generateIssueReview = Effect.fn("generateIssueReview")(function* (
       };
     }
   }
-  const code = o.agent === "claude-code" && o.clone !== null;
+  const code = o.clone !== null;
   const prompt = buildIssuePrompt(item, t, o.me, code, o.own);
   const { answer, model } = yield* askAgent(prompt, {
     dir: code ? o.clone! : o.dir,

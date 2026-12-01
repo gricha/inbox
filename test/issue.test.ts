@@ -325,3 +325,64 @@ test("Make PR with fix asks your agent with our analysis, not the issue's words,
   const plain = await run(t.desk.ask({ text: "what do you think?", item_id: "api#9" }));
   assert.equal((await run(t.desk.askPlace(plain.id))).fix, null);
 });
+
+// Codex and OpenCode read the clone too, each in its own read-only fence: Codex's sandbox with its shell, OpenCode's read tools.
+const ISSUE_FAKES = {
+  codex: {
+    env: "DESK_CODEX",
+    body: `case " $* " in *" mcp list "*) echo '[]'; exit 0;; esac
+printf '%s\\n' "$@" > "$d/args"; pwd > "$d/cwd"; cat > /dev/null
+while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$d/answer" "$2"; shift; done
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'`,
+    fenced: (d: string) => {
+      const a = fs.readFileSync(path.join(d, "args"), "utf8").split("\n");
+      return a[a.indexOf("--sandbox") + 1] === "read-only" && !a.includes("shell_tool");
+    },
+  },
+  opencode: {
+    env: "DESK_OPENCODE",
+    body: `[ "$1" = debug ] && { echo '{}'; exit 0; }
+[ "$1" = session ] && exit 0
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$d/config"; pwd > "$d/cwd"; cat > /dev/null
+node -e 'console.log(JSON.stringify({type:"text",part:{type:"text",text:require("fs").readFileSync(process.argv[1],"utf8")}}))' "$d/answer"`,
+    fenced: (d: string) => {
+      const cfg = JSON.parse(fs.readFileSync(path.join(d, "config"), "utf8")) as {
+        agent: Record<string, { permission: Record<string, unknown> }>;
+      };
+      const p = Object.values(cfg.agent)[0]!.permission;
+      return p.read === "allow" && p.grep === "allow" && p.edit === "deny";
+    },
+  },
+} as const;
+for (const [agent, h] of Object.entries(ISSUE_FAKES) as [keyof typeof ISSUE_FAKES, (typeof ISSUE_FAKES)[keyof typeof ISSUE_FAKES]][])
+  test(`past the screen, ${agent} reads your clone too, read only`, posix, async (c) => {
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), "desk-clone-"));
+    fs.mkdirSync(path.join(clone, "src"));
+    fs.writeFileSync(path.join(clone, "src", "list.ts"), "x");
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), `desk-fake-${agent}-`));
+    fs.writeFileSync(path.join(d, "answer"), JSON.stringify(ANALYSIS));
+    fs.writeFileSync(path.join(d, agent), `#!/bin/sh\nd="$(dirname "$0")"\n${h.body}\n`, {
+      mode: 0o755,
+    });
+    const was = process.env[h.env];
+    process.env[h.env] = path.join(d, agent);
+    c.after(() => {
+      process.env[h.env] = was;
+      fs.rmSync(d, { recursive: true, force: true });
+      fs.rmSync(clone, { recursive: true, force: true });
+    });
+    const r = await run(
+      generateIssueReview(issue(), text(), {
+        me: "me",
+        dir: os.tmpdir(),
+        agent,
+        runs: { model: "", effort: "" },
+        own: null,
+        clone,
+        trusted: true,
+      }),
+    );
+    assert.equal(fs.realpathSync(fs.readFileSync(path.join(d, "cwd"), "utf8").trim()), fs.realpathSync(clone));
+    assert.ok(h.fenced(d), "its read-only fence, with reads on");
+    assert.deepEqual([r.code, r.fixable, r.evidence.length], [true, true, 1]);
+  });
