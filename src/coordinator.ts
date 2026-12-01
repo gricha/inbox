@@ -97,7 +97,7 @@ export const DENY = [
   "Bash(gh issue edit:*)",
 ];
 // The deny list as Codex rules: its prefix rules only, since Codex matches a command's leading words and nothing after them.
-const CODEX_RULES = [
+export const CODEX_RULES = [
   "# Inbox writes this file on every wake: your agent's deny list as Codex rules. Rules of yours go in another file here.",
   ...DENY.flatMap((r) => {
     const words = /^Bash\(([^*:]+):\*\)$/.exec(r)?.[1]?.split(" ");
@@ -1422,6 +1422,8 @@ const DESK_STEPS: Record<string, string> = {
   answer: "Wrote its answer",
   merging: "Looked at Merging",
   note: "Noted on",
+  label: "Labelled",
+  rerun: "Reran a check on",
   events: "Read what changed",
   list: "Read your Inbox",
 };

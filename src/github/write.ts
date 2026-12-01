@@ -59,9 +59,14 @@ export const ALLOWED = {
 }`,
 } as const;
 
-// The one REST write, for what GraphQL can't do: take your own review request off someone else's PR.
+// The REST writes, for what GraphQL can't do: take your own review request off someone else's PR; and the coordinator's on a
+// PR in Merging (inbox_label, inbox_rerun): a label on or off, a check run again.
 export const REST_ALLOWED = {
   unrequest: "DELETE /repos/{repo}/pulls/{number}/requested_reviewers",
+  add_label: "POST /repos/{repo}/issues/{number}/labels",
+  remove_label: "DELETE /repos/{repo}/issues/{number}/labels/{name}",
+  rerun_job: "POST /repos/{repo}/actions/jobs/{number}/rerun",
+  rerequest_check: "POST /repos/{repo}/check-runs/{number}/rerequest",
 } as const;
 
 // GitHub's DraftPullRequestReviewThread: line numbers in the file on that side (LEFT: the old file), the range ending at line.
@@ -89,6 +94,10 @@ export interface GitHubWriter {
   requestChanges(prNodeId: string, commit: string, body: string): Effect.Effect<{ url: string }, GitHubWriteError>;
   closeIssue(issueNodeId: string): Effect.Effect<void, GitHubWriteError>;
   unrequest(repo: string, number: number, login: string): Effect.Effect<void, GitHubWriteError>; // you, off its reviewers
+  addLabel(repo: string, number: number, name: string): Effect.Effect<void, GitHubWriteError>;
+  removeLabel(repo: string, number: number, name: string): Effect.Effect<void, GitHubWriteError>;
+  rerunJob(repo: string, job: number): Effect.Effect<void, GitHubWriteError>; // an Actions job, by its id
+  rerequestCheck(repo: string, check: number): Effect.Effect<void, GitHubWriteError>; // an app's check run, by its id
 }
 
 // A field some keys down in what a mutation answered: undefined where it stops.
@@ -139,17 +148,19 @@ export function createWriter(opts: { token?: string; fetch?: typeof fetch; log?:
     name: keyof typeof REST_ALLOWED,
     repo: string,
     number: number,
-    body: Record<string, unknown>,
+    body: Record<string, unknown> | null,
+    label: string = "",
   ): Effect.fn.Return<void, GitHubWriteError> {
-    log(`github write: ${name} ${repo}#${number}`);
+    log(`github write: ${name} ${repo}#${number}${label ? ` ${label}` : ""}`);
     const authorization = `bearer ${yield* readToken(opts.token)}`;
     const [method = "", path = ""] = REST_ALLOWED[name].split(" ");
+    const at = path.replace("{repo}", repo).replace("{number}", String(number)).replace("{name}", encodeURIComponent(label));
     const { res, text } = yield* Effect.tryPromise({
       try: async () => {
-        const answer = await doFetch(`https://api.github.com${path.replace("{repo}", repo).replace("{number}", String(number))}`, {
+        const answer = await doFetch(`https://api.github.com${at}`, {
           method,
           headers: { authorization, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "inbox" },
-          body: JSON.stringify(body),
+          ...(body && { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(30_000),
         });
         return { res: answer, text: await answer.text() };
@@ -196,5 +207,9 @@ export function createWriter(opts: { token?: string; fetch?: typeof fetch; log?:
       send("request_changes", pr, { pr, commit, body }).pipe(Effect.map((data) => url(data, "addPullRequestReview", "pullRequestReview"))),
     closeIssue: (issue) => send("close_issue", issue, { issue }).pipe(Effect.asVoid),
     unrequest: (repo, number, login) => sendRest("unrequest", repo, number, { reviewers: [login] }),
+    addLabel: (repo, number, name) => sendRest("add_label", repo, number, { labels: [name] }, name),
+    removeLabel: (repo, number, name) => sendRest("remove_label", repo, number, null, name),
+    rerunJob: (repo, job) => sendRest("rerun_job", repo, job, null),
+    rerequestCheck: (repo, check) => sendRest("rerequest_check", repo, check, null),
   };
 }

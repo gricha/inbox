@@ -4430,6 +4430,58 @@ export class Desk {
     });
   }
 
+  // inbox_label: a label on or off a PR in Merging (one its CI needs, say), the coordinator's one edit of it on GitHub.
+  label(ref: string, name: string, remove = false): Effect.Effect<{ label: string }, WriteError | RefError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.notStopped();
+      const e = yield* this.inflightEntry(ref);
+      const it = e.item;
+      const label = yield* this.line(name, "label", 50);
+      const verb = remove ? "remove_label" : "add_label";
+      return yield* this.write({
+        id: it.id,
+        none: "labelling isn't available in this desk",
+        locks: this.approving,
+        key: `${it.id} label`,
+        busy: `already labelling ${it.id}`,
+        send: (w) => (remove ? w.removeLabel(it.repo, it.number, label) : w.addLabel(it.repo, it.number, label)),
+        refused: `GitHub didn't ${remove ? "remove" : "add"} the label: `,
+        kind: verb,
+        said: () => `${remove ? "removed" : "added"} label "${label}" ${remove ? "from" : "on"} ${it.id} for the coordinator`,
+        after: () => Effect.sync(() => ({ label })),
+      });
+    });
+  }
+
+  // inbox_rerun: one of a PR in Merging's checks run again, by its name: an Actions job's rerun, an app's check rerequested.
+  rerun(ref: string, check: string): Effect.Effect<{ check: string }, WriteError | RefError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.notStopped();
+      const e = yield* this.inflightEntry(ref);
+      const it = e.item;
+      const list = yield* this.gh.api.checks(it.node_id).pipe(Effect.mapError(upstream("couldn't read its checks: ")));
+      const c = list.find((x) => x.name === check);
+      if (!c) return yield* new Conflict({ message: `${it.id} has no check named "${check}"` });
+      if (c.state === "running") return yield* new Conflict({ message: `"${check}" is still running` });
+      const base = `https://github.com/${it.repo}/`;
+      const job = c.url.startsWith(base) ? /^actions\/runs\/\d+\/job\/(\d+)$/.exec(c.url.slice(base.length))?.[1] : undefined;
+      const run = c.url.startsWith(base) ? /^runs\/(\d+)$/.exec(c.url.slice(base.length))?.[1] : undefined;
+      if (!job && !run) return yield* new Conflict({ message: `"${check}" isn't a check run GitHub can run again` });
+      return yield* this.write({
+        id: it.id,
+        none: "rerunning isn't available in this desk",
+        locks: this.approving,
+        key: `${it.id} rerun`,
+        busy: `already rerunning a check on ${it.id}`,
+        send: (w) => (job ? w.rerunJob(it.repo, Number(job)) : w.rerequestCheck(it.repo, Number(run))),
+        refused: "GitHub didn't run it again: ",
+        kind: "rerun",
+        said: () => `reran "${check}" on ${it.id} for the coordinator`,
+        after: () => Effect.sync(() => ({ check })),
+      });
+    });
+  }
+
   // A PR in Merging as its row says it: what's between it and a merge.
   private mergingFacts(e: Entry, me: string) {
     const it = e.item;

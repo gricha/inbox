@@ -629,6 +629,24 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
     });
     return respond(c, back, { log });
   });
+  // inbox_label and inbox_rerun: the coordinator's writes on a PR in Merging, a label or a check run again; local only.
+  app.post("/api/inflight/:id{.+}/label", (c) => {
+    const label = Effect.gen(function* () {
+      yield* up;
+      const b = yield* bodyOf(c);
+      if (typeof b.name !== "string" || (b.remove !== undefined && typeof b.remove !== "boolean"))
+        return yield* new BadRequest({ message: "need { name, remove? }" });
+      return { ok: true, ...(yield* desk.label(c.req.param("id"), b.name, b.remove === true)) };
+    });
+    return respond(c, label, { log });
+  });
+  app.post("/api/inflight/:id{.+}/rerun", (c) => {
+    const rerun = Effect.gen(function* () {
+      yield* up;
+      return { ok: true, ...(yield* desk.rerun(c.req.param("id"), yield* field(c, "check"))) };
+    });
+    return respond(c, rerun, { log });
+  });
   app.post("/api/coordinator/wake", (c) => {
     const wake = Effect.gen(function* () {
       yield* up;

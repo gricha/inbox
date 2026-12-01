@@ -40,7 +40,13 @@ test("the allowlist is exactly these mutations: approve, a reply or comment, one
     "request_changes",
     "close_issue",
   ]);
-  assert.deepEqual(REST_ALLOWED, { unrequest: "DELETE /repos/{repo}/pulls/{number}/requested_reviewers" });
+  assert.deepEqual(REST_ALLOWED, {
+    unrequest: "DELETE /repos/{repo}/pulls/{number}/requested_reviewers",
+    add_label: "POST /repos/{repo}/issues/{number}/labels",
+    remove_label: "DELETE /repos/{repo}/issues/{number}/labels/{name}",
+    rerun_job: "POST /repos/{repo}/actions/jobs/{number}/rerun",
+    rerequest_check: "POST /repos/{repo}/check-runs/{number}/rerequest",
+  });
   assert.match(
     ALLOWED.approve,
     /addPullRequestReview\(input: \{ pullRequestId: \$pr, commitOID: \$commit, event: APPROVE, body: \$body \}\)/,
@@ -312,4 +318,29 @@ test("the read client still refuses mutations, and neither the CLI's nor MCP's c
   assert.equal(f.calls.length, 0);
   const api = createDeskClient(() => new Response("{}"));
   assert.ok(!Object.keys(api).some((k) => /approve|send|merge|ready|close|draft|reopen|changes|github/i.test(k)));
+});
+
+test("the coordinator's REST writes: a label on or off, an Actions job rerun, an app's check rerequested", async () => {
+  const f = fakeFetch({ body: {} });
+  const logs: string[] = [];
+  const w = createWriter({ token: "t", fetch: f.fetch, log: (m) => void logs.push(m) });
+  await run(w.addLabel("acme/api", 7, "Trigger: getsentry tests"));
+  await run(w.removeLabel("acme/api", 7, "Trigger: getsentry tests"));
+  await run(w.rerunJob("acme/api", 42));
+  await run(w.rerequestCheck("acme/api", 99));
+  assert.deepEqual(
+    f.calls.map((c) => [c.method, c.url, c.body]),
+    [
+      ["POST", "https://api.github.com/repos/acme/api/issues/7/labels", '{"labels":["Trigger: getsentry tests"]}'],
+      ["DELETE", "https://api.github.com/repos/acme/api/issues/7/labels/Trigger%3A%20getsentry%20tests", undefined],
+      ["POST", "https://api.github.com/repos/acme/api/actions/jobs/42/rerun", undefined],
+      ["POST", "https://api.github.com/repos/acme/api/check-runs/99/rerequest", undefined],
+    ],
+  );
+  assert.deepEqual(logs, [
+    "github write: add_label acme/api#7 Trigger: getsentry tests",
+    "github write: remove_label acme/api#7 Trigger: getsentry tests",
+    "github write: rerun_job acme/api#42",
+    "github write: rerequest_check acme/api#99",
+  ]);
 });

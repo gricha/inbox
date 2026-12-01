@@ -202,6 +202,9 @@ export function createClient(send: (path: string, init: RequestInit) => Response
     // Merging, for the coordinator: your handed-off PRs, a status line on one, and handing one back. All local.
     inflight: () => call<InflightView>("GET", "/api/inflight"),
     note: (id: string, text: string) => call<{ ok: true; text: string }>("POST", `/api/inflight/${q(id)}/note`, { text }),
+    label: (id: string, name: string, remove = false) =>
+      call<{ ok: true; label: string }>("POST", `/api/inflight/${q(id)}/label`, { name, remove }),
+    rerun: (id: string, check: string) => call<{ ok: true; check: string }>("POST", `/api/inflight/${q(id)}/rerun`, { check }),
     handBack: (id: string, why: string) => call<{ ok: true; reason: string }>("POST", `/api/inflight/${q(id)}/handback`, { why }),
     answer: (id: string, text: string) => call<{ ok: true; ask: Ask }>("POST", `/api/asks/${q(id)}/answer`, { text }),
     askPlace: (id: string) => call<AskPlace>("GET", `/api/asks/${q(id)}`),

@@ -275,10 +275,12 @@ test("MCP over Streamable HTTP at /mcp: the stdio tools, served in-process", asy
       "inbox_inquire",
       "inbox_inquiry",
       "inbox_item",
+      "inbox_label",
       "inbox_list",
       "inbox_merging",
       "inbox_note",
       "inbox_overview",
+      "inbox_rerun",
       "inbox_sync",
       "inbox_undo",
     ]);

@@ -772,6 +772,36 @@ export function createMcpServer(
   );
 
   server.registerTool(
+    "inbox_label",
+    {
+      description:
+        "Add or remove a label on a PR in Merging, as its CI needs (a repo whose CI runs only once a collaborator adds a label, say). The desk writes it to GitHub and logs it. Only on a PR in Merging; the PR's title, body, reviewers and base stay as they are.",
+      inputSchema: {
+        ref: z.string().describe(REF),
+        name: z.string().min(1).max(50).describe("The label, exactly as the repo names it"),
+        remove: z.boolean().optional().describe("true takes it off; default false, which adds it"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ ref, name, remove }) =>
+      run(Effect.map(api.label(ref, name, remove), (r) => `${remove ? "removed" : "added"} label "${r.label}" on ${ref}`)),
+  );
+
+  server.registerTool(
+    "inbox_rerun",
+    {
+      description:
+        "Run one of a PR in Merging's checks again, by its name as inbox_merging or `gh pr checks` lists it: a flaky or required check that failed or was cancelled. The desk asks GitHub and logs it. Only on a PR in Merging, and only a check run (an Actions job or an app's check), not a commit status.",
+      inputSchema: {
+        ref: z.string().describe(REF),
+        check: z.string().min(1).describe("The check's name, exactly"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    ({ ref, check }) => run(Effect.map(api.rerun(ref, check), (r) => `asked GitHub to run "${r.check}" again on ${ref}`)),
+  );
+
+  server.registerTool(
     "inbox_answer",
     {
       description:

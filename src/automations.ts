@@ -264,6 +264,8 @@ const deny = (name: string | null) => [
       "doc",
       "sync",
       "hand_back",
+      "label",
+      "rerun",
       "answer",
       "ask",
       "inquire",

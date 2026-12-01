@@ -166,10 +166,12 @@ test("lists the tools", async () => {
     "inbox_inquire",
     "inbox_inquiry",
     "inbox_item",
+    "inbox_label",
     "inbox_list",
     "inbox_merging",
     "inbox_note",
     "inbox_overview",
+    "inbox_rerun",
     "inbox_sync",
     "inbox_undo",
   ]);
@@ -615,7 +617,7 @@ test("`inbox mcp` serves over stdio", async () => {
   const c = new Client({ name: "stdio-test", version: "0" });
   await c.connect(transport);
   try {
-    assert.equal((await c.listTools()).tools.length, 21);
+    assert.equal((await c.listTools()).tools.length, 23);
     const r = await c.callTool({ name: "inbox_list", arguments: { limit: 1 } });
     assert.match((r.content as { text: string }[])[0]?.text ?? "", /^focus · buckets now,today · 1 of 2 shown\n/);
   } finally {

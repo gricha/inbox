@@ -20,5 +20,9 @@ export function refuseWrites(why = "not in this test"): GitHubWriter {
     requestChanges: no,
     closeIssue: no,
     unrequest: no,
+    addLabel: no,
+    removeLabel: no,
+    rerunJob: no,
+    rerequestCheck: no,
   };
 }
