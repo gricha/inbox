@@ -689,7 +689,15 @@ export function App() {
   const notes = useMemo(
     () =>
       queueView
-        ? [...queueView.notes.due, ...queueView.notes.urgent, ...queueView.notes.open, ...queueView.notes.fyi, ...queueView.notes.later]
+        ? [
+            ...queueView.notes.due,
+            ...queueView.notes.urgent,
+            ...queueView.notes.open,
+            ...queueView.notes.fyi,
+            ...queueView.notes.later,
+          ].filter(
+            (n) => !n.stuck, // the desk's own: no menu, it goes once your agent runs
+          )
         : [],
     [queueView],
   );
@@ -1264,6 +1272,26 @@ export function App() {
     },
     done: doneNote,
     press: pressNote,
+    retry: (n) => {
+      const seat = n.stuck?.seat;
+      runUi(
+        api.wakeCoordinator(undefined, seat).pipe(
+          Effect.match({
+            onSuccess: () => {
+              flash("Trying your agent again");
+            },
+            onFailure: (e) => {
+              flash(e.message, true);
+            },
+          }),
+          Effect.tap(refreshNow),
+        ),
+      );
+    },
+    where: (n) => {
+      if (n.stuck?.seat === "merging") go({ name: "inflight" });
+      else setAsking({ item: n.stuck?.seat === "agent" ? null : (n.stuck?.seat ?? null), spot: null });
+    },
     chains,
     me: overview?.me ?? "",
   };

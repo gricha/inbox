@@ -121,8 +121,10 @@ export function Queue({
                   {g.key === "urgent" &&
                     inquiries.map((q) => <InquiryRow key={q.id} q={q} ctx={inq} drag={drag(inquiryOf(q.id), "ask")} />)}
                   {g.key === "urgent" && ses && shown.map((x) => <SessionRow key={x.id} s={x} ctx={ses} />)}
+                  {g.key === "urgent" && urgent.filter((n) => n.stuck).map((n) => <NoteRow key={n.id} n={n} ctx={note} />)}
                   {g.key === "urgent" && due.map((n) => <NoteRow key={n.id} n={n} ctx={note} drag={drag(noteOf(n.id), "due")} />)}
-                  {g.key === "urgent" && urgent.map((n) => <NoteRow key={n.id} n={n} ctx={note} drag={drag(noteOf(n.id), "note")} />)}
+                  {g.key === "urgent" &&
+                    urgent.filter((n) => !n.stuck).map((n) => <NoteRow key={n.id} n={n} ctx={note} drag={drag(noteOf(n.id), "note")} />)}
                   {g.key === "standard" && open.map((n) => <NoteRow key={n.id} n={n} ctx={note} drag={drag(noteOf(n.id), "note")} />)}
                   {g.key === "fyi" && notes.map((n) => <NoteRow key={n.id} n={n} ctx={note} drag={drag(noteOf(n.id), "note")} />)}
                   {cards.map((c) => (

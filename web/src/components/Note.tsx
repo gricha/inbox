@@ -21,6 +21,8 @@ export interface NoteCtx {
   open: (n: Note) => void; // into the note tray, to change it
   done: (n: Note) => void;
   press: (n: Note, button: number) => void; // an automation's Ask button
+  retry: (n: Note) => void; // a stuck agent's Try again
+  where: (n: Note) => void; // a stuck agent's page: Merging, or the chat
   chains?: ChainCtx; // a chain's head: its steps, open under it on this device
   me?: string; // your login, for a step of yours
 }
@@ -71,16 +73,26 @@ export function NoteRow({ n, ctx, drag }: { n: Note; ctx: NoteCtx; drag?: RowDra
     <KindIcon
       kind="note"
       icon={n.icon}
-      tip={n.from ? `From your automation ${n.from.name}: a click opens it` : "Note to yourself: a click changes it"}
+      tip={
+        n.stuck
+          ? `The desk: ${n.stuck.error}`
+          : n.from
+            ? `From your automation ${n.from.name}: a click opens it`
+            : "Note to yourself: a click changes it"
+      }
     />
   );
-  const title = <span className="line-title">{n.text}</span>;
+  const title = (
+    <span className={cls("line-title", n.stuck && "t-bad")} data-tip={n.stuck?.error}>
+      {n.text}
+    </span>
+  );
   const by = (
     <span
       className="line-by"
       title={n.remind_at ? `${later ? "Reminds you" : "Reminded you"} ${new Date(n.remind_at).toLocaleString()}` : undefined}
     >
-      {n.remind_at ? `at ${when(n.remind_at)}` : (n.from?.name ?? "by you")}
+      {n.remind_at ? `at ${when(n.remind_at)}` : n.stuck ? "the desk" : (n.from?.name ?? "by you")}
     </span>
   );
   const first = n.buttons?.[0];
@@ -89,7 +101,7 @@ export function NoteRow({ n, ctx, drag }: { n: Note; ctx: NoteCtx; drag?: RowDra
   const face = (
     <span className="line-by line-face" data-tip={remind}>
       {n.remind_at && <ClockIcon />}
-      <span className="sr">{n.remind_at ? `at ${when(n.remind_at)}` : (n.from?.name ?? "by you")}</span>
+      <span className="sr">{n.remind_at ? `at ${when(n.remind_at)}` : n.stuck ? "the desk" : (n.from?.name ?? "by you")}</span>
     </span>
   );
   const ageEl = (
@@ -109,7 +121,8 @@ export function NoteRow({ n, ctx, drag }: { n: Note; ctx: NoteCtx; drag?: RowDra
             className="row-main line-btn"
             {...press(drag)}
             onClick={() => {
-              ctx.open(n);
+              if (n.stuck) ctx.where(n);
+              else ctx.open(n);
             }}
           >
             {ctx.compact ? (
@@ -132,7 +145,31 @@ export function NoteRow({ n, ctx, drag }: { n: Note; ctx: NoteCtx; drag?: RowDra
             )}
           </button>
           {chained && <ChainButton head={id} steps={steps} ctx={chained} />}
-          {first && (first.do === "ask" || n.url) ? (
+          {n.stuck ? (
+            <>
+              <button
+                type="button"
+                className={cta}
+                data-tip={n.stuck.error}
+                onClick={() => {
+                  ctx.retry(n);
+                }}
+              >
+                Try again
+              </button>
+              {!ctx.compact && (
+                <button
+                  type="button"
+                  className="act line-cta line-reply"
+                  onClick={() => {
+                    ctx.where(n);
+                  }}
+                >
+                  {n.stuck.seat === "merging" ? "Open Merging" : "Open chat"}
+                </button>
+              )}
+            </>
+          ) : first && (first.do === "ask" || n.url) ? (
             <NoteAction n={n} b={first} i={0} className={cta} onPress={ctx.press} />
           ) : (
             <button

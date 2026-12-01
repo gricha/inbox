@@ -1781,6 +1781,35 @@ const SHOTS: Shot[] = [
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
     },
   },
+  {
+    // Your agent can't run with PRs waiting in Merging: the desk's row leads Urgent, red, its error in the tooltip, Try again
+    // and Open Merging, no Done.
+    name: "queue-stuck",
+    go: async (page) => {
+      await at("#/")(page);
+      await queueAs((q) => {
+        q.notes.urgent.unshift({
+          id: "stuck-merging",
+          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          text: "Merging is stuck: your agent can't run (3 PRs waiting)",
+          remind_at: null,
+          reminded_at: null,
+          section: "urgent",
+          stuck: { seat: "merging", error: "invalid_encrypted_content: the session can't be resumed", waiting: 3 },
+        });
+      })(page);
+      await top(page);
+      const row = page.locator(".line.memo", { hasText: "Merging is stuck" });
+      const acts = await row.locator(".line-cta").allTextContents();
+      if (acts.join("|") !== "Try again|Open Merging") failures.push(`queue-stuck: its buttons read ${JSON.stringify(acts)}`);
+      const tip = await row.locator(".line-title").getAttribute("data-tip");
+      if (!tip?.includes("invalid_encrypted_content")) failures.push(`queue-stuck: its error isn't in the tooltip (${tip})`);
+    },
+    after: async (page) => {
+      await unroute(page);
+      await fresh(page);
+    },
+  },
   firstPassShot("first-sync", SYNCING),
   firstPassShot("first-sync-narrow", SYNCING, { width: 390, height: 760 }),
   firstPassShot("first-sorting", SORTING),

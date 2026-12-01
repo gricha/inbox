@@ -70,7 +70,8 @@ export const attachCommand = (id: string, agent: AgentName): string =>
 export const inboxCount = (v: QueueView, leaving: Ids = new Set(), answered: Ids = new Set()) =>
   [...v.inbox.urgent, ...v.inbox.standard].filter((c) => !leaving.has(c.id)).length +
   v.inquiries.filter((q) => !answered.has(q.id)).length +
-  v.sessions.filter((s) => s.status === "active" && !leaving.has(s.id)).length;
+  v.sessions.filter((s) => s.status === "active" && !leaving.has(s.id)).length +
+  v.notes.urgent.filter((n) => n.stuck).length; // an agent that can't run with work waiting
 
 const FYI_SHOWN = 5; // FYI's first rows; the rest wait behind Show more until you leave the page
 

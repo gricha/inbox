@@ -259,7 +259,8 @@ export const api = {
     call<{ ok: true; url: string }>("POST", "/api/github", { id, action, ...more }),
   inflight: () => call<InflightView>("GET", "/api/inflight"),
   // With an ask it stopped without answering: that ask goes to it again.
-  wakeCoordinator: (ask?: string) => call<{ ok: true }>("POST", "/api/coordinator/wake", ask ? { ask } : {}),
+  wakeCoordinator: (ask?: string, seat?: string) =>
+    call<{ ok: true }>("POST", "/api/coordinator/wake", { ...(ask && { ask }), ...(seat && { seat }) }),
   pushes: (item: string, on: boolean) =>
     call<{ ok: true; pushes: boolean }>(on ? "POST" : "DELETE", `/api/items/${encodeURIComponent(item)}/push`),
   asks: (item?: string) => call<AsksView>("GET", item ? `/api/asks?item=${encodeURIComponent(item)}` : "/api/asks"),
