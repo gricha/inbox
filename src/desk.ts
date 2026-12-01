@@ -146,6 +146,7 @@ import type {
 } from "./types.ts";
 import {
   noteRef,
+  type NoteRef,
   isNoteRef,
   noteIdOf,
   isAskRef,
@@ -270,6 +271,8 @@ import {
 const HOUR = 3_600_000;
 const ITEM_ACTIVITY = 8;
 const NO_CONTEXT: Context = { me: "", teams: [], affinity: {}, repo_prs: {}, orgs: {}, refreshed_at: "" };
+// What a note's undo puts back: the note as it was, and the chain step it was.
+const NoteUndoSchema = Schema.Struct({ note: NoteSchema, after: arrayOf(Schema.String) });
 const dropPlace = (n: Note): Note => {
   const { place: _, ...rest } = n;
   return rest;
@@ -3600,6 +3603,7 @@ export class Desk {
   // `agent`: not the desk's own window. Hand-offs are yours. An automation's ("automation:<id>") is logged as its own.
   act(ref: string, action: Action, until?: string, agent?: string): Effect.Effect<{ state: ItemState; undo_seq: number }, ActError> {
     if (isSessionRef(ref)) return this.sessionAct(ref, action, until, agent);
+    if (isNoteRef(ref)) return this.noteAct(ref, action, until, agent);
     return Effect.gen({ self: this }, function* () {
       const id = yield* this.resolve(ref);
       if (action === "undo") {
@@ -3806,6 +3810,72 @@ export class Desk {
     });
   }
 
+  // A note's triage from an agent or the CLI: done, a reminder, a move. Undo puts back the note as it was (kv `note-undo:<seq>`).
+  noteAct(
+    ref: NoteRef,
+    action: Action,
+    until?: string,
+    agent?: string,
+  ): Effect.Effect<{ state: ItemState; undo_seq: number }, NotFound | Conflict | BadRequest> {
+    return Effect.gen({ self: this }, function* () {
+      // A done note is gone, so undo comes before looking it up.
+      if (action === "undo") {
+        const ev = this.store.lastActionFor(ref);
+        if (!ev) return yield* new NotFound({ message: `nothing to undo for ${ref}` });
+        return { state: (yield* this.undo(ev.seq, agent)).state, undo_seq: 0 };
+      }
+      const id = noteIdOf(ref);
+      const all = this.notes();
+      const n = all.find((x) => x.id === id);
+      if (!n) return yield* new NotFound({ message: `no note "${id}"` });
+      const state = stateOf(emptyState(ref));
+      const now = this.now();
+      const at = now.toISOString();
+      const kept = { note: n, after: this.store.read(`after:${ref}`, arrayOf(Schema.String)) ?? [] };
+      switch (action) {
+        case "done":
+          yield* this.doneNote(id);
+          break;
+        case "snooze": {
+          const u = until ?? "tomorrow";
+          if (u === "activity" || Object.hasOwn(UNTIL, u))
+            return yield* new BadRequest({ message: "a note snoozes until a time: its reminder" });
+          const remind_at = (yield* parseUntil(u, now)).toISOString();
+          this.store.set(
+            "notes",
+            all.map((x) => (x.id === id ? Object.assign(dropPlace(x), { remind_at, reminded_at: null }) : x)),
+          );
+          this.changed();
+          state.snooze_until = remind_at;
+          break;
+        }
+        case "urgent":
+        case "standard":
+        case "fyi":
+          yield* this.placeNote(id, action, {}, at);
+          state.section = action;
+          break;
+        case "mute":
+        case "unmute":
+        case "pin":
+        case "unpin":
+        case "restore":
+        case "seen":
+        case "inflight":
+        case "takeback":
+          return yield* new BadRequest({ message: `a note takes done, snooze, urgent, standard and fyi; not ${action}` });
+        default: {
+          const unknown: never = action;
+          return yield* new BadRequest({ message: `unknown action "${String(unknown)}"` });
+        }
+      }
+      const auto = agent?.startsWith("automation:") ? agent : undefined;
+      const undo_seq = this.store.logAction(ref, action, emptyState(ref), at, auto);
+      this.store.set(`note-undo:${undo_seq}`, kept);
+      return { state, undo_seq };
+    });
+  }
+
   // A question dragged among the questions: they lead Urgent until you answer them.
   private placeAsk(
     id: string,
@@ -3962,6 +4032,17 @@ export class Desk {
         });
       if (this.store.hasLaterAction(ev.item_id, ev.seq))
         return yield* new Conflict({ message: `undo the later action on ${ev.item_id} first` });
+      if (isNoteRef(ev.item_id)) {
+        const kept = this.store.read(`note-undo:${ev.seq}`, NoteUndoSchema);
+        if (!kept) return yield* new NotFound({ message: `nothing kept to undo for ${ev.item_id}` });
+        const others = this.notes().filter((n) => n.id !== kept.note.id);
+        this.store.set("notes", [...others, kept.note]);
+        if (kept.after.length) this.store.set(`after:${ev.item_id}`, kept.after);
+        this.store.unset(`note-undo:${ev.seq}`);
+        this.store.markUndone(ev.seq);
+        this.changed();
+        return { id: ev.item_id, state: stateOf(emptyState(ev.item_id)), action: ev.action };
+      }
       const cur = this.store.state(ev.item_id);
       const restored = { ...ev.before, inflight_at: ev.before.inflight_at ?? null, seen_at: cur.seen_at };
       this.store.putState(restored);
@@ -5241,6 +5322,18 @@ export class Desk {
       });
       yield* Effect.ignore(this.doneNote(id));
       return a;
+    });
+  }
+
+  // GET /api/notes/:id (inbox_item for a note): as the opened note shows it, its automation's facts read.
+  noteView(id: string): Effect.Effect<Note, NotFound> {
+    return Effect.suspend(() => {
+      const n = this.notes().find((x) => x.id === id);
+      if (!n) return Effect.fail(new NotFound({ message: `no note "${id}"` }));
+      const a = n.from && this.automations.own().find((x) => x.id === n.from?.id);
+      const facts = n.fields ? factsOf(a ? typeOf(a) : null, n.fields) : [];
+      const icon = a?.icon ?? n.icon;
+      return Effect.succeed({ ...n, ...(icon && { icon }), ...(facts.length > 0 && { facts }) });
     });
   }
 

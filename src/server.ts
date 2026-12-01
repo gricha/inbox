@@ -817,6 +817,7 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       { log },
     ),
   );
+  app.get("/api/notes/:id", (c) => respond(c, desk.noteView(c.req.param("id")), { log, read: true }));
   app.post("/api/notes/:id/done", (c) =>
     respond(
       c,

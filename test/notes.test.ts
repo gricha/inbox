@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runSync } from "./helpers/run.ts";
 import { setup } from "./helpers/desk.ts";
+import { request } from "./helpers/http.ts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createClient } from "../src/client.ts";
+import { createMcpServer } from "../src/mcp.ts";
+import { createApp } from "../src/server.ts";
 
 test("a note leads Standard; with a reminder it waits in the Archive, then notifies once and leads Urgent; Done removes it", async (c) => {
   const t = await setup([]);
@@ -68,4 +74,51 @@ test("a note goes in the section you pick and stays there when changed; a due re
   assert.deepEqual(where().due, [plain.id], "its reminder came: it leads Urgent, whatever its section");
 
   assert.throws(() => runSync(t.desk.saveNote(null, { text: "x", remind: "", section: "now" })), /"now" isn't a section/);
+});
+
+test("an agent acts on a note by its note:<id>: done, a move, a reminder and undo; what doesn't apply is a 400 naming what does", async (c) => {
+  const t = await setup([]);
+  c.after(t.cleanup);
+  const app = createApp(t.desk, 47823);
+  const [server, client] = InMemoryTransport.createLinkedPair();
+  await createMcpServer(createClient(request(app)), () => {}).connect(server);
+  const agent = new Client({ name: "test", version: "0" });
+  await agent.connect(client);
+  c.after(() => agent.close());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = await agent.callTool({ name, arguments: args });
+    return { text: (r.content as { text: string }[]).map((x) => x.text).join("\n"), isError: !!r.isError };
+  };
+  const where = () => {
+    const n = runSync(t.desk.queue()).notes;
+    return { open: n.open.map((x) => x.id), fyi: n.fyi.map((x) => x.id), later: n.later.map((x) => x.id) };
+  };
+  const a = runSync(t.desk.saveNote(null, { text: "Write up the compaction idea", remind: "" }));
+  const b = runSync(t.desk.saveNote(null, { text: "Check the p95 dashboard", remind: "" }));
+
+  const item = await call("inbox_item", { ref: `note:${a.id}` });
+  assert.equal(item.isError, false, item.text);
+  assert.match(item.text, /^note:\w+ · the user's own · standard\n/);
+  assert.match(item.text, /text: Write up the compaction idea/);
+
+  assert.equal((await call("inbox_act", { ref: `note:${a.id}`, action: "fyi" })).isError, false);
+  assert.deepEqual(where(), { open: [b.id], fyi: [a.id], later: [] });
+  assert.equal((await call("inbox_act", { ref: `note:${b.id}`, action: "snooze", until: "3h" })).isError, false);
+  assert.deepEqual(where(), { open: [], fyi: [a.id], later: [b.id] });
+  const done = await call("inbox_act", { ref: `note:${a.id}`, action: "done" });
+  assert.equal(done.isError, false, done.text);
+  assert.deepEqual(where(), { open: [], fyi: [], later: [b.id] });
+
+  const seq = Number(/inbox_undo seq=(\d+)/.exec(done.text)?.[1]);
+  const undo = await call("inbox_undo", { seq });
+  assert.equal(undo.isError, false, undo.text);
+  assert.deepEqual(where(), { open: [], fyi: [a.id], later: [b.id] }, "undo brings the done note back where it was");
+
+  const res = await request(app)("/api/act", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: `note:${a.id}`, action: "mute" }),
+  });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /a note takes done, snooze, urgent, standard and fyi; not mute/);
 });

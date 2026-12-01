@@ -24,6 +24,8 @@ import {
   noteRef,
   ACTIVITY_KINDS,
   isSessionRef,
+  isNoteRef,
+  noteIdOf,
   ITEM_DOES,
   outcomeText,
   SESSION_KIND,
@@ -341,6 +343,21 @@ function sessionText(s: SessionCard): string {
   );
 }
 
+// A note: the user's own, or an automation's, whose text, body and fields are others' words.
+function noteDetail(n: Note): string {
+  const where = n.remind_at ? `reminder ${n.remind_at}` : (n.section ?? "standard");
+  return (
+    `note:${n.id} · ${n.from ? `raised by automation ${n.from.name}` : "the user's own"} · ${where}\n` +
+    untrusted([
+      `text: ${oneLine(n.text)}`,
+      ...(n.body ? ["body:", n.body] : []),
+      ...(n.url ? [`link: ${n.url}`] : []),
+      "inbox_act's done, snooze (a reminder at a time), urgent, standard and fyi work on it; inbox_undo takes each back.",
+      json(n),
+    ])
+  );
+}
+
 function itemText(d: ItemDetail): string {
   const c = d.card;
   // Merging: the user's own PR, which the coordinator has; inbox_act's done, snooze and mute don't apply.
@@ -534,18 +551,25 @@ export function createMcpServer(
     "inbox_item",
     {
       description:
-        "One item: facts, its bucket and why on each board, the rule trace, its log (each time where it stood changed, and the rule, judge answer and criteria behind it: for tuning rules), the review hand-off prompt, and its link in the desk (inbox://…) to give the owner, which opens it there.",
+        "One item: facts, its bucket and why on each board, the rule trace, its log (each time where it stood changed, and the rule, judge answer and criteria behind it: for tuning rules), the review hand-off prompt, and its link in the desk (inbox://…) to give the owner, which opens it there. A note (note:<id>) gives its text, body, link, fields and automation.",
       inputSchema: { ref: z.string().describe(REF) },
       annotations: readOnly,
     },
-    ({ ref }) => run(isSessionRef(ref) ? Effect.map(api.session(ref), sessionText) : Effect.map(api.item(ref), itemText)),
+    ({ ref }) =>
+      run(
+        isSessionRef(ref)
+          ? Effect.map(api.session(ref), sessionText)
+          : isNoteRef(ref)
+            ? Effect.map(api.noteView(noteIdOf(ref)), noteDetail)
+            : Effect.map(api.item(ref), itemText),
+      ),
   );
 
   server.registerTool(
     "inbox_act",
     {
       description:
-        "Local triage on an item (never touches GitHub): done (hide until someone else acts), snooze, mute, unmute, pin, unpin, restore; urgent, standard, fyi move it to that section of the Inbox until it's done, snoozed or muted. With after or before (ids from inbox_list board 'inbox'), urgent, standard or fyi also places it right there in that section's order, as the user's drag does, until its next activity.",
+        "Local triage on an item (never touches GitHub): done (hide until someone else acts), snooze, mute, unmute, pin, unpin, restore; urgent, standard, fyi move it to that section of the Inbox until it's done, snoozed or muted. With after or before (ids from inbox_list board 'inbox'), urgent, standard or fyi also places it right there in that section's order, as the user's drag does, until its next activity. A note (note:<id>) takes done (it's gone), snooze (a reminder at a time), urgent, standard and fyi.",
       inputSchema: {
         ref: z.string().describe(REF),
         action: z.enum(ACTIONS),
