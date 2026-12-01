@@ -57,7 +57,7 @@ import { filterPeople, kindButtons, matches } from "./filter.ts";
 import type { RowCtx } from "./components/CardRow.tsx";
 import { startSentry } from "./sentry.ts";
 import { CommentBar } from "./components/CommentBar.tsx";
-import { NoteBar, NoteCard, noteOf, type NoteCtx } from "./components/Note.tsx";
+import { NoteBar, NotePage, noteOf, type NoteCtx } from "./components/Note.tsx";
 import { Beside } from "./components/Beside.tsx";
 import { Chat, type About, type Spot } from "./components/Chat.tsx";
 import { Inflight } from "./components/Inflight.tsx";
@@ -439,7 +439,8 @@ export function App() {
     const from = lastPage.current;
     lastPage.current = route.name;
     if (from === route.name || !LIST_PAGES.has(route.name)) return;
-    const returning = (from === "review" || from === "inquiry" || from === "session") && left.current?.page === route.name;
+    const returning =
+      (from === "review" || from === "inquiry" || from === "note" || from === "session") && left.current?.page === route.name;
     window.scrollTo(0, returning ? left.current!.y : 0);
   }, [route.name]);
 
@@ -467,7 +468,7 @@ export function App() {
   useEffect(() => {
     const from = lastRoute.current;
     lastRoute.current = route.name;
-    const trip = (n: Route["name"]) => n === "review" || n === "inquiry" || n === "session";
+    const trip = (n: Route["name"]) => n === "review" || n === "inquiry" || n === "note" || n === "session";
     if (trip(route.name) || trip(from)) return;
     setSelected(null);
     setLaneSel(null);
@@ -485,6 +486,7 @@ export function App() {
     setReviewFrom(
       route.name === "settings" ||
         route.name === "inquiry" ||
+        route.name === "note" ||
         route.name === "session" ||
         route.name === "item" ||
         route.name === "doc" ||
@@ -1210,6 +1212,15 @@ export function App() {
       ),
     );
   }
+  // Your own note opens in its tray, to change; an automation's on its own page, to read and act on.
+  function openNote(n: Note) {
+    if (!n.from) {
+      setNoting(n);
+      return;
+    }
+    setSelected(noteOf(n.id));
+    go({ name: "note", id: n.id });
+  }
   // An automation's note's Ask button: it leaves at once, handed to your agent; put back if the desk refuses.
   function pressNote(n: Note, button: number) {
     noteEdits.show(n.id, null);
@@ -1237,7 +1248,7 @@ export function App() {
       setStored(CHAINS, next.size ? JSON.stringify([...next]) : null);
     },
     step: (s) => {
-      if (s.note) setNoting(s.note);
+      if (s.note) openNote(s.note);
       else if (s.kind === "issue") window.open(s.url, "_blank", "noopener,noreferrer");
       else {
         setSelected(s.id);
@@ -1267,9 +1278,7 @@ export function App() {
   const note: NoteCtx = {
     now,
     selected,
-    open: (n) => {
-      setNoting(n);
-    },
+    open: openNote,
     done: doneNote,
     press: pressNote,
     retry: (n) => {
@@ -1716,7 +1725,9 @@ export function App() {
             ? null
             : r.name === "inquiry"
               ? (questionOf(r.id)?.item_id ?? null)
-              : current?.id);
+              : r.name === "note"
+                ? noteOf(r.id)
+                : current?.id);
     // Drawn and focused at once, so what you type lands in the box.
     flushSync(() => {
       setCommenting(null);
@@ -1945,7 +1956,8 @@ export function App() {
       return;
     }
     if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-    if (route.name === "review" || route.name === "inquiry" || route.name === "session" || route.name === "log") return; // they read their own Esc
+    if (route.name === "review" || route.name === "inquiry" || route.name === "note" || route.name === "session" || route.name === "log")
+      return; // they read their own Esc
     const onList = LIST_PAGES.has(route.name) || route.name === "inflight"; // where the search reads a list
     const part = route.name === "settings" ? settingsBack(route.section) : null;
     if (onList && pickedOn.length) setPicked([]);
@@ -2207,7 +2219,8 @@ export function App() {
 
   // The list beside a review or a question, and the row it marks: the open item's.
   const side = broken ? null : beside({ route, roomy, crowded, folded: listFolded, chat: chatOpen, peek });
-  const openSel = route.name === "review" ? route.id : route.name === "inquiry" ? inquiryOf(route.id) : null;
+  const openSel =
+    route.name === "review" ? route.id : route.name === "inquiry" ? inquiryOf(route.id) : route.name === "note" ? noteOf(route.id) : null;
   // Kept per device; beside the chat in a window under 1600px, showing or hiding it lasts until the chat closes.
   function foldList() {
     if (side !== "open") {
@@ -2445,6 +2458,25 @@ export function App() {
               onLoad={setPageQuestion}
             />
           )}
+          {route.name === "note" && !broken && (
+            <NotePage
+              key={route.id}
+              id={route.id}
+              loads={loads}
+              now={now}
+              onPress={pressNote}
+              onDone={doneNote}
+              onSave={(n, remind, put) => {
+                runUi(saveNote(n, n.text, remind, put));
+              }}
+              onAsk={() => {
+                openAsk(noteOf(route.id));
+              }}
+              onBack={() => {
+                go({ name: listPage ?? "queue" });
+              }}
+            />
+          )}
           {route.name === "session" && !broken && <SessionPage key={route.id} id={route.id} loads={loads} now={now} ctx={sesPage} />}
           {route.name === "inflight" && !broken && (
             <Inflight
@@ -2507,20 +2539,7 @@ export function App() {
           }}
         />
       )}
-      {noting && noting !== "new" && noting.from && (
-        <NoteCard
-          key={noting.id}
-          note={noting}
-          now={now}
-          onPress={pressNote}
-          onDone={doneNote}
-          onClose={() => {
-            setNoting(null);
-          }}
-          closer={setNoteClose}
-        />
-      )}
-      {noting && (noting === "new" || !noting.from) && (
+      {noting && (
         <NoteBar
           key={noting === "new" ? "new" : noting.id}
           note={noting === "new" ? null : noting}
@@ -2626,7 +2645,7 @@ export function App() {
             runUi(saveNote(n, n.text, "", to));
           }}
           run={(n, k) => {
-            if (k === "open") setNoting(n);
+            if (k === "open") openNote(n);
             else
               runUi(
                 copyText(n.text).pipe(

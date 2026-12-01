@@ -2,9 +2,9 @@ import { Effect } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { blocks } from "../../../src/prose.ts";
 import type { InboxSection, Note, NoteButton } from "../../../src/types.ts";
-import { runUi } from "../api.ts";
+import { api, runUi } from "../api.ts";
 import { age, cls, factText, when } from "../format.ts";
-import { useKeyedLayout } from "../keyed.ts";
+import { useKeyed, useKeyedLayout } from "../keyed.ts";
 import { remindTime, TIMES } from "../groups.ts";
 import { ChainButton, stepsOf, WaitingRows, type ChainCtx } from "./Chain.tsx";
 import { ProseBlocks } from "./Prose.tsx";
@@ -18,7 +18,7 @@ export interface NoteCtx {
   now: number;
   compact?: boolean;
   selected: string | null;
-  open: (n: Note) => void; // into the note tray, to change it
+  open: (n: Note) => void; // yours into the note tray, to change it; an automation's to its page
   done: (n: Note) => void;
   press: (n: Note, button: number) => void; // an automation's Ask button
   retry: (n: Note) => void; // a stuck agent's Try again
@@ -626,108 +626,152 @@ export function NoteBar({
   );
 }
 
-// A note an automation raised, opened: its line, where it came from, a typed note's fields as plain facts, its body as prose
-// (an agent wrote it from what it read: no HTML, no images, its links as text), and its buttons. Nothing in it is yours to change, so it's read, not edited.
-export function NoteCard({
-  note,
+// An automation's note as a page of its own, as a PR's review is: what it read (its facts, its body as untrusted prose), its
+// buttons, Ask your agent (the note's own session, which may act through its automation's servers on your words), and Done,
+// Snooze and the moves. Esc goes back.
+export function NotePage({
+  id,
+  loads,
   now,
   onPress,
   onDone,
-  onClose,
-  closer,
+  onSave,
+  onAsk,
+  onBack,
 }: {
-  note: Note;
+  id: string;
+  loads: number; // bumped on every refresh: a move from elsewhere shows
   now: number;
   onPress: (n: Note, button: number) => void;
   onDone: (n: Note) => void;
-  onClose: () => void;
-  closer: (leave: (() => void) | null) => void;
+  onSave: (n: Note, remind: string, put?: InboxSection) => void;
+  onAsk: () => void;
+  onBack: () => void;
 }) {
-  const [leaving, setLeaving] = useState(false);
-  const bs = useMemo(() => blocks(note.body ?? ""), [note.body]);
+  const [n, setN] = useState<Note | string | null>(null); // string: why it couldn't load
+  const [moved, setMoved] = useState<InboxSection | null>(null); // yours, until the desk's copy has it
+  const seq = useRef(0);
+  useKeyed(`${id} ${loads}`, (signal) => {
+    const at = ++seq.current;
+    runUi(
+      api.noteView(id).pipe(
+        Effect.match({
+          onSuccess: (v) => {
+            if (at !== seq.current) return;
+            setN(v);
+            setMoved((m) => (m === (v.section ?? "standard") ? null : m));
+          },
+          onFailure: (e) => {
+            if (at === seq.current) setN((cur) => (cur && typeof cur === "object" ? cur : e.message));
+          },
+        }),
+      ),
+      { signal },
+    );
+  });
+  const bs = useMemo(() => blocks(typeof n === "object" ? (n?.body ?? "") : ""), [n]);
+  const back = useRef(onBack);
+  back.current = onBack;
   useEffect(() => {
-    closer(() => {
-      setLeaving(true);
-    });
-    return () => {
-      closer(null);
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || document.querySelector(".more-pop"))
+        return;
+      const t = e.target instanceof HTMLElement ? e.target : document.body;
+      if (!t.closest("input, textarea, select, [contenteditable='true']")) back.current();
     };
-  }, [closer]);
-  const leave = () => {
-    setLeaving(true);
-  };
+    window.addEventListener("keydown", h);
+    return () => {
+      window.removeEventListener("keydown", h);
+    };
+  }, []);
+  if (n === null) return <div className="inquiry note-page" aria-busy="true" />;
+  if (typeof n === "string")
+    return (
+      <div className="inquiry note-page">
+        <p className="t-bad">{n}</p>
+      </div>
+    );
+  const section = moved ?? n.section ?? "standard";
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- a click on the blurred page closes it; Esc and Close are its keys and button
-    <div
-      className={cls("note-veil", leaving && "leaving")}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) leave();
-      }}
-    >
-      <div
-        className={cls("note-tray note-card", leaving && "leaving")}
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a native <dialog>'s backdrop covers the sidebar; this one covers only the page
-        role="dialog"
-        aria-modal="true"
-        aria-label={note.text}
-        onAnimationEnd={(e) => {
-          if (leaving && e.target === e.currentTarget) onClose();
-        }}
-      >
-        <button type="button" className="note-x" title="Close (Esc)" aria-label="Close" onClick={leave}>
-          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="m4.5 4.5 7 7m0-7-7 7" />
-          </svg>
-        </button>
-        <div className="nc-head">
-          <div className="nc-title">{note.text}</div>
-          <div className="nc-from">
-            <NoteGlyph icon={note.icon} />
-            From your automation {note.from?.name} · {age(note.at, now)} ago
-          </div>
-        </div>
-        {note.facts && note.facts.length > 0 && (
-          <dl className="nc-facts" aria-label="What it read">
-            {note.facts.map((f) => (
-              <div key={f.label} className="nc-fact">
-                <dt>{f.label}</dt>
-                <dd>{factText(f)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {bs.length > 0 && <ProseBlocks bs={bs} links={false} />}
-        <div className="note-when">
-          <span className="note-acts">
-            {note.buttons?.map((b, i) => (
-              <NoteAction
-                key={`${b.do}:${b.label}`}
-                n={note}
-                b={b}
-                i={i}
-                className={cls("act", i === 0 && "primary")}
-                onPress={(n, at) => {
-                  onPress(n, at);
-                  leave();
-                }}
-              />
-            ))}
-            <button
-              type="button"
-              className="act note-done"
-              title="Mark this note as done: it leaves your Inbox"
-              onClick={() => {
-                onDone(note);
-                leave();
-              }}
-            >
-              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="m3.5 8.5 3 3 6-7" />
-              </svg>
-              Mark as done
-            </button>
+    <div className="inquiry note-page">
+      <header className="rv-head">
+        <p className="rv-ref nc-from">
+          <NoteGlyph icon={n.icon} />
+          <span title={new Date(n.at).toLocaleString()}>
+            From your automation {n.from?.name} · {age(n.at, now)} ago
           </span>
-        </div>
+        </p>
+        <h1 className="rv-title">{n.text}</h1>
+      </header>
+      {n.facts && n.facts.length > 0 && (
+        <dl className="nc-facts" aria-label="What it read">
+          {n.facts.map((f) => (
+            <div key={f.label} className="nc-fact">
+              <dt>{f.label}</dt>
+              <dd>{factText(f)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {bs.length > 0 && <ProseBlocks bs={bs} links={false} />}
+      <div className="note-page-acts">
+        {n.buttons?.map((b, i) => (
+          <NoteAction
+            key={`${b.do}:${b.label}`}
+            n={n}
+            b={b}
+            i={i}
+            className={cls("act", i === 0 && "primary")}
+            onPress={(x, at) => {
+              onPress(x, at);
+              onBack();
+            }}
+          />
+        ))}
+        <button
+          type="button"
+          className="act"
+          title={`Ask this note's own agent${n.mcp?.length ? `: it may act through ${n.mcp.join(", ")} on your words` : ""}`}
+          onClick={onAsk}
+        >
+          Ask your agent
+        </button>
+        <span className="note-page-side">
+          <Menu
+            label="Snooze"
+            value=""
+            options={WHEN.filter((w) => w.value && w.value !== "pick")}
+            onPick={(v) => {
+              onSave(n, v);
+              onBack();
+            }}
+          />
+          <Menu
+            label="Move to"
+            value={section}
+            options={SECTIONS}
+            onPick={(v) => {
+              const to = SECTIONS.find((x) => x.value === v)?.value;
+              if (!to || to === section) return;
+              setMoved(to);
+              onSave(n, "", to);
+            }}
+          />
+          <button
+            type="button"
+            className="act note-done"
+            title="Mark this note as done: it leaves your Inbox"
+            onClick={() => {
+              onDone(n);
+              onBack();
+            }}
+          >
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m3.5 8.5 3 3 6-7" />
+            </svg>
+            Mark as done
+          </button>
+        </span>
       </div>
     </div>
   );

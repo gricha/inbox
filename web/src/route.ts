@@ -9,6 +9,7 @@ export type Route =
   | { name: "queue" }
   | { name: "review"; id: string }
   | { name: "inquiry"; id: string } // an agent's question
+  | { name: "note"; id: string } // an automation's note: what it read, and its own agent
   | { name: "session"; id: string } // a session that needs you: its conversation, and your reply
   | { name: "item"; id: string } // a permalink's (src/links.ts): a PR opens in its review, an issue in place on its page
   | { name: "doc"; id: string } // a review document's page (src/doc.ts), by its link
@@ -64,8 +65,8 @@ export function parseRoute(hash: string): Route {
   if (hash === "#/inflight") return { name: "inflight" };
   if (hash === "#/blocked" || hash === "#/waiting") return { name: "blocked" };
   if (hash === "#/archive") return { name: "archive" };
-  const page = /^#\/(review|inquiry|session|item|doc|log)\/(.+)$/.exec(hash);
-  const name = oneOf(["review", "inquiry", "session", "item", "doc", "log"], page?.[1]);
+  const page = /^#\/(review|inquiry|note|session|item|doc|log)\/(.+)$/.exec(hash);
+  const name = oneOf(["review", "inquiry", "note", "session", "item", "doc", "log"], page?.[1]);
   if (page && name) {
     const id = Result.try({ try: () => decodeURIComponent(page[2]!), catch: () => "a mangled link" });
     return Result.isSuccess(id) ? { name, id: id.success } : { name: "queue" };
@@ -76,7 +77,14 @@ export function parseRoute(hash: string): Route {
 // The page the sidebar marks current: a review is on the page it was opened from, a question on the Inbox; Settings is none.
 export function pageOf(route: Route, from: ListPage): ListPage | null {
   if (route.name === "review") return from;
-  if (route.name === "inquiry" || route.name === "session" || route.name === "item" || route.name === "doc" || route.name === "log")
+  if (
+    route.name === "inquiry" ||
+    route.name === "note" ||
+    route.name === "session" ||
+    route.name === "item" ||
+    route.name === "doc" ||
+    route.name === "log"
+  )
     return "queue";
   return route.name === "settings" ? null : route.name;
 }
@@ -91,7 +99,7 @@ export function beside(o: {
   chat: boolean;
   peek: boolean;
 }): "open" | "rail" | null {
-  if (!o.roomy || (o.route.name !== "review" && o.route.name !== "inquiry")) return null;
+  if (!o.roomy || (o.route.name !== "review" && o.route.name !== "inquiry" && o.route.name !== "note")) return null;
   return o.folded || (o.chat && o.crowded && !o.peek) ? "rail" : "open";
 }
 

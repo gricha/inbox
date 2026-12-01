@@ -4776,9 +4776,26 @@ a.c-cta {
   overflow-wrap: anywhere;
 }
 
-.note-card .prose {
-  max-height: 50vh;
-  overflow: auto;
+/* An automation's note as a page: its head as a review's, then what it read, then its actions in one row. */
+.note-page > .nc-facts,
+.note-page > .prose,
+.note-page > .note-page-acts {
+  padding: 0 12px;
+}
+
+.note-page-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Snooze, Move and Done keep together at the row's right, wrapping as one. */
+.note-page-side {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
 }
 
 .note-tray .note-acts .act {

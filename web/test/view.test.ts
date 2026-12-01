@@ -172,6 +172,11 @@ test("routes round-trip through the hash", () => {
   assert.deepEqual(parseRoute("#/inflight"), { name: "inflight" });
   assert.equal(routeHash({ name: "inflight" }), "#/inflight");
   assert.deepEqual(parseRoute(routeHash({ name: "archive" })), { name: "archive" });
+  assert.equal(routeHash({ name: "note", id: "n4" }), "#/note/n4");
+  assert.deepEqual(parseRoute("#/note/n4"), { name: "note", id: "n4" });
+  assert.equal(pageOf({ name: "note", id: "n4" }, "archive"), "queue");
+  const wide = { roomy: true, crowded: false, folded: false, chat: false, peek: false };
+  assert.equal(beside({ ...wide, route: { name: "note", id: "n4" } }), "open", "the list beside it, as a review has");
 });
 
 test("the old links still open their pages under the new names: #/later, the FYI page that's gone, is the Inbox, its FYI section", () => {

@@ -1119,8 +1119,8 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // An automation's note: its name where "by you" goes, its first button the row's; opened, read only, its body as prose
-    // with no live links or images, its buttons (Open a link out) and Mark as done.
+    // An automation's note: its name where "by you" goes, its first button the row's; opened, its own page beside the list:
+    // its body as prose with no live links or images, its buttons (Open a link out), Ask your agent, Snooze, Move and Done.
     name: "queue-note-card",
     go: async (page) => {
       await at("#/")(page);
@@ -1154,24 +1154,27 @@ const SHOTS: Shot[] = [
         failures.push("queue-note-card: the bill's row doesn't show Lucide's receipt");
       if (cta !== "Open in Gmail") failures.push(`queue-note-card: the row's call to action reads ${JSON.stringify(cta)}`);
       await row.locator(".row-main").click();
-      await page.locator(".note-card").waitFor({ timeout: 3000 });
-      const card = page.locator(".note-card");
+      await page.locator(".note-page .rv-title").waitFor({ timeout: 3000 });
+      const card = page.locator(".note-page");
+      const hash = await page.evaluate<string>("location.hash");
+      if (hash !== "#/note/n4") failures.push(`queue-note-card: a click went to ${hash}, not the note's page`);
       if (!(await card.locator(".nc-from", { hasText: "From your automation Important personal email" }).count()))
         failures.push("queue-note-card: it doesn't say which automation");
       if (!(await card.locator(".nc-from svg.brand").count())) failures.push("queue-note-card: opened, it doesn't show Gmail's logo");
       if (await card.locator(".prose a, .prose img").count()) failures.push("queue-note-card: its body has a live link or an image");
       if (!(await card.locator(".prose b", { hasText: "$1,200 deposit" }).count())) failures.push("queue-note-card: no markdown");
-      const acts = await card.locator(".note-acts .act").allTextContents();
-      if (acts.join("|") !== "Open in Gmail|Draft a reply|Mark as done")
+      const acts = (await card.locator(".note-page-acts .act, .note-page-acts .nt-pick").allTextContents()).map((x) => x.trim());
+      if (acts.join("|") !== "Open in Gmail|Draft a reply|Ask your agent|Snooze|FYI|Mark as done")
         failures.push(`queue-note-card: its buttons read ${JSON.stringify(acts)}`);
       const href = await card.locator("a.act").getAttribute("href");
       if (!href?.startsWith("https://mail.google.com/")) failures.push(`queue-note-card: Open goes to ${href}`);
-      await page.waitForTimeout(400); // it has slid down
+      if (page.viewportSize()!.width >= 1160 && !(await page.locator('.beside .line.sel[data-id="note:n4"]').count()))
+        failures.push("queue-note-card: the list beside it doesn't mark the note");
     },
     after: async (page) => {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
-      if (await page.locator(".note-card").count()) failures.push("queue-note-card: Esc leaves it open");
+      await page.waitForTimeout(200);
+      if (await page.locator(".note-page").count()) failures.push("queue-note-card: Esc leaves its page open");
     },
   },
   {
@@ -1183,8 +1186,8 @@ const SHOTS: Shot[] = [
       const row = page.locator(".line.memo", { hasText: "review the onboarding copy" });
       await row.waitFor({ timeout: 3000 });
       await row.locator(".row-main").click();
-      const card = page.locator(".note-card");
-      await card.waitFor({ timeout: 3000 });
+      const card = page.locator(".note-page");
+      await card.locator(".rv-title").waitFor({ timeout: 3000 });
       const facts = await card
         .locator(".nc-fact")
         .evaluateAll((els) => els.map((e) => `${e.querySelector("dt")?.textContent}: ${e.querySelector("dd")?.textContent}`));
@@ -1192,16 +1195,38 @@ const SHOTS: Shot[] = [
       if (facts.slice(0, 4).join("|") !== want.join("|") || !/^Due: \w{3}, \w{3} \d+$/.test(facts[4] ?? "") || facts[5] !== "Points: 3")
         failures.push(`queue-note-facts: its facts read ${JSON.stringify(facts)}`);
       if (await card.locator(".nc-facts a").count()) failures.push("queue-note-facts: a fact is a link");
-      const [head, list, prose] = await Promise.all([".nc-head", ".nc-facts", ".prose"].map((sel) => card.locator(sel).boundingBox()));
+      const [head, list, prose] = await Promise.all([".rv-head", ".nc-facts", ".prose"].map((sel) => card.locator(sel).boundingBox()));
       if (!head || !list || !prose || list.y < head.y + head.height || prose.y < list.y + list.height)
         failures.push("queue-note-facts: the facts aren't between its title and its body");
       if (list && list.height > 60) failures.push(`queue-note-facts: its facts take ${Math.round(list.height)}px, not a compact block`);
-      await page.waitForTimeout(400); // it has slid down
     },
     after: async (page) => {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(200);
     },
+  },
+  {
+    // Ask your agent on a note's page: the chat beside it is the note's own session, about "this note".
+    name: "note-page-chat",
+    go: async (page) => {
+      await at("#/note/n4")(page);
+      await page.locator(".note-page .rv-title").waitFor({ timeout: 3000 });
+      await page.locator(".note-page-acts .act", { hasText: "Ask your agent" }).click();
+      await page.locator(".chat-input").waitFor();
+      const about = (await page.locator(".chat-about").textContent())?.trim();
+      if (about !== "this note") failures.push(`note-page-chat: the chat is about ${JSON.stringify(about)}`);
+      const sent = page.waitForRequest((r) => r.url().endsWith("/api/ask") && r.method() === "POST");
+      await page.keyboard.type("Forward this to my wife");
+      await page.keyboard.press("Enter");
+      const body = (await sent).postDataJSON() as { item_id?: string };
+      if (body.item_id !== "note:n4") failures.push(`note-page-chat: the ask went about ${JSON.stringify(body.item_id)}`);
+      await page.locator(".chat-you", { hasText: "Forward this to my wife" }).waitFor({ timeout: 3000 });
+    },
+    after: async (page) => {
+      await closeChat(page);
+      await at("#/")(page);
+    },
+    writes: true,
   },
   {
     // A note's Done, Move to and Save show on the Inbox at once, before the desk answers (it never does here).

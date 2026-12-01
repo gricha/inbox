@@ -243,6 +243,8 @@ export const api = {
   // A note to yourself, new or changed; remind: "" for none, else a time ("1h", "tomorrow", an ISO time).
   saveNote: (id: string | null, b: { text: string; remind: string; section?: InboxSection }) =>
     call<{ ok: true; note: Note }>("POST", id ? `/api/notes/${encodeURIComponent(id)}` : "/api/notes", b),
+  // An automation's note as its page shows it: its facts read, and its automation's MCP servers.
+  noteView: (id: string) => call<Note>("GET", `/api/notes/${encodeURIComponent(id)}`),
   doneNote: (id: string) => call<{ ok: true }>("POST", `/api/notes/${encodeURIComponent(id)}/done`),
   // An automation's note's Ask button, by its place: your agent is asked, and the note is done.
   askNote: (id: string, button: number) => call<{ ok: true; ask: Ask }>("POST", `/api/notes/${encodeURIComponent(id)}/ask`, { button }),

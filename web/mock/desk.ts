@@ -5239,6 +5239,11 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     return { ok: true };
   }
   if (note && req.method === "POST") return { ok: true, note: saveNote(note[1]!, await readBody(req)) };
+  if (note && req.method === "GET" && !note[2]) {
+    const n = NOTES.find((x) => x.id === note[1]);
+    if (!n) throw new HttpError(404, `no note "${note[1]}"`);
+    return { ...n, ...(n.from?.id === "personal-gmail" && { mcp: ["executor"] }) };
+  }
   const inq = /^\/api\/inquiries\/([^/]+)(\/answer)?$/.exec(url.pathname);
   if (inq && req.method === "POST" && inq[2]) return { ok: true, inquiry: answerInquiry(inq[1]!, await readBody(req)) };
   if (inq && req.method === "GET" && !inq[2]) {

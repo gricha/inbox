@@ -2,6 +2,11 @@ import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { Splitter, type Width } from "./Splitter.tsx";
 import type { AgentOptions, AskLines, AsksView, CoordinatorView, Inquiry, SetupAgent } from "../../../src/types.ts";
+import { isNoteRef, noteIdOf } from "../../../src/types.ts";
+import { routeHash } from "../route.ts";
+
+// What a chat is about, in words: an item's ref, or an automation's note as "this note".
+const aboutName = (item: string) => (isNoteRef(item) ? "this note" : shortId(item));
 import { api, runUi } from "../api.ts";
 import { useKeyed, useKeyedLayout } from "../keyed.ts";
 import { useShown } from "../pending.ts";
@@ -199,7 +204,7 @@ export function Chat({
         </h2>
         {/* Whose session it is: an item's asks go to its own agent. */}
         <p className="chat-about" title={about.item ? `${view?.session ?? shortId(about.item)}: this item's own session` : undefined}>
-          {about.item && shortId(about.item)}
+          {about.item && aboutName(about.item)}
         </p>
         {about.item && !review && (
           <button
@@ -276,8 +281,15 @@ export function Chat({
                 {a.item_id && (
                   <>
                     {" \u00b7 "}
-                    <a href={`#/review/${encodeURIComponent(a.item_id)}`} title={a.item_id}>
-                      {shortId(a.item_id)}
+                    <a
+                      href={
+                        isNoteRef(a.item_id)
+                          ? routeHash({ name: "note", id: noteIdOf(a.item_id) })
+                          : `#/review/${encodeURIComponent(a.item_id)}`
+                      }
+                      title={a.item_id}
+                    >
+                      {aboutName(a.item_id)}
                     </a>
                   </>
                 )}
@@ -374,7 +386,11 @@ export function Chat({
             rows={2}
             aria-label="Your words to your agent"
             placeholder={
-              off ? "Your agent is off" : about.item ? `Ask or tell it something about ${shortId(about.item)}` : "Ask or tell it something"
+              off
+                ? "Your agent is off"
+                : about.item
+                  ? `Ask or tell it something about ${aboutName(about.item)}`
+                  : "Ask or tell it something"
             }
             value={text}
             disabled={off}

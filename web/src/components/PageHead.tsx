@@ -43,7 +43,7 @@ export function PageHead({
           <h1 className="head-name">Merging</h1>
           {filters}
         </>
-      ) : route.name === "inquiry" || route.name === "doc" ? (
+      ) : route.name === "inquiry" || route.name === "note" || route.name === "doc" ? (
         <a
           className="back"
           href={routeHash({ name: from })}
