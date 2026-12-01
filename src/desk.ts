@@ -481,7 +481,13 @@ export interface ReviewDeps {
     mcp?: YourMcp,
   ): Effect.Effect<AiReview, CommandError | ClaudeError>;
   checkout?(item: Item): Effect.Effect<Checkout, NoCheckout>; // the PR's head from your clone, for the agent to read
-  deep?(prompt: string, dir: string, schema: object, runs: AgentRuns): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a deep review's run in that checkout
+  deep?(
+    prompt: string,
+    dir: string,
+    schema: object,
+    agent: agents.DriverId,
+    runs: AgentRuns,
+  ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a deep review's run in that checkout, on your agent
   loggedIn?(agent: agents.DriverId): Effect.Effect<boolean>; // the CLI's own status command; absent: nothing checks it
   installed?(agent: agents.DriverId): boolean; // its CLI is on PATH; absent: none is
 }
@@ -2681,19 +2687,16 @@ export class Desk {
     return this.coordinator.runs();
   }
 
-  // The review the desk runs is a deep review where it can be: your agent is Claude Code and the PR's code checks out.
-  // Codex and OpenCode, or a desk without checkouts, get the AI review.
+  // The review the desk runs is a deep review where the PR's code checks out; a desk without checkouts gets the AI review.
   deeply(): boolean {
-    return !!this.review?.checkout && !!this.review.deep && this.agent() === "claude-code";
+    return !!this.review?.checkout && !!this.review.deep;
   }
 
   // POST /api/review/:id/deep (Review again): the PR's review, run now unless one is; it answers at once and runs on.
   deepReview(ref: string): Effect.Effect<{ ok: true; running: string }, RefError | BadRequest | Conflict> {
     return Effect.gen({ self: this }, function* () {
       const e = yield* this.pr(ref);
-      if (!this.review?.checkout)
-        return yield* new Conflict({ message: "A deep review needs the PR's code, which this desk can't check out" });
-      if (!this.deeply()) return yield* new Conflict({ message: "Deep reviews run on Claude Code for now: Settings → Agent" });
+      if (!this.deeply()) return yield* new Conflict({ message: "A deep review needs the PR's code, which this desk can't check out" });
       this.startAi(e.item.id);
       return { ok: true as const, running: this.jobs.get("ai_review", e.item.id)?.started_at ?? this.now().toISOString() };
     });
@@ -2716,7 +2719,9 @@ export class Desk {
         tags: pr.tags,
         own,
       });
-      const out = yield* this.review!.deep!(prompt, code.dir, deepSchema(pr.tags), this.agentRuns()).pipe(Effect.ensuring(code.done));
+      const out = yield* this.review!.deep!(prompt, code.dir, deepSchema(pr.tags), this.agent(), this.agentRuns()).pipe(
+        Effect.ensuring(code.done),
+      );
       const got = deepOf(out.answer);
       const answer = yield* Result.isFailure(got)
         ? Effect.fail(new ClaudeBadOutput({ message: `its answer didn't parse: ${got.failure}` }))

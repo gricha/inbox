@@ -768,7 +768,7 @@ const GITHUB_READS = "Bash(gh api -X GET:*),Bash(gh search code:*)";
 // What fences a run that has tools: these and, with MCP servers, theirs (every tool of each, whatever you allowed).
 const FENCED = ["--permission-mode", "default", "--setting-sources", "user", "--settings", JSON.stringify({ disableAllHooks: true })];
 // A probing run does anything in its throwaway checkout but write outward: no push, nothing written to GitHub.
-const PROBE_DENY = [
+const PROBE_WORDS = [
   "git push",
   "git remote",
   "gh api",
@@ -784,7 +784,8 @@ const PROBE_DENY = [
   "gh run",
   "gh secret",
   "gh gist",
-].map((c) => `Bash(${c}:*)`);
+];
+const PROBE_DENY = PROBE_WORDS.map((c) => `Bash(${c}:*)`);
 const PROBING = [
   "--permission-mode",
   "bypassPermissions",
@@ -795,6 +796,99 @@ const PROBING = [
   "--settings",
   JSON.stringify({ disableAllHooks: true }),
 ];
+
+// A probe's git sends every push to a scheme no git knows, whatever remote or URL it names, so none leaves the machine.
+const NO_PUSH = ["https://", "http://", "ssh://", "git://", "git@", "file://", "/"];
+// An empty credential.helper, read after your config, drops your helpers: git has no login to push with either.
+const NO_PUSH_CONFIG: [string, string][] = [
+  ["credential.helper", ""],
+  ...NO_PUSH.map((u): [string, string] => ["url.inbox-no-push://.pushInsteadOf", u]),
+];
+const NO_PUSH_ENV: Record<string, string> = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_CONFIG_COUNT: String(NO_PUSH_CONFIG.length),
+  ...Object.fromEntries(
+    NO_PUSH_CONFIG.flatMap(([k, v], i) => [
+      [`GIT_CONFIG_KEY_${i}`, k],
+      [`GIT_CONFIG_VALUE_${i}`, v],
+    ]),
+  ),
+};
+
+// Where `name` is on `pathVar`, or null.
+function onPath(name: string, pathVar: string): string | null {
+  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const d of pathVar.split(path.delimiter).filter(Boolean))
+    for (const e of exts) {
+      const f = path.join(d, name + e);
+      const ok = Result.try({ try: () => (fs.accessSync(f, fs.constants.X_OK), fs.statSync(f).isFile()), catch: () => false });
+      if (Result.getOrElse(ok, () => false)) return f;
+    }
+  return null;
+}
+
+// Where gh keeps your login, which a probe's own environment points away from: only the guard's gh is logged in.
+const ghConfigDir = () => {
+  if (process.env.GH_CONFIG_DIR?.trim()) return process.env.GH_CONFIG_DIR;
+  if (process.platform === "win32") return path.join(process.env.AppData ?? os.homedir(), "GitHub CLI");
+  return path.join(process.env.XDG_CONFIG_HOME?.trim() ? process.env.XDG_CONFIG_HOME : path.join(os.homedir(), ".config"), "gh");
+};
+
+// gh and git first on a probe's PATH: each refuses PROBE_WORDS (the deny list Claude Code is given; git's leading options
+// skipped) and otherwise runs the real one, gh with your login. A probe's gh reached any other way has no login.
+const GUARD = `const fs = require("node:fs");
+const [name, ...argv] = process.argv.slice(2);
+const real = JSON.parse(fs.readFileSync(require("node:path").join(__dirname, "real.json"), "utf8"));
+let args = argv;
+if (name === "git") while (args[0]?.startsWith("-")) args = args.slice(["-C", "-c", "--git-dir", "--work-tree"].includes(args[0]) ? 2 : 1);
+const hit = real.deny.find((w) => { const [c, ...rest] = w.split(" "); return c === name && rest.every((x, i) => args[i] === x); });
+if (hit) { process.stderr.write("Inbox's deep review doesn't run \`" + hit + "\`: it never writes outward.\\n"); process.exit(1); }
+if (!real[name]) { process.stderr.write(name + ": not found\\n"); process.exit(127); }
+const env = name === "gh" ? { ...process.env, ...real.gh_env } : process.env;
+const r = require("node:child_process").spawnSync(real[name], argv, { stdio: "inherit", env });
+process.exit(r.status ?? 1);
+`;
+// A probing run's guard environment, or null when it doesn't probe.
+const probing = <A, E, R>(probe: boolean | undefined, run: (env: Record<string, string> | null) => Effect.Effect<A, E, R>) =>
+  probe ? withProbeGuard(run) : run(null);
+
+const withProbeGuard = <A, E, R>(run: (env: Record<string, string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "inbox-probe-"));
+      const pathVar = process.env.PATH ?? "";
+      const gh_env = { GH_CONFIG_DIR: ghConfigDir(), GH_TOKEN: process.env.GH_TOKEN ?? "", GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? "" };
+      const real = { gh: onPath("gh", pathVar), git: onPath("git", pathVar), gh_env, deny: PROBE_WORDS };
+      fs.writeFileSync(path.join(dir, "real.json"), JSON.stringify(real), { mode: 0o600 });
+      fs.writeFileSync(path.join(dir, "guard.js"), GUARD);
+      fs.mkdirSync(path.join(dir, "gh-config"));
+      fs.mkdirSync(path.join(dir, "bin"));
+      for (const name of ["gh", "git"]) {
+        const call = [process.execPath, path.join(dir, "guard.js"), name];
+        const bin = path.join(dir, "bin", name);
+        // The packaged app's process is Electron, which runs a script as node only with this set.
+        fs.writeFileSync(bin, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${call.map((a) => JSON.stringify(a)).join(" ")} "$@"\n`, {
+          mode: 0o755,
+        });
+        fs.writeFileSync(`${bin}.cmd`, `@set ELECTRON_RUN_AS_NODE=1\r\n@${call.map((a) => `"${a}"`).join(" ")} %*\r\n`);
+      }
+      return dir;
+    }),
+    (dir) =>
+      run({
+        ...NO_PUSH_ENV,
+        GH_CONFIG_DIR: path.join(dir, "gh-config"),
+        GH_TOKEN: "",
+        GITHUB_TOKEN: "",
+        GH_PROMPT_DISABLED: "1",
+        SSH_AUTH_SOCK: "",
+        PATH: [path.join(dir, "bin"), process.env.PATH ?? ""].join(path.delimiter),
+      }),
+    (dir) =>
+      Effect.sync(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }),
+  );
 
 export const askClaude = Effect.fn("askClaude")(function* (
   prompt: string,
@@ -838,6 +932,10 @@ export const askClaude = Effect.fn("askClaude")(function* (
 export const askAgent = (prompt: string, opts: { command?: string } & AskOpts): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError> =>
   opts.agent === "codex" ? askCodex(prompt, opts) : opts.agent === "opencode" ? askOpencode(prompt, opts) : askClaude(prompt, opts);
 
+// A deep review's run on your agent, in the PR's checkout: each harness's probe fence is in its ask function.
+export const askDeep = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
+  askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs) });
+
 // The owner's own codex, as claude is: DESK_CODEX points tests and QA at a fake.
 export const codexCommand = () => (process.env.DESK_CODEX?.trim() ? process.env.DESK_CODEX : "codex");
 export const codexMissing = (command: string) => `${command} not found: install Codex so codex runs from your PATH`;
@@ -871,18 +969,20 @@ const codexArgs = (
   model?: string,
   effort?: string,
   read = false,
+  probe: Record<string, string> | null = null,
 ): string[] => [
   "exec",
   ...(model ? ["--model", model] : []),
   ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
   "--json",
   "--sandbox",
-  "read-only",
+  probe ? "workspace-write" : "read-only",
+  ...(probe ? codexProbe(probe) : []),
   ...(persist ? [] : ["--ephemeral"]),
   "--skip-git-repo-check",
   "-C",
   dir,
-  ...codexOff(read),
+  ...codexOff(read || !!probe),
   "-c",
   'web_search="disabled"',
   ...mcp,
@@ -893,6 +993,15 @@ const codexArgs = (
   "-o",
   out,
   "-",
+];
+
+// A deep review's: it writes in its checkout and reaches the network (to clone), with none of your rules files (an allow
+// of yours would run a command outside the sandbox), and its shell gets the probe guard's environment whatever yours says.
+const codexProbe = (env: Record<string, string>) => [
+  "-c",
+  "sandbox_workspace_write.network_access=true",
+  "--ignore-rules",
+  ...Object.entries(env).flatMap(([k, v]) => ["-c", `shell_environment_policy.set.${k}=${JSON.stringify(v)}`]),
 ];
 
 // A server's name as a dotted key's part: bare when TOML allows it, else a quoted string.
@@ -1014,14 +1123,19 @@ export const codexRun = Effect.fn("codexRun")(function* (
     // The agent's own directory, made by the desk: failing to write in it is a defect.
     const mcp = yield* codexMcp(command, opts.dir, opts.desk, opts.mcp);
     fs.writeFileSync(schema, JSON.stringify(strictSchema(opts.schema ?? SCHEMA)));
-    const spawnAs = yield* claudeSpawn(command, codexArgs(opts.dir, schema, out, mcp, !!opts.desk, opts.model, opts.effort, opts.read));
-    const events = yield* runCommand(spawnAs, {
-      input: prompt,
-      cwd: opts.dir,
-      timeout: opts.timeout ?? TIMEOUT,
-      stdoutOnError: true,
-      missing: codexMissing(command),
-    }).pipe(
+    const events = yield* probing(opts.probe, (env) =>
+      Effect.gen(function* () {
+        const args = codexArgs(opts.dir, schema, out, mcp, !!opts.desk, opts.model, opts.effort, opts.read, env);
+        return yield* runCommand(yield* claudeSpawn(command, args), {
+          input: prompt,
+          cwd: opts.dir,
+          timeout: opts.timeout ?? TIMEOUT,
+          stdoutOnError: true,
+          missing: codexMissing(command),
+          ...(env && { env }),
+        });
+      }),
+    ).pipe(
       // Nothing on stdout: its words are on stderr, a login or a limit among them.
       Effect.catchTag("CommandFailed", (e): Effect.Effect<never, CommandFailed | ClaudeNotLoggedIn | ClaudeApiError> =>
         Effect.fail(CODEX_DOWN.test(e.stderr) ? codexError(e.stderr) : e),
@@ -1151,6 +1265,16 @@ const OPENCODE_TOOLS = ["read", "edit", "glob", "grep", "list", "bash", "task", 
   "doom_loop",
 ]);
 const OPENCODE_DENY_ALL: Record<string, string> = Object.fromEntries(["*", ...OPENCODE_TOOLS].map((k) => [k, "deny"]));
+// A probe's shell: anything but PROBE_WORDS, each also with words after it (OpenCode's last matching rule decides).
+const OPENCODE_PROBE: Record<string, string> = {
+  "*": "allow",
+  ...Object.fromEntries(
+    PROBE_WORDS.flatMap((w) => [
+      [w, "deny"],
+      [`${w} *`, "deny"],
+    ]),
+  ),
+};
 // --pure: no external plugins, which run code in the process whatever the permissions say. A new session's --title keeps
 // opencode from asking your small model for one, a second call that would carry the prompt to another model.
 export const opencodeRunArgs = (title: string, session?: string, model?: string) => [
@@ -1239,20 +1363,24 @@ export const opencodeRun = Effect.fn("opencodeRun")(function* (
   const desk = opts.desk;
   const permits: Permits = (server, kept) => ({
     ...OPENCODE_DENY_ALL,
-    ...(opts.read && { read: "allow", glob: "allow", grep: "allow", list: "allow" }),
+    ...((opts.read === true || opts.probe === true) && { read: "allow", glob: "allow", grep: "allow", list: "allow" }),
+    ...(opts.probe && { edit: "allow", bash: OPENCODE_PROBE }),
     ...Object.fromEntries((desk?.tools ?? []).map((t) => [`${server}_${t}`, "allow"])),
     ...Object.fromEntries(kept.map((n) => [`${n}_*`, "allow"])),
   });
   const config = yield* opencodeConfig(command, opts.dir, permits, desk, opts.mcp);
   const spawnAs = yield* claudeSpawn(command, opencodeRunArgs(desk ? "Inbox automation" : "Inbox", undefined, opts.model));
-  const events = yield* runCommand(spawnAs, {
-    input: withSchema(prompt, strictSchema(opts.schema ?? SCHEMA)),
-    cwd: opts.dir,
-    timeout: opts.timeout ?? TIMEOUT,
-    stdoutOnError: true,
-    missing: opencodeMissing(command),
-    env: { OPENCODE_CONFIG_CONTENT: config },
-  }).pipe(
+  const events = yield* probing(opts.probe, (env) =>
+    runCommand(spawnAs, {
+      input: withSchema(prompt, strictSchema(opts.schema ?? SCHEMA)),
+      cwd: opts.dir,
+      timeout: opts.timeout ?? TIMEOUT,
+      stdoutOnError: true,
+      missing: opencodeMissing(command),
+      // A probe's checkout is the PR author's: its opencode.json isn't read.
+      env: { OPENCODE_CONFIG_CONTENT: config, ...(env && { ...env, OPENCODE_DISABLE_PROJECT_CONFIG: "1" }) },
+    }),
+  ).pipe(
     Effect.catchTag("CommandFailed", (e): Effect.Effect<never, CommandFailed | ClaudeNotLoggedIn | ClaudeApiError> =>
       Effect.fail(OPENCODE_DOWN.test(e.stderr) ? opencodeError(e.stderr) : e),
     ),

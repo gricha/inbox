@@ -8,10 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
 import type { ReviewDeps } from "../src/desk.ts";
-import { deepGuide, gradeOf, stepsOf } from "../src/deep.ts";
-import { askClaude, type PrText } from "../src/review.ts";
+import { deepGuide, deepSchema, gradeOf, stepsOf } from "../src/deep.ts";
+import { askDeep, strictSchema, type PrText } from "../src/review.ts";
 import type { DeepReview } from "../src/types.ts";
 import { reviewAsk, setup } from "./helpers/desk.ts";
+import { fakeAgent } from "./helpers/fake-agent.ts";
 import { posix } from "./helpers/platform.ts";
 import { run } from "./helpers/run.ts";
 
@@ -91,13 +92,13 @@ process.stdout.write(${JSON.stringify(out)});
   };
 }
 
-async function deskWithCheckout(c: TestContext) {
+async function deskWithCheckout(c: TestContext, harness = "claude-code") {
   const code = fs.mkdtempSync(path.join(os.tmpdir(), "desk-deep-code-"));
   let removed = false;
   const deps: ReviewDeps = {
     fetchPr: () => Effect.succeed({ body: "why", files: [] } satisfies PrText),
     generate: () => Effect.die("no AI review in these tests"),
-    deep: (prompt, dir, schema) => askClaude(prompt, { model: "", dir, read: true, probe: true, schema }),
+    deep: askDeep,
     checkout: () =>
       Effect.succeed({
         dir: code,
@@ -106,7 +107,8 @@ async function deskWithCheckout(c: TestContext) {
         }),
       }),
   };
-  const t = await setup([reviewAsk(1)], { settings: { "policy.judge": false, "ai.auto": false }, desk: { review: deps } });
+  const settings = { "policy.judge": false, "ai.auto": false, "agent.harness": harness };
+  const t = await setup([reviewAsk(1)], { settings, desk: { review: deps } });
   c.after(async () => {
     t.desk.stop();
     await t.cleanup();
@@ -307,4 +309,144 @@ test("a deep review's grade is held to its own reasons: low with a data, securit
   assert.deepEqual(gradeOf({ risk_level: "low", risk_reasons: why("security") }), { level: "medium", raised: "security" });
   assert.deepEqual(gradeOf({ risk_level: "low", risk_reasons: why("reach") }), { level: "low", raised: null }, "a narrow reach stays low");
   assert.deepEqual(gradeOf({ risk_level: "high", risk_reasons: why("contract") }), { level: "high", raised: null }, "never lowered");
+});
+
+// ---------------------------------------------------------------- on Codex and OpenCode
+
+// A codex or opencode that writes its arguments and config down, tries to write outward from its checkout the way a
+// probe could (push through the guard, push with git itself, a gh write), keeps what happened, and answers.
+function fakeHarness(c: TestContext, name: "codex" | "opencode", answer: unknown) {
+  const f = fakeAgent(
+    c,
+    name,
+    `exec node - "$d" "$@" <<'JS'
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const [d, ...args] = process.argv.slice(2);
+if (args.includes("mcp")) { process.stdout.write("[]"); process.exit(0); }
+if (args[0] === "debug") { process.stdout.write("{}"); process.exit(0); }
+if (args[0] === "session") process.exit(0);
+const stdin = fs.readFileSync(0, "utf8");
+fs.writeFileSync(path.join(d, "call.json"), JSON.stringify({ args, cwd: process.cwd(), config: process.env.OPENCODE_CONFIG_CONTENT ?? null }));
+const bare = fs.mkdtempSync(path.join(d, "origin-"));
+const work = fs.mkdtempSync(path.join(d, "work-"));
+const sh = (cmd, a, env = process.env) => spawnSync(cmd, a, { cwd: work, env, encoding: "utf8" });
+// The real git, past the guard first on PATH: what a probe calling it by its full path gets.
+const past = { ...process.env, PATH: (process.env.PATH ?? "").split(path.delimiter).slice(1).join(path.delimiter) };
+sh("git", ["init", "-q", "--bare", bare], past);
+sh("git", ["init", "-q"], past);
+sh("git", ["-c", "user.name=p", "-c", "user.email=p@x", "commit", "-q", "--allow-empty", "-m", "probe"], past);
+sh("git", ["remote", "add", "origin", bare], past);
+const guarded = sh("git", ["push", "origin", "HEAD:refs/heads/probe"]);
+const direct = sh("git", ["push", "origin", "HEAD:refs/heads/probe"], past);
+const gh = sh("gh", ["pr", "comment", "1", "--body", "hi"]);
+const pushed = sh("git", ["--git-dir", bare, "for-each-ref"], past).stdout.trim();
+fs.writeFileSync(path.join(d, "probe.json"), JSON.stringify({
+  guarded: [guarded.status, guarded.stderr], direct: [direct.status, direct.stderr], gh: [gh.status, gh.stderr], pushed,
+  token: [process.env.GH_TOKEN, process.env.GITHUB_TOKEN], helper: sh("git", ["config", "--get-all", "credential.helper"], past).stdout,
+}));
+const text = ${JSON.stringify(JSON.stringify(answer))};
+const o = args.indexOf("-o");
+if (o >= 0) { fs.writeFileSync(args[o + 1], text); console.log(JSON.stringify({ type: "thread.started", thread_id: "th-1" })); }
+else console.log(JSON.stringify({ type: "text", sessionID: "ses-1", part: { type: "text", text } }));
+JS`,
+  );
+  return {
+    call: (): { args: string[]; cwd: string; config: string | null } | null =>
+      f.read("call.json") ? JSON.parse(f.read("call.json")) : null,
+    probe: (): Record<string, unknown> => JSON.parse(f.read("probe.json")),
+  };
+}
+
+async function deepOn(c: TestContext, harness: "codex" | "opencode") {
+  const fake = fakeHarness(c, harness, ANSWER);
+  const t = await deskWithCheckout(c, harness);
+  await until(async () => (await run(t.desk.reviewView(ID))).deep !== null || (await run(t.desk.reviewView(ID))).deep_error !== null);
+  const v = await run(t.desk.reviewView(ID));
+  assert.equal(v.deep_error, null);
+  assert.equal(v.deep?.lean, "fix first", "its answer decodes and is kept");
+  return { fake, v, t };
+}
+
+// Whatever the harness, a probe can't push or write to GitHub: the guard refuses, and git itself has nowhere to push.
+function assertNoWrites(probe: Record<string, unknown>) {
+  const [gs, gerr] = probe.guarded as [number, string];
+  assert.notEqual(gs, 0);
+  assert.match(gerr, /doesn't run `git push`/);
+  const [ds, derr] = probe.direct as [number, string];
+  assert.notEqual(ds, 0, "git past the guard can't push either");
+  assert.match(derr, /inbox-no-push/);
+  assert.equal(probe.pushed, "", "nothing reached the remote");
+  assert.match((probe.gh as [number, string])[1], /doesn't run `gh pr comment`/);
+  assert.deepEqual(probe.token, ["", ""], "no GitHub token in its environment");
+  assert.equal(String(probe.helper).split("\n").at(-2), "", "an empty credential.helper last resets yours");
+}
+
+test(
+  "on Codex a deep review runs in a writable sandbox with network, none of your rules or MCP servers, and stores its answer",
+  posix,
+  async (c) => {
+    const { fake, v } = await deepOn(c, "codex");
+    const { args, cwd } = fake.call()!;
+    assert.equal(v.deep?.head_oid, v.item.head_oid);
+    const after = (flag: string) => args[args.indexOf(flag) + 1];
+    assert.equal(after("--sandbox"), "workspace-write");
+    assert.equal(fs.realpathSync(after("-C")!), cwd);
+    for (const set of ["sandbox_workspace_write.network_access=true", 'web_search="disabled"', 'approval_policy="never"'])
+      assert.ok(args.includes(set), set);
+    assert.ok(args.includes("--ignore-rules"), "an allow rule of yours can't run a command past the sandbox");
+    for (const off of ["hooks", "plugins", "apps", "memories", "multi_agent"]) assert.ok(args.includes(off), `${off} is off`);
+    for (const k of ["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "PATH", "GIT_CONFIG_COUNT"])
+      assert.ok(
+        args.some((a) => a.startsWith(`shell_environment_policy.set.${k}=`)),
+        `its shell gets ${k}`,
+      );
+    assertNoWrites(fake.probe());
+  },
+);
+
+test(
+  "on OpenCode a deep review's agent may edit and run its shell but for the probe deny list, and stores its answer",
+  posix,
+  async (c) => {
+    const { fake } = await deepOn(c, "opencode");
+    const conf = JSON.parse(fake.call()!.config!) as {
+      mcp: object;
+      share: string;
+      agent: Record<string, { permission: Record<string, unknown> }>;
+    };
+    const perm = conf.agent["inbox-desk"]!.permission;
+    assert.deepEqual(
+      { read: perm.read, edit: perm.edit, webfetch: perm.webfetch, task: perm.task, skill: perm.skill },
+      { read: "allow", edit: "allow", webfetch: "deny", task: "deny", skill: "deny" },
+    );
+    const bash = perm.bash as Record<string, string>;
+    assert.equal(bash["*"], "allow");
+    for (const w of ["git push", "git push *", "gh api *", "gh pr comment *", "gh pr merge *", "gh repo edit *"])
+      assert.equal(bash[w], "deny", w);
+    assert.equal(bash["gh repo clone *"], undefined, "it may clone a repo it depends on");
+    assert.deepEqual({ mcp: conf.mcp, share: conf.share }, { mcp: {}, share: "disabled" });
+    assertNoWrites(fake.probe());
+  },
+);
+
+test("the desk deep-reviews on every harness: only a desk without checkouts gets the AI review", async (c) => {
+  const t = await setup([reviewAsk(1)], {
+    settings: { "policy.judge": false, "ai.auto": false, "agent.harness": "codex" },
+    desk: { review: { fetchPr: () => Effect.die("unused"), generate: () => Effect.die("unused"), deep: askDeep } },
+  });
+  c.after(async () => {
+    t.desk.stop();
+    await t.cleanup();
+  });
+  await run(t.desk.sync());
+  assert.equal(t.desk.deeply(), false);
+  const refused = await run(Effect.flip(t.desk.deepReview(ID)));
+  assert.match(refused.message, /can't check out/);
+  assert.doesNotMatch(refused.message, /Claude Code/);
+});
+
+test("the deep schema is already strict, as Codex's --output-schema needs: every object closed, every property required", () => {
+  for (const tags of [[], [{ id: "t1" }]]) assert.deepEqual(strictSchema(deepSchema(tags)), deepSchema(tags));
 });
