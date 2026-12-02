@@ -11,6 +11,7 @@ import type { AsksView } from "../../src/types.ts";
 import { myPr, setup } from "./desk.ts";
 import { NOW } from "./items.ts";
 import { run } from "./run.ts";
+import { until } from "./wait.ts";
 
 interface Session {
   id: string;
@@ -233,6 +234,10 @@ export const settle = (ms = 150) =>
   new Promise((r) => {
     setTimeout(r, ms);
   });
+
+// Every seat's run and what it was told delivered: a count of claude calls taken now stays put.
+export const quiet = (desk: Desk) =>
+  until(() => ![desk.coordinator, desk.yourAgent, ...desk.itemAgents.values()].some((s) => s.busy), "a seat still busy");
 
 export const starts = (calls: string[][]) => calls.filter((a) => a[0] === "--bg");
 export const resumes = (calls: string[][]) => calls.filter((a) => a[0] === "--resume");

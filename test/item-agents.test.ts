@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Ask } from "../src/types.ts";
 import { run, runSync } from "./helpers/run.ts";
-import { alive, asking, coordinated, settle, starts, stops } from "./helpers/coordinator.ts";
+import { alive, asking, coordinated, quiet, starts, stops } from "./helpers/coordinator.ts";
 import { posix } from "./helpers/platform.ts";
 import { until } from "./helpers/wait.ts";
 import { ownerHome } from "./helpers/owner-home.ts";
@@ -36,7 +36,7 @@ test("asks about two items go to two sessions that run at once; an item's second
   assert.equal(t.desk.yourAgent.saved(), null, "your agent was asked nothing");
 
   const seat = t.desk.agentOf("acme/web#3");
-  await settle();
+  await quiet(t.desk);
   const again = await asked(await api.ask({ text: "and now?", item_id: "web#3" }));
   await until(() => t.fake.sessions().find((s) => s.name.endsWith("web#3"))!.said.length === 2);
   assert.equal(t.desk.agentFor("acme/web#3"), seat, "the same seat");
@@ -56,7 +56,7 @@ test("New chat on an item restarts only that item's session", posix, async (c) =
   await asked(await api.ask({ text: "two", item_id: "web#4" }));
   const open = await asked(await api.ask({ text: "three", item_id: "web#4" }));
   await until(() => t.fake.sessions().length === 2);
-  await settle();
+  await quiet(t.desk);
   const before = stops(t.fake.calls()).length;
   const res = await api.fresh({ item: "acme/web#4" });
   assert.equal(res.status, 200);
@@ -76,7 +76,7 @@ test("an item leaving the desk closes its agent and prunes its state; your agent
   await asked(await api.ask({ text: "first today?" }));
   runSync(t.desk.act("web#4", "inflight"));
   await until(() => t.fake.sessions().length === 3);
-  await settle();
+  await quiet(t.desk);
   const dir = path.join(t.home, "agent", "items", "acme+web+3");
   assert.ok(fs.existsSync(dir));
   const it = t.gh.items.get("acme/web#3")!;
@@ -105,9 +105,9 @@ test("past the cap the least recently used idle item agent is let go, its sessio
   await done(await asked(await api.ask({ text: "a", item_id: "web#3" })));
   await done(await asked(await api.ask({ text: "b", item_id: "web#4" })));
   await until(() => t.fake.sessions().length === 2);
-  await settle();
+  await quiet(t.desk);
   await done(await asked(await api.ask({ text: "a again", item_id: "web#3" }))); // web#4 is now the least recently used
-  await settle();
+  await quiet(t.desk);
   await run(t.desk.agentOf("acme/web#4").find()); // seen idle
   const kept = t.desk.agentOf("acme/web#4").saved()!.id;
   await asked(await api.ask({ text: "c", item_id: "web#5" }));
@@ -178,7 +178,7 @@ test("an ask from a note's page goes to the note's own agent, with its automatio
   await run(t.desk.sync());
   assert.ok(t.desk.itemAgents.has(ref), "a sync keeps a note's agent while the note is on the desk");
   assert.equal((await api.answer(ask.id, "Forwarded.")).status, 200);
-  await settle();
+  await quiet(t.desk);
   runSync(t.desk.doneNote(n.id));
   await until(() => !fs.existsSync(dir));
   assert.equal(t.desk.itemAgents.has(ref), false);
