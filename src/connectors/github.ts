@@ -757,7 +757,7 @@ export class GitHubConnector implements Connector {
 
   // ---------------------------------------------------------------- the change feed: notifications
 
-  // Never fails: what failed is feedError (the next poll comes sooner), and a rate limit pauses both loops.
+  // Never fails: what failed is feedError (the next poll waits FEED_RETRY), and a rate limit pauses both loops.
   poll(): Effect.Effect<void> {
     return Effect.suspend((): Effect.Effect<void> => {
       const desk = this.desk;

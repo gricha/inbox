@@ -1,4 +1,5 @@
-// The desk's MCP tools, served over stdio by `inbox mcp` and over HTTP at the server's /mcp. Local triage only; nothing writes to GitHub.
+// The desk's MCP tools, served over stdio by `inbox mcp` and over HTTP at the server's /mcp. Local triage, but for the
+// coordinator's inbox_label and inbox_rerun on a PR in Merging.
 
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";

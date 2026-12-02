@@ -574,8 +574,6 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       return Effect.as(desk.reviewerAct(c.req.param("id"), b.login.trim(), act), { ok: true });
     }),
   );
-  // Hunks of a PR you marked viewed, or unmarked: { marks, viewed }. It writes nothing to GitHub, but a mark folds code away,
-  // so only your hands make one.
   // As an AI review is: your window or your own agent may start one; it writes nothing outward.
   app.post("/api/review/:id{.+}/deep", (c) =>
     respond(
@@ -587,6 +585,8 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       { log },
     ),
   );
+  // Hunks of a PR you marked viewed, or unmarked: { marks, viewed }. It writes nothing to GitHub, but a mark folds code away,
+  // so only your hands make one.
   app.post("/api/review/:id{.+}/viewed", (c) =>
     write(c, "mark what you've viewed from the PR's review in the desk's window", (b) => {
       const marks = stringsOf(b.marks);

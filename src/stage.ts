@@ -219,7 +219,7 @@ export function waitsOf(it: Item, me: string, o: { mine: boolean; unasked: boole
   return it.author_can_merge === false ? "is approved, for a maintainer to merge" : `is approved, for ${it.author} to merge`;
 }
 
-// The desk's ready rule: what o merges on GitHub, and what the More menu's merge needs.
+// The desk's ready rule: a row's Hand off for merge.
 export function readyToMerge(it: Item, me: string): boolean {
   return mergeReviewed(it, me) && it.ci === "green" && it.mergeable === "clean" && !it.draft;
 }

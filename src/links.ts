@@ -4,7 +4,7 @@
 // (http://localhost:47823/#/review/<id>); inbox_inquiry reads a question's.
 import { Result } from "effect";
 
-// Each page's name in a link, its words, and its route in the window (web/src/view.ts).
+// Each page's name in a link, its words, and its route in the window (web/src/route.ts).
 const PAGES = {
   inbox: { name: "Inbox", hash: "#/" },
   blocked: { name: "Blocked", hash: "#/blocked" },

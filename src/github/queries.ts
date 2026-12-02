@@ -80,7 +80,7 @@ const details = (pr: string) => `query($ids: [ID!]!) {
   }
 }`;
 
-// mergeable and per-thread comments are the slow parts, so only your own PRs get them.
+// mergeable and per-thread comments are the slow parts, so only your PRs and the ones you'll merge get them.
 export const DETAILS_REVIEW = details(`${PR}
   reviewThreads(first: 60) { totalCount nodes { isResolved } }`);
 

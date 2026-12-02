@@ -7,7 +7,8 @@ import { decode, GQL_ANSWER, readToken } from "./client.ts";
 
 const ENDPOINT = "https://api.github.com/graphql";
 
-// Every mutation the desk may send. No MCP tool or CLI command reaches this module: agents never approve or post.
+// Every mutation the desk may send. No MCP tool or CLI command reaches these: agents never approve or post. The coordinator's
+// inbox_label and inbox_rerun reach only their REST_ALLOWED writes.
 // commitOID pins the approval to the commit you read, not whatever was pushed since.
 // reply and comment: your reply to a conversation in a PR's review, when you press Send.
 // inline_comment: your comment on a line (or lines) of a PR's diff, posted at once like GitHub's "Add single comment", pinned
