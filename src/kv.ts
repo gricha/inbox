@@ -283,6 +283,7 @@ export const AskSchema = schemaOf<Ask>()(
       Schema.Struct({
         text: Schema.String,
         body: opt(Schema.String),
+        original: opt(Schema.String),
         url: opt(Schema.String),
         from: opt(Schema.Struct({ id: Schema.String, name: Schema.String })),
         fields: opt(Schema.Record(Schema.String, Schema.Unknown)),
@@ -338,6 +339,7 @@ export const NoteSchema = schemaOf<Omit<Note, "waiting" | "facts" | "stuck" | "m
     section: opt(Schema.Literals(INBOX_SECTIONS)),
     from: opt(Schema.Struct({ id: Schema.String, name: Schema.String })),
     body: opt(Schema.String),
+    original: opt(Schema.String),
     url: opt(Schema.String),
     buttons: opt(Schema.mutable(Schema.Array(NoteButtonSchema))),
     icon: opt(Schema.String),

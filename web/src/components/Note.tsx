@@ -753,6 +753,12 @@ export function NotePage({
         </dl>
       )}
       {bs.length > 0 && <ProseBlocks bs={bs} links={false} />}
+      {n.original && (
+        <details className="nc-original">
+          <summary>Original</summary>
+          <p>{n.original}</p>
+        </details>
+      )}
       <div className="note-page-acts">
         {n.buttons?.map((b, i) => (
           <NoteAction

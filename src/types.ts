@@ -1515,7 +1515,7 @@ export interface AskPlace {
 
 // The note an Ask button was pressed on, kept with the ask (the note itself is done): untrusted, an automation's run wrote it.
 // On an ask from the note's own page (its agent), `mcp`: its automation's servers, which that agent may act through on your words.
-export interface AskNote extends Pick<Note, "text" | "body" | "url" | "from" | "fields"> {
+export interface AskNote extends Pick<Note, "text" | "body" | "original" | "url" | "from" | "fields"> {
   mcp?: string[];
 }
 
@@ -1584,6 +1584,7 @@ export interface Note {
   // Raised by an automation's run (its notes): what it read is others' words, so its text, body and url are untrusted.
   from?: { id: string; name: string }; // the automation; absent: yours
   body?: string; // markdown, drawn as prose: no HTML, no images, its links as text
+  original?: string; // the message or document it's about as the run read it, plain text, up to 20,000 characters
   url?: string; // https only: where it lives (the email in Gmail), for an open button
   buttons?: NoteButton[]; // the automation's, as it was when it raised this; the first is the row's
   icon?: string; // its row's, an icon pack's name ("receipt", "brand:gmail"): the run's pick; on a view, its automation's when it has one

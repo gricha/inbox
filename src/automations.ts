@@ -154,7 +154,7 @@ interface HeldNote {
   key: string;
   at: string;
   run: string;
-  note: { text: string; body?: string; url?: string; urgent: boolean; icon?: string; fields: unknown };
+  note: { text: string; body?: string; original?: string; url?: string; urgent: boolean; icon?: string; fields: unknown };
   error: string;
   said: { recommended: string; comment: string }[];
   rec: string | null;
@@ -168,6 +168,7 @@ const HeldSchema = schemaOf<HeldNote>()(
     note: Schema.Struct({
       text: Schema.String,
       body: opt(Schema.String),
+      original: opt(Schema.String),
       url: opt(Schema.String),
       urgent: Schema.Boolean,
       icon: opt(Schema.String),
@@ -343,6 +344,11 @@ const NOTES = {
         type: "string",
         description:
           "Optional, in markdown: what I'd want before opening it (the gist, the dates and amounts, what's asked of me), in a few short lines. No HTML or images; links show as text",
+      },
+      original: {
+        type: "string",
+        description:
+          "Optional, when it's about a message or document: the original as plain text, as you read it, with quoted replies and signatures trimmed",
       },
       url: { type: "string", description: "Its https link where it lives (the email in its web app), for the note's Open button" },
       urgent: { type: "boolean", description: "It can't wait for today" },
@@ -1292,6 +1298,7 @@ export class Automations {
       {
         text: n.text,
         ...(n.body && { body: n.body }),
+        ...(n.original && { original: n.original }),
         ...(n.url && { url: n.url }),
         ...(section && { section }),
         buttons: buttons.filter((b) => b.do !== "open" || n.url),
@@ -1381,6 +1388,7 @@ export class Automations {
       note: {
         text: n.text,
         ...(n.body && { body: n.body }),
+        ...(n.original && { original: n.original }),
         ...(n.url && { url: n.url }),
         urgent: n.urgent,
         ...(n.icon && { icon: n.icon }),
@@ -1714,6 +1722,7 @@ function rawNote(raw: unknown): Raw | null {
   const text = str(field(raw, "text"))?.replaceAll(/\s+/g, " ").trim().slice(0, 1_000);
   if (!key || !text) return null;
   const body = str(field(raw, "body"))?.trim().slice(0, 4_000);
+  const original = str(field(raw, "original"))?.trim().slice(0, 20_000);
   const url = httpsUrl(field(raw, "url"));
   // Only the run's own pick; its automation's, when it has one, is shown over it (Desk.notesView).
   const icon = iconName(field(raw, "icon"));
@@ -1721,6 +1730,7 @@ function rawNote(raw: unknown): Raw | null {
     key,
     text,
     ...(body && { body }),
+    ...(original && { original }),
     ...(url && { url }),
     urgent: field(raw, "urgent") === true,
     ...(icon && { icon }),
@@ -2001,7 +2011,7 @@ function prompt(
     ...answerLines(canOf(a)),
     ...(a.mcp
       ? [
-          `- What needs me that isn't a PR or issue (an email, say) goes in notes: its key (its id there, so the desk raises it once), one line of text on who or what it is and what it needs from me, a short markdown body with what I'd want before opening it, its https url (the message in its web app, so Open goes straight there), ${a.icon ? "" : `the icon that fits what it is (a Lucide name like "receipt" or "plane", or ${BRAND}<slug> for a brand's logo, ${BRAND}gmail), `}and urgent when it can't wait for today. Only what needs me; none is a good run.`,
+          `- What needs me that isn't a PR or issue (an email, say) goes in notes: its key (its id there, so the desk raises it once), one line of text on who or what it is and what it needs from me, a short markdown body with what I'd want before opening it, when it's about a message or document its original as plain text (quoted replies and signatures trimmed), its https url (the message in its web app, so Open goes straight there), ${a.icon ? "" : `the icon that fits what it is (a Lucide name like "receipt" or "plane", or ${BRAND}<slug> for a brand's logo, ${BRAND}gmail), `}and urgent when it can't wait for today. Only what needs me; none is a good run.`,
         ]
       : []),
     ...(a.mcp && a.type

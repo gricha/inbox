@@ -1163,6 +1163,12 @@ const SHOTS: Shot[] = [
       if (!(await card.locator(".nc-from svg.brand").count())) failures.push("queue-note-card: opened, it doesn't show Gmail's logo");
       if (await card.locator(".prose a, .prose img").count()) failures.push("queue-note-card: its body has a live link or an image");
       if (!(await card.locator(".prose b", { hasText: "$1,200 deposit" }).count())) failures.push("queue-note-card: no markdown");
+      const original = card.locator("details.nc-original");
+      if ((await original.getAttribute("open")) !== null) failures.push("queue-note-card: its original isn't folded");
+      await original.locator("summary").click();
+      if (!(await original.locator("p", { hasText: "the Harbor Room is still on hold" }).isVisible()))
+        failures.push("queue-note-card: the opened fold doesn't show its original");
+      if (await original.locator("a").count()) failures.push("queue-note-card: its original has a live link");
       const acts = (await card.locator(".note-page-acts .act").allTextContents()).map((x) => x.trim());
       if (acts.join("|") !== "Open in Gmail|Draft a reply|Ask your agent")
         failures.push(`queue-note-card: its buttons read ${JSON.stringify(acts)}`);
