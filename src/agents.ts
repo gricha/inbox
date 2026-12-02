@@ -679,7 +679,8 @@ export const addMcp = Effect.fn("agents.addMcp")(function* (driver: DriverId, ur
         : `${AGENT_NAME[driver]} adds a local server only in its config: add it under mcp in ${CONFIG[driver](os.homedir())}`,
     });
   // The command to run yourself, shown on failure: never with the header's value.
-  const yourself = commandOf(d, header ? args.map((x) => (x === header ? "<header>" : x)) : args);
+  const masked = remote && header ? d.addUrl(name, remote, "<header>") : null;
+  const yourself = commandOf(d, masked ?? args);
   yield* run(d.bin, args, yourself, TIMEOUT);
   return mcpServers(driver, url);
 });
