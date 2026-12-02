@@ -4779,19 +4779,37 @@ a.c-cta {
   align-items: center;
 }
 
-/* Snooze, Move and Done keep together at the row's right, wrapping as one. */
-.note-page-side {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-left: auto;
+/* The note's bar: its source where a review has its views, 12px in like the title under it. */
+.note-bar {
+  min-width: 0;
+  margin-bottom: 0;
 }
 
-/* Snooze and Move as tall as the buttons beside them, in their words' size. */
-.note-page-side .nt-pick {
-  height: 34px;
-  border-radius: 9px;
-  font-size: var(--text-md);
+.note-bar .nc-from {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-left: 12px;
+}
+
+.note-bar .nc-from span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-bar .rv-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Snooze and Move as tall as Done beside them. */
+.rv-actions .nt-pick {
+  height: 30px;
+  border-radius: 6px;
 }
 
 .note-tray .note-acts .act {

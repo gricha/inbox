@@ -694,13 +694,52 @@ export function NotePage({
   const section = moved ?? n.section ?? "standard";
   return (
     <div className="inquiry note-page">
-      <header className="rv-head">
-        <p className="rv-ref nc-from">
+      {/* As a review's: where it came from at the left of the bar, what finishes it at the right. */}
+      <div className="rv-bar note-bar">
+        <p className="nc-from">
           <NoteGlyph icon={n.icon} />
           <span title={new Date(n.at).toLocaleString()}>
             From your automation {n.from?.name} · {age(n.at, now)} ago
           </span>
         </p>
+        <div className="actions rv-actions">
+          <Menu
+            label="Snooze"
+            value=""
+            options={WHEN.filter((w) => w.value && w.value !== "pick")}
+            onPick={(v) => {
+              onSave(n, v);
+              onBack();
+            }}
+          />
+          <Menu
+            label="Move to"
+            value={section}
+            options={SECTIONS}
+            onPick={(v) => {
+              const to = SECTIONS.find((x) => x.value === v)?.value;
+              if (!to || to === section) return;
+              setMoved(to);
+              onSave(n, "", to);
+            }}
+          />
+          <button
+            type="button"
+            className="act note-done"
+            title="Mark this note as done: it leaves your Inbox"
+            onClick={() => {
+              onDone(n);
+              onBack();
+            }}
+          >
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m3.5 8.5 3 3 6-7" />
+            </svg>
+            Mark as done
+          </button>
+        </div>
+      </div>
+      <header className="rv-head">
         <h1 className="rv-title">{n.text}</h1>
       </header>
       {n.facts && n.facts.length > 0 && (
@@ -736,42 +775,6 @@ export function NotePage({
         >
           Ask your agent
         </button>
-        <span className="note-page-side">
-          <Menu
-            label="Snooze"
-            value=""
-            options={WHEN.filter((w) => w.value && w.value !== "pick")}
-            onPick={(v) => {
-              onSave(n, v);
-              onBack();
-            }}
-          />
-          <Menu
-            label="Move to"
-            value={section}
-            options={SECTIONS}
-            onPick={(v) => {
-              const to = SECTIONS.find((x) => x.value === v)?.value;
-              if (!to || to === section) return;
-              setMoved(to);
-              onSave(n, "", to);
-            }}
-          />
-          <button
-            type="button"
-            className="act note-done"
-            title="Mark this note as done: it leaves your Inbox"
-            onClick={() => {
-              onDone(n);
-              onBack();
-            }}
-          >
-            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m3.5 8.5 3 3 6-7" />
-            </svg>
-            Mark as done
-          </button>
-        </span>
       </div>
     </div>
   );
