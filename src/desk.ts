@@ -174,20 +174,7 @@ import { Runner } from "./runner.ts";
 import { Shared } from "./shared.ts";
 import { AGENTS, agentView, githubView } from "./setup.ts";
 import { RELEASES, Updates, type AppUpdater } from "./updates.ts";
-import {
-  catchAllOf,
-  migrateBotAsk,
-  migrateConflict,
-  migrateOnBehalf,
-  migrateWaitsConflict,
-  migrateDrafts,
-  migrateHard,
-  migrateBuiltIns,
-  parseConfig,
-  spaceOf,
-  switchBuiltIn,
-  type LoadedConfig,
-} from "./config.ts";
+import { catchAllOf, parseConfig, spaceOf, switchBuiltIn, type LoadedConfig } from "./config.ts";
 import { analyze, happened, plainWhy, waitable, type Analysis } from "./signals.ts";
 import {
   classify,
@@ -676,7 +663,7 @@ export class Desk {
       yield* this.migrateRenamed();
       yield* this.migrateSecrets();
       this.oldPolicy();
-      if (!this.githubError) yield* this.loadConfig();
+      if (!this.githubError) yield* this.reloadConfig();
       this.finishSetup(false); // a desk restarted between your pick and your GitHub login; its loops sync it
       fs.watchFile(this.settingsPath, { interval: 2000 }, () => {
         this.edited("settings.json");
@@ -685,10 +672,6 @@ export class Desk {
         if (cur.nlink !== 0) this.edited("config.toml"); // deleted or mid-rename: keep the loaded config
       });
     });
-  }
-
-  private loadConfig(sync = false): Effect.Effect<void, FsError> {
-    return Effect.andThen(this.migrateRules(), this.reloadConfig(sync));
   }
 
   // The first config, from what GitHub says about you. What stops it (no gh, not logged in, offline) waits in githubError
@@ -1089,48 +1072,6 @@ export class Desk {
     );
   }
 
-  // Once each: the direct-ask rule of a config written before hard rules becomes hard (migrateHard), a direct ask a bot
-  // added gets a hard rule too (migrateBotAsk), and the old rule sending all your drafts to later puts a draft you touched lately
-  // on the desk (migrateDrafts), the rule putting a merge conflict on the desk goes (migrateConflict), and your PR waiting on
-  // reviewers stays in Blocked with a conflict (migrateWaitsConflict), and My PRs lists a bot's PR opened for you (migrateOnBehalf);
-  // last, a board's copy of GitHub's rules becomes a reference to them, so later releases' rules reach it (migrateBuiltIns).
-  migrateRules(): Effect.Effect<void, FsError> {
-    return Effect.gen({ self: this }, function* () {
-      const due = [
-        { key: "hard_migrated", migrate: migrateHard, did: "made the rule for reviews asked of you by name hard" },
-        { key: "bot_ask_migrated", migrate: migrateBotAsk, did: "added a hard rule for reviews a bot asked of you by name" },
-        { key: "drafts_migrated", migrate: migrateDrafts, did: "put your drafts touched in the last 14 days on the desk" },
-        { key: "conflict_migrated", migrate: migrateConflict, did: "removed the rule putting a merge conflict on your desk" },
-        {
-          key: "waits_conflict_migrated",
-          migrate: migrateWaitsConflict,
-          did: "kept your PRs waiting on reviewers in Blocked when they have a merge conflict",
-        },
-        { key: "on_behalf_migrated", migrate: migrateOnBehalf, did: "listed bots' PRs opened for you under My PRs" },
-        {
-          key: "builtins_migrated",
-          migrate: (t: string) => migrateBuiltIns(t, this.connectors),
-          did: "named GitHub's built-in rules on your boards in place of the copies of them, keeping the rules you changed or added",
-        },
-      ].filter((m) => !this.store.get(m.key));
-      if (!due.length) return;
-      const before = yield* this.readConfig();
-      let text = before;
-      const did: string[] = [];
-      for (const m of due) {
-        const next = m.migrate(text);
-        if (next === null) continue;
-        text = next;
-        did.push(m.did);
-      }
-      if (text !== before) {
-        yield* replaceFile(this.configPath, text, true);
-        this.log(`${did.join("; ")} (backup: config.toml.bak)`);
-      }
-      for (const m of due) this.store.set(m.key, this.now().toISOString());
-    });
-  }
-
   // Your agent's models and efforts for Settings' dropdowns, read in the background and again after a few minutes
   // (an agent's update brings new ones); until the first read, none.
   models = new Map<string, { at: number; reading: boolean; got?: AgentModels }>();
@@ -1328,7 +1269,7 @@ export class Desk {
     return Effect.gen({ self: this }, function* () {
       if (this.githubError) {
         yield* this.connectGitHub();
-        if (!this.githubError) yield* this.loadConfig(true);
+        if (!this.githubError) yield* this.reloadConfig(true);
         this.finishSetup();
         this.changed();
       }

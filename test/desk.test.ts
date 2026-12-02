@@ -776,53 +776,6 @@ test("saving settings keeps entries in settings.json it can't use", async () => 
   await t.cleanup();
 });
 
-test("a desk started on the oldest config migrates its rules once, with one backup, and leaves today's config alone", async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-test-"));
-  const config = path.join(home, "config.toml");
-  const now = defaultConfigText({ workOrgs: ["acme"] });
-  const old = defaultConfigText({ workOrgs: ["acme"], expanded: true })
-    .replaceAll(
-      `  { when = "me.requested_direct", bucket = "today", why = "asked you by name (added by {me.requested_by})", hard = true },\n`,
-      "",
-    )
-    .replaceAll(`asked you directly", hard = true`, `asked you directly", nocap = true`)
-    .replaceAll(
-      `  { when = "item.draft && item.updated_hours < 336", bucket = "today", why = "your draft: finish it", hard = true },\n  { when = "item.draft", bucket = "later", why = "draft, quiet for 2+ weeks" },`,
-      `  { when = "item.draft", bucket = "later", why = "draft" },`,
-    )
-    .replaceAll(/^.*why = "CI failing" \},\n/gm, `$&  { when = "pr.mergeable == 'conflict'", bucket = "today", why = "merge conflict" },\n`)
-    .replaceAll(`pr.ci != 'red'", bucket = "blocked"`, `pr.ci != 'red' && pr.mergeable != 'conflict'", bucket = "blocked"`);
-  fs.writeFileSync(config, old);
-  const logs: string[] = [];
-  const opts = { home, github: new FakeGitHub([], () => []), now: () => NOW, notify: () => {}, log: (m: string) => void logs.push(m) };
-  const desk = new Desk(opts);
-  await run(desk.init());
-  assert.equal(fs.readFileSync(config, "utf8"), now);
-  assert.equal(fs.readFileSync(`${config}.bak`, "utf8"), old);
-  assert.equal(logs.filter((l) => l.includes("backup: config.toml.bak")).length, 1);
-  for (const k of [
-    "hard_migrated",
-    "bot_ask_migrated",
-    "drafts_migrated",
-    "conflict_migrated",
-    "waits_conflict_migrated",
-    "builtins_migrated",
-  ]) {
-    assert.ok(desk.store.get(k), k);
-    desk.store.set(k, null);
-  }
-  desk.stop();
-
-  fs.writeFileSync(config, now);
-  fs.rmSync(`${config}.bak`);
-  const again = new Desk(opts);
-  await run(again.init());
-  assert.equal(fs.readFileSync(config, "utf8"), now);
-  assert.ok(!fs.existsSync(`${config}.bak`), "today's config isn't touched");
-  again.stop();
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
 test("an unreadable settings.json is never overwritten", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-test-"));
   const file = path.join(home, "settings.json");
