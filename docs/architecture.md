@@ -263,7 +263,7 @@ One set of tools (`@modelcontextprotocol/sdk`), two transports:
 - **HTTP** at `/mcp`: a fresh stateless server per request, calling the routes in-process.
 - **stdio** via `inbox mcp`: proxies to the HTTP API through `src/client.ts`.
 
-Tool results mark PR titles and bodies as untrusted; the config comes fenced. No tool writes to GitHub. Tool list: [api.md → MCP tools](api.md#mcp-tools).
+Tool results mark PR titles and bodies as untrusted; the config comes fenced. Tool list: [api.md → MCP tools](api.md#mcp-tools).
 
 ## CLI (`src/cli.ts`)
 
