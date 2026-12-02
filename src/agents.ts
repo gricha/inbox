@@ -34,6 +34,9 @@ export const DESK_NAMES: readonly string[] = [NAME, OLD];
 // Claude Code's own config: in CLAUDE_CONFIG_DIR when that's set, as Claude Code keeps it, else the home folder.
 export const claudeJson = (home = os.homedir()): string =>
   path.join(process.env.CLAUDE_CONFIG_DIR?.trim() ? process.env.CLAUDE_CONFIG_DIR : home, ".claude.json");
+// Codex's: config.toml in CODEX_HOME when that's set, else ~/.codex.
+export const codexConfig = (home = os.homedir()): string =>
+  path.join(process.env.CODEX_HOME?.trim() ? process.env.CODEX_HOME : path.join(home, ".codex"), "config.toml");
 
 interface Driver {
   bin: string;
@@ -104,7 +107,7 @@ const DRIVERS = {
     // Codex keeps no literal bearer token from its CLI, only the variable it reads one from.
     addRemote: (url) => ["mcp", "add", NAME, "--url", url, "--bearer-token-env-var", TOKEN_VAR],
     remove: (name) => ["mcp", "remove", name],
-    servers: (home) => parse(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8")).mcp_servers,
+    servers: (home) => parse(fs.readFileSync(codexConfig(home), "utf8")).mcp_servers,
     skills: (home) => path.join(home, ".agents", "skills"),
     // Codex keeps no header from its CLI, only bearer_token_env_var in its config.
     addUrl: (name, url, header) => (header ? null : ["mcp", "add", name, "--url", url]),
@@ -525,7 +528,7 @@ export const connect = Effect.fn("agents.connect")(function* (
 const AGENT_NAME: Record<DriverId, string> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const CONFIG: Record<DriverId, (home: string) => string> = {
   "claude-code": (h) => claudeJson(h),
-  codex: (h) => path.join(h, ".codex", "config.toml"),
+  codex: (h) => codexConfig(h),
   opencode: (h) => path.join(h, ".config", "opencode", "opencode.json"),
 };
 const HEADERS = ["headers", "http_headers", "env_http_headers", "bearer_token_env_var"];
