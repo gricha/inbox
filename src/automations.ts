@@ -1,6 +1,6 @@
 // Automations: your instructions, run on their schedule or when something happens on an item. The desk asks each one's check
-// first; then a rule acts with no model, a question is one model call without tools (Claude's, or with a key in Settings a
-// decision model's through OpenRouter), and an agent is your own Claude Code, read only. What comes of it, the desk acts on, by the verbs you allow it (add, when you allow nothing else: on your desk
+// first; then a rule acts with no model, a question is one model call without tools (your agent's, or with a key in Settings
+// a decision model's through OpenRouter), and an agent is your own agent (Claude Code, Codex or OpenCode), read only. What comes of it, the desk acts on, by the verbs you allow it (add, when you allow nothing else: on your desk
 // with its why). An agent may write or change one, and it's on unless it says off, as yours is.
 import { randomBytes } from "node:crypto";
 import { as, meter } from "./usage.ts";
@@ -1250,9 +1250,6 @@ export class Automations {
     return { tag: randomBytes(6).toString("hex"), lines: ids.flatMap((id) => this.lines(id, happened) ?? []), events: !!happened };
   }
 
-  // What a run said to do with one item. A verb the automation isn't allowed is refused, and says so; what fails one item
-  // is its error; either way the run goes on.
-  // What it may do is what it allows now: you may have changed it, or turned it off, while it ran.
   // What a run with MCP servers raised: each note once per key. With a type, its fields are checked first, and one that
   // doesn't fit is held off your desk for Claude's recommendation; then its rules, and what they leave goes on your desk.
   notes(a: Automation, run: AutomationRun, raws: readonly unknown[]) {
@@ -1593,6 +1590,9 @@ export class Automations {
     });
   }
 
+  // What a run said to do with one item. A verb the automation isn't allowed is refused, and says so; what fails one item
+  // is its error; either way the run goes on.
+  // What it may do is what it allows now: you may have changed it, or turned it off, while it ran.
   apply(started: Automation, x: Said): Effect.Effect<AutomationItem> {
     const verb = VERBS.find((v) => v === x.do);
     const refused = (error: string): AutomationItem => ({ ...failedItem(x, error), ...(verb && { do: verb }), outcome: "refused" });
@@ -1638,7 +1638,6 @@ export class Automations {
   }
 }
 
-// What an automation does, as an edit is compared: a change to any of it is a new instruction, by whoever changed it.
 // The buttons on its notes, checked: a label each, Open, or Ask with what your agent is asked; only with mcp, which raises notes.
 function buttonsOf(raw: readonly NoteButton[] | undefined, notes: boolean): Effect.Effect<NoteButton[], BadRequest> {
   const bad = (message: string) => Effect.fail(new BadRequest({ message: `buttons: ${message}` }));
@@ -1814,6 +1813,7 @@ function httpsUrl(raw: unknown): string | undefined {
   return at?.protocol === "https:" && !at.username && !at.password && at.href.length <= 2_000 ? at.href : undefined;
 }
 
+// What an automation does, as an edit is compared: a change to any of it is a new instruction, by whoever changed it.
 const does = (
   a: Pick<
     Automation,

@@ -1,5 +1,5 @@
 // A PR's review: its changed files from GitHub (read-only `gh api`), and the AI review your own agent (Claude Code, Codex or OpenCode)
-// writes from them. The agent gets no tools, no MCP and an empty working directory: PR text can sway what it writes but can't act.
+// writes from them. Where it reads the PR's checkout or your MCP servers, it can read only: PR text can sway what it writes but can't act.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -657,7 +657,7 @@ export function buildPrompt(
 
 // ---------------------------------------------------------------- the agents
 
-// Every agent run is your own Claude Code: `claude` from PATH, no override. DESK_CLAUDE points tests and QA at a fake.
+// Claude Code is `claude` from PATH; DESK_CLAUDE points tests and QA at a fake.
 // A desk started from inside a Claude Code session (the app opened by an agent, `npm run app` in its terminal) inherits that
 // session's variables, which point every claude it runs at the host's login and say "Not logged in". Only then are they dropped.
 export function dropHostSession(env: NodeJS.ProcessEnv): string[] {
@@ -1155,7 +1155,7 @@ export const codexRun = Effect.fn("codexRun")(function* (
   const schema = `${stem}.schema.json`;
   const out = `${stem}.answer.json`;
   const run = Effect.gen(function* () {
-    // The agent's own directory, made by the desk: failing to write in it is a defect.
+    // The agent's own directory or the PR's checkout, made by the desk: failing to write in it is a defect.
     const { args: mcp, env: lent } = yield* codexMcp(command, opts.dir, opts.desk, opts.mcp);
     fs.writeFileSync(schema, JSON.stringify(strictSchema(opts.schema ?? SCHEMA)));
     const events = yield* probing(opts.probe, (env) =>

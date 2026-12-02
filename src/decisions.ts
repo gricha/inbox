@@ -8,7 +8,6 @@ import { field, fromEntries, isRecord, keysOf, str } from "./narrow.ts";
 const DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
 const TIMEOUT = 30_000;
 
-// The two kinds the desk asks: yes or no, and one of a set you name. criteria says what each answer means.
 // How sure the decision model must be before its yes counts. A wrong action takes something off your desk and a wrong
 // "leave it" costs nothing, so it's high; below it the item stays as it is. Tuned for no model in particular: OpenRouter's
 // guide says each model's probabilities differ, which is why the default model is pinned.
@@ -21,6 +20,7 @@ export const decisionState = (lines: readonly string[], me: string, where: strin
   item: lines.map((l) => l.replace(/^(- | {2})/, "")),
 });
 
+// The two kinds the desk asks: yes or no, and one of a set you name. criteria says what each answer means.
 export type Question =
   | { type: "noul"; instructions: string; criteria: { true: string; false: string } }
   | { type: "choice"; instructions: string; criteria: Record<string, string> };
