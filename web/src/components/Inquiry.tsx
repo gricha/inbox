@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Inquiry, InquiryView, Recommendation } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
 import { useKeyed } from "../keyed.ts";
+import { TEXT_BOX } from "../keys.ts";
 import { age, ago, cls, fromName, issueUrl, MOD } from "../format.ts";
 import { shownUrl, urlPlace } from "../../../src/prose.ts";
 import { inquiryOf } from "../groups.ts";
@@ -230,7 +231,7 @@ export function InquiryPage({
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const t = e.target instanceof HTMLElement ? e.target : document.body;
-    if (t.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (t.closest(TEXT_BOX)) return;
     onBack();
   };
   const keyRef = useRef(onKey);
