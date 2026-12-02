@@ -86,15 +86,16 @@ function target(list: HTMLElement, y: number, from: { id: string; lane: Lane }):
   });
   const below = i < 0 ? undefined : rows[i];
   const above = i < 0 ? rows.at(-1) : rows[i - 1];
-  // None of its kind there: after the rows of the kinds drawn above its own, else under the heading.
-  const lead = [...sec.querySelectorAll<HTMLElement>(".lines > .line")].filter(
-    (el) => el.dataset.id !== from.id && LANES.indexOf(el.dataset.lane ?? "card") < LANES.indexOf(lane),
-  );
+  // None of its kind there: over the first row of a kind drawn below its own, else under the section's last row or heading.
+  const others = [...sec.querySelectorAll<HTMLElement>(".lines > .line")].filter((el) => el.dataset.id !== from.id);
+  const next = others.find((el) => LANES.indexOf(el.dataset.lane ?? "") > LANES.indexOf(lane));
   const edge = below
     ? below.getBoundingClientRect().top
     : above
       ? above.getBoundingClientRect().bottom
-      : (lead.at(-1)?.getBoundingClientRect().bottom ?? sec.querySelector(".group-head")!.getBoundingClientRect().bottom);
+      : next
+        ? next.getBoundingClientRect().top
+        : (others.at(-1) ?? sec.querySelector(".group-head")!).getBoundingClientRect().bottom;
   return {
     drop: {
       id: from.id,

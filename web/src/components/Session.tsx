@@ -38,7 +38,11 @@ export function SessionRow({ s, ctx }: { s: SessionCard; ctx: SessionCtx }) {
         ? "Review plan"
         : null;
   return (
-    <div className={cls("line session", ctx.selected === s.id && "sel", ctx.leaving.has(s.id) && "leaving")} data-id={s.id}>
+    <div
+      className={cls("line session", ctx.selected === s.id && "sel", ctx.leaving.has(s.id) && "leaving")}
+      data-id={s.id}
+      data-lane="session"
+    >
       <div className="line-main line-row">
         <button
           type="button"
