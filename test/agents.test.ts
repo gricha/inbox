@@ -689,6 +689,11 @@ test("MCP servers: added and removed through your agent's CLI at user level; the
   const why = await refused(addMcp("claude-code", MCP, { name: "k", url: "https://k.example", header: "Authorization: Bearer t0p" }));
   assert.match(why, /Run it yourself: claude mcp add .* '<header>'/);
   assert.ok(!why.includes("t0p"));
+  // OpenCode's CLI takes it as Name=value: still never in what it says.
+  fake("opencode", "echo boom >&2; exit 1");
+  const oc = await refused(addMcp("opencode", MCP, { name: "k", url: "https://k.example", header: "Authorization: Bearer t0p" }));
+  assert.match(oc, /Run it yourself: opencode mcp add .* '?<header>'?/);
+  assert.ok(!oc.includes("t0p"), oc);
 });
 
 // Claude Code keeps .claude.json in CLAUDE_CONFIG_DIR when it's set, so a scratch desk's runs read their own servers there.
