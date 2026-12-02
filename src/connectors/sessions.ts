@@ -1477,23 +1477,13 @@ export class Sessions {
             message: `${c.name} can't be started from the desk: ${c.kind === "cli" ? "it runs in a terminal" : "open it instead"}`,
           }),
         );
-      return this.carryOn(c, KICK, c.actions.includes("kick") ? "kick" : "resume");
+      return this.carryOn(c, c.actions.includes("kick") ? "kick" : "resume");
     });
   }
 
-  // Never while it runs, never before a rate limit resets: either would start a second writer of the same session or spend a
-  // turn on nothing. Its process is looked up again first.
-  carryOn(
-    c: SessionCard,
-    text: string,
-    verb: "kick" | "resume",
-  ): Effect.Effect<{ args: string[]; note: string | null }, Conflict | CommandError> {
+  // Never while it runs: that would start a second writer of the same session. Its process is looked up again first.
+  carryOn(c: SessionCard, verb: "kick" | "resume"): Effect.Effect<{ args: string[]; note: string | null }, Conflict | CommandError> {
     return Effect.gen({ self: this }, function* () {
-      const now = this.desk.now().getTime();
-      if (c.resets_at && Date.parse(c.resets_at) > now)
-        return yield* new Conflict({
-          message: `${c.name} is rate limited until ${untilText(Date.parse(c.resets_at), now)}; kick it after that`,
-        });
       const rows = parseAgents(yield* claude(["agents", "--json", "--all"])) ?? [];
       const row = rows.find((r) => r.sessionId === c.session_id);
       if (row?.pid && alive(row.pid))
@@ -1501,10 +1491,10 @@ export class Sessions {
           message: `${c.name} is running (process ${row.pid}), so the desk won't start a second copy; open it instead`,
         });
       if (row?.id) yield* halt(stopOf(row));
-      const args = ["--resume", c.session_id, "--bg", text];
+      const args = ["--resume", c.session_id, "--bg", KICK];
       const out = yield* claude(args, c.cwd);
       const note = /^note: .*/m.exec(out)?.[0] ?? null;
-      this.desk.store.logWrite(c.id, verb, new Date(now).toISOString());
+      this.desk.store.logWrite(c.id, verb, this.desk.now().toISOString());
       this.desk.log(`sessions: ${verb === "kick" ? "kicked" : "resumed"} ${c.session_id} in ${c.cwd}${note ? ` (${note})` : ""}`);
       this.found.delete(c.id); // it has a turn now; the next pass says how it goes
       this.desk.changed();
