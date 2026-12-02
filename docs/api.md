@@ -1617,7 +1617,7 @@ On Claude Code: `claude -p --output-format json --permission-mode dontAsk --allo
 - **stdin:** the instruction, the read-only rules, its last good run's time and the items the desk took from it (never one it couldn't or refused).
 - 20 minutes at most. An answer without a summary fails the run. The run stores the session id from claude's envelope.
 
-On Codex (`Automations.byCodex()`): `codex exec --json --sandbox read-only --skip-git-repo-check -C <home>/automations`, with:
+On Codex (`codexRun()`): `codex exec --json --sandbox read-only --skip-git-repo-check -C <home>/automations`, with:
 
 - the tool-less call's `--disable` flags. No shell: Codex can't allow only `gh`'s reads (an allowing rule runs a command outside the sandbox), and the read-only sandbox can read `secrets.json`;
 - `-c web_search="disabled"`, `-c approval_policy="never"`;
