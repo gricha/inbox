@@ -366,7 +366,7 @@ export const SETTINGS = [
     type: "string",
     default: "19:00-09:00",
     placeholder: "19:00-09:00",
-    pattern: "^\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}$",
+    pattern: "^([01]?\\d|2[0-3]):[0-5]\\d-([01]?\\d|2[0-3]):[0-5]\\d$",
     pattern_hint: "like 19:00-09:00",
     help: "No notifications between these times, every day, in this computer's time.",
   },

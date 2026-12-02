@@ -72,6 +72,9 @@ test("checkSetting", () => {
   assert.match(checkSetting("agent.harness", "cursor")!, /one of claude-code, codex/);
   assert.equal(checkSetting("notify.quiet", ""), null);
   assert.match(checkSetting("notify.quiet", "7pm")!, /19:00-09:00/);
+  assert.equal(checkSetting("notify.quiet", "7:30-23:59"), null);
+  assert.match(checkSetting("notify.quiet", "25:00-09:00")!, /19:00-09:00/, "no hour 25");
+  assert.match(checkSetting("notify.quiet", "19:75-09:00")!, /19:00-09:00/, "no minute 75");
   assert.equal(checkSetting("app.hotkey", ""), null);
   assert.equal(checkSetting("app.hotkey", "CommandOrControl+Shift+K"), null);
   assert.match(checkSetting("app.hotkey", "K")!, /modifiers/);
