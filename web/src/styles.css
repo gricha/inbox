@@ -4798,6 +4798,13 @@ a.c-cta {
   margin-left: auto;
 }
 
+/* Snooze and Move as tall as the buttons beside them, in their words' size. */
+.note-page-side .nt-pick {
+  height: 34px;
+  border-radius: 9px;
+  font-size: var(--text-md);
+}
+
 .note-tray .note-acts .act {
   height: 32px;
   padding: 0 14px;
