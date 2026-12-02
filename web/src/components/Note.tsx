@@ -337,8 +337,9 @@ function TimePick({
     const d = new Date(y, m - 1 + by, 1);
     setMonth(`${d.getFullYear()}-${two(d.getMonth() + 1)}`);
   };
+  // The time as the half hours under it say it, not in the locale's 12-hour clock.
   const said = value
-    ? new Date(value).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+    ? `${new Date(value).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${time}`
     : "Pick a day";
   // A day picked first takes 9:00 or the first half hour still ahead of it; a time picked first takes today.
   const ahead = (d: string) => remindTime(d, minDay, minTime);
