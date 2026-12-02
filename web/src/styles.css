@@ -4918,7 +4918,7 @@ a.c-cta {
 /* As tall as the page's head, its words on one baseline; Close's text ends on the gutter, its fill reaching into it. */
 .chat-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   min-height: 52px;
   padding: 8px 3px 8px 12px;
