@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { andMore, askedAt, mergeLine, peopleOf, reviewOptional, stage, standings } from "../src/stage.ts";
+import { andMore, askedAt, mergeLine, peopleOf, reviewOptional, stage, standings, waitsOn } from "../src/stage.ts";
 import type { Item } from "../src/types.ts";
 import { reviewAsk, myPr, setup } from "./helpers/desk.ts";
 import { hoursAgo, makeItem } from "./helpers/items.ts";
@@ -226,4 +226,28 @@ test("a repo you can't merge in never counts as needing no review: its maintaine
   const pr = { review_decision: "none", base: "main", default_branch: "main" } as const;
   assert.equal(reviewOptional(makeItem(pr)), true);
   assert.equal(reviewOptional(makeItem({ ...pr, can_merge: false })), false);
+});
+
+test("Merging names reviewers as the Inbox does: dana and sam", () => {
+  const row = {
+    state: "open",
+    base: "main",
+    stacked: false,
+    review_optional: false,
+    merge_method: null,
+    ci: "green",
+    failing: [],
+    approved_by: [],
+    changes_by: [],
+    waiting_on: ["dana", "sam"],
+    threads_unresolved: 0,
+    mergeable: "clean",
+    draft: false,
+    rebase: false,
+    theirs: false,
+    blocked_by: null,
+    requires_closed: [],
+  } satisfies Parameters<typeof waitsOn>[0];
+  assert.equal(waitsOn(row), "waits on a review from dana and sam");
+  assert.equal(waitsOn({ ...row, waiting_on: [], changes_by: ["dana", "sam", "kai"] }), "waits on a second look from dana, sam and 1 more");
 });
