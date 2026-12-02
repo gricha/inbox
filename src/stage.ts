@@ -230,7 +230,6 @@ export const mergeReviewed = (it: Item, me: string) =>
 
 // What a PR in Merging waits on, the first thing between it and a merge.
 export function waitsOn(r: Omit<InflightRow, "card" | "waits_on" | "note">): string | null {
-  const names = (xs: string[]) => (xs.length > 2 ? `${xs.slice(0, 2).join(", ")} and ${xs.length - 2} more` : xs.join(", "));
   const threads = r.threads_unresolved;
   if (r.state !== "open") return null;
   if (r.rebase) return "rebasing";
@@ -238,11 +237,11 @@ export function waitsOn(r: Omit<InflightRow, "card" | "waits_on" | "note">): str
   if (r.requires_closed.length) return `needs ${r.requires_closed.join(", ")}, closed without merging`;
   if (r.ci === "red") return "waits on a CI fix";
   if (r.mergeable === "conflict") return "waits on a merge conflict fix";
-  if (r.changes_by.length) return `waits on a second look from ${names(r.changes_by)}`;
+  if (r.changes_by.length) return `waits on a second look from ${andMore(r.changes_by)}`;
   if (r.ci === "pending") return r.review_optional ? "can merge once CI passes: no review needed" : "waits on CI";
   if (threads) return `waits on ${threads} unresolved ${threads === 1 ? "thread" : "threads"}`;
   if (!r.approved_by.length && !r.review_optional)
-    return r.waiting_on.length ? `waits on a review from ${names(r.waiting_on)}` : "waits on a review";
+    return r.waiting_on.length ? `waits on a review from ${andMore(r.waiting_on)}` : "waits on a review";
   if (r.stacked) return `waits on ${r.base} to merge first`;
   return "ready to merge";
 }
