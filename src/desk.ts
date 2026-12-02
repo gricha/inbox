@@ -1404,7 +1404,6 @@ export class Desk {
     this.store.pruneKv("added:", kept);
     this.store.pruneKv("sorted:", kept);
     this.store.pruneKv("acted:", kept);
-    this.store.pruneKv("shown:", new Set()); // the old hold's marks: nothing reads them now
     this.store.pruneKv("viewed:", kept);
     this.store.pruneKv("take:", kept);
     this.store.pruneKv("said:", kept);
@@ -1412,7 +1411,6 @@ export class Desk {
     this.store.pruneKv("attribution:", kept);
     this.store.pruneKv("pushed:", kept);
     this.store.pruneKv("after:", new Set([...kept, ...this.notes().map((n) => noteRef(n.id))])); // a step gone is in no chain
-    this.store.pruneKv("brief:", new Set()); // the AI review replaced briefs
     if (this.loaded) {
       const top = this.top(this.snapshot(), new Set());
       const replies = [...top.now, ...top.today].filter((c) => c.cta === "reply").map((c) => c.id);
