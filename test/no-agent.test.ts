@@ -29,3 +29,10 @@ test("the helper points every agent's CLI at nothing, not one on PATH", () => {
     ["/nonexistent/claude", "/nonexistent/codex", "/nonexistent/opencode"],
   );
 });
+
+test("no GIT_ variable reaches a test, so a git hook's GIT_DIR can't point a test's git at this repo", () => {
+  assert.deepEqual(
+    Object.keys(process.env).filter((k) => k.startsWith("GIT_")),
+    [],
+  );
+});
