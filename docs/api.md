@@ -1199,8 +1199,6 @@ An override is the whole rule as written (`hard`, `final` and `nocap` too), not 
 - `PUT /api/config/builtin` switches one (`switchBuiltIn()` rewrites the board's one-line `off` and saves as `PUT /api/config` does).
 - `inbox_config get` lists them under the file.
 
-**Older configs** had GitHub's rules copied onto each board. `migrateBuiltIns()` runs once (kv `builtins_migrated`, with `config.toml.bak`). A board whose rules match one set in order for at least half of it names the set. Rules equal to the set's go; one that differs only in its `when` or `why` becomes an override with that `id`; the rest keep their place with `after`; what the set has that the board didn't goes in `off`. It writes nothing unless every board's resolved rules come out exactly as before, and leaves alone a board written as `[[boards.rules]]` tables or that's mostly yours.
-
 ### The judge
 
 Your agent triages everything that reaches the desk, after the rules.
@@ -1803,8 +1801,6 @@ They sit beside `pr.waits`, `pr.waiting_on` and `me.owes_reply`. Examples: a tea
 2. A root that blocks others and owes a reply goes to Today ("blocks getsentry#22982 and getsentry#22983; it waits on your reply to markstory, then …"), as does one whose need closed without merging ("needs sentry#1, closed without merging").
 3. Your PRs waiting on reviewers go to Blocked ("waits on a review from sam, @backend and 1 more"), with a merge conflict too ("waits on a review from cvxluo, and a merge conflict fix"). A conflict is only a signal until it's approved, when your agent rebases it; the PR stays on your Inbox meanwhile (stage "rebasing"), and Hand off for merge still works. Red CI keeps such a PR out (it has its own rule).
 
-A config with the earlier rule, which left out a conflicted PR, gets today's once (`migrateWaitsConflict`, backup in `config.toml.bak`).
-
 ### After chains
 
 Work that must happen in order, often other people's PRs in any org plus a note, is a chain the owner's agent sets up (`src/after.ts`; GitHub never sees it). "B after A" means B waits until A is complete:
@@ -1888,7 +1884,7 @@ Rows and the review say it as "dana via sentry-junior" (`by` is `dana`), and "se
 
 Matching your GitHub name ("Greg Pstrucha") alone isn't safe either: anyone may share it.
 
-The first-run My PRs board lists them too (`assignee:@me -author:@me`, the Mentions board's search, so no extra query, with `filter = "me.author"`). A config with the board as first written gets that once (`migrateOnBehalf`, backup in `config.toml.bak`). A name-only one that no search assigns you needs a query of yours, such as `"greg.pstrucha" in:body author:app/sentry-junior`.
+The first-run My PRs board lists them too (`assignee:@me -author:@me`, the Mentions board's search, so no extra query, with `filter = "me.author"`). A name-only one that no search assigns you needs a query of yours, such as `"greg.pstrucha" in:body author:app/sentry-junior`.
 
 ## Your PRs
 

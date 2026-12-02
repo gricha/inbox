@@ -1,18 +1,7 @@
 import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  catchAllOf,
-  defaultConfigText,
-  migrateBotAsk,
-  migrateConflict,
-  migrateDrafts,
-  migrateHard,
-  migrateOnBehalf,
-  migrateWaitsConflict,
-  parseConfig,
-  spaceOf,
-} from "../src/config.ts";
+import { catchAllOf, defaultConfigText, parseConfig, spaceOf } from "../src/config.ts";
 import { DEFAULTS } from "../src/settings.ts";
 
 test("default configs parse cleanly", () => {
@@ -198,126 +187,6 @@ query = "x"
   assert.equal("source" in board, false);
 });
 
-// The first-run template as configs copied it before weights, when a review asked by name was a hard rule: what the
-// migrations below read.
-const BOT_ASK = `{ when = "me.requested_direct", bucket = "today", why = "asked you by name (added by {me.requested_by})", hard = true }`;
-const copied = () =>
-  defaultConfigText({ workOrgs: ["acme"], expanded: true })
-    .replaceAll(/, weight = \d+/g, "")
-    .replaceAll(`asked you directly" }`, `asked you directly", hard = true }`)
-    .replaceAll(
-      `{ when = "me.requested_direct && me.requested_by_bot", bucket = "today", why = "asked you by name (added by {me.requested_by})" }`,
-      BOT_ASK,
-    )
-    .replaceAll(`{ when = "item.draft && item.updated_hours >= 336",`, `{ when = "item.draft",`)
-    .replaceAll(/^ *\{ when = "me\.requested && !me\.requested_direct.*\n/gm, "");
-
-test("a config written before hard rules gets its ask-by-name rule made hard, and nothing else", () => {
-  const now = copied();
-  const old = now.replaceAll(`asked you directly", hard = true`, `asked you directly", nocap = true`);
-  assert.notEqual(old, now);
-  assert.equal(migrateHard(old), now);
-  assert.equal(migrateHard(now), null, "already hard");
-  const edited = old.replace(`why = "{me.requested_by} asked you directly", nocap = true`, `why = "asked by name", nocap = true`);
-  const rules = parseConfig(migrateHard(edited)!).loaded!.config.boards.flatMap((b) => b.rules);
-  assert.deepEqual(
-    rules.filter((r) => r.when === "me.requested_direct && !me.requested_by_bot").map((r) => [r.hard, r.why]),
-    [
-      [true, "asked by name"],
-      [true, "{me.requested_by} asked you directly"],
-    ],
-    "its own why is kept",
-  );
-  assert.equal(rules.filter((r) => r.nocap).length, 2, "My PRs' changes requested stays nocap");
-  assert.equal(
-    migrateHard(old.replaceAll(`bucket = "now", why = "{me.requested_by}`, `bucket = "today", why = "{me.requested_by}`)),
-    null,
-    "a rule the owner changed is theirs",
-  );
-});
-
-test("a config from before the bot-ask rule gets it right after the hard rule for a person's ask, once", () => {
-  const now = copied();
-  const bot = `{ when = "me.requested_direct", bucket = "today", why = "asked you by name (added by {me.requested_by})", hard = true },`;
-  const old = now.replaceAll(`  ${bot}\n`, "");
-  assert.notEqual(old, now);
-  assert.equal(migrateBotAsk(old), now);
-  assert.equal(migrateBotAsk(now), null, "already there");
-  assert.equal(migrateBotAsk(migrateHard(old.replaceAll(`asked you directly", hard = true`, `asked you directly", nocap = true`))!), now);
-  const soft = old.replaceAll(`asked you directly", hard = true`, `asked you directly"`);
-  assert.equal(migrateBotAsk(soft), null, "a rule the owner made soft is theirs");
-  const last = old.replace(/(asked you directly", hard = true \}),/, "$1");
-  assert.deepEqual(parseConfig(migrateBotAsk(last)!).errors, [], "one without its trailing comma");
-});
-
-test("a config written before drafts reached the desk gets both draft rules on every My PRs board, and nothing else", () => {
-  const now = copied();
-  const fresh = `  { when = "item.draft && item.updated_hours < 336", bucket = "today", why = "your draft: finish it", hard = true },\n  { when = "item.draft", bucket = "later", why = "draft, quiet for 2+ weeks" },`;
-  const old = now.replaceAll(fresh, `  { when = "item.draft", bucket = "later", why = "draft" },`);
-  assert.notEqual(old, now);
-  assert.equal(migrateDrafts(old), now);
-  assert.equal(migrateDrafts(now), null, "already migrated");
-  assert.equal(migrateDrafts(old.replaceAll(`why = "draft" }`, `why = "my draft" }`)), null, "a rule the owner changed is theirs");
-  const mine = parseConfig(migrateDrafts(old)!).loaded!.config.boards.filter((b) => b.name === "My PRs");
-  assert.equal(mine.length, 2);
-  for (const b of mine) assert.deepEqual([!!b.rules[2]?.hard, b.rules[2]?.bucket, b.rules[3]?.bucket], [true, "today", "later"]);
-  // A blank line before it stays the only one.
-  const spaced = old.replace(
-    `},\n  { when = "item.draft", bucket = "later", why = "draft" },`,
-    `},\n\n  { when = "item.draft", bucket = "later", why = "draft" },`,
-  );
-  assert.notEqual(spaced, old);
-  assert.ok(migrateDrafts(spaced)!.includes(`},\n\n${fresh}`));
-});
-
-const RED = `  { when = "pr.ci == 'red' && pr.pushed_hours >= 1", bucket = "today", why = "CI failing" },\n`;
-const CONFLICT = `  { when = "pr.mergeable == 'conflict'", bucket = "today", why = "merge conflict" },\n`;
-
-test("a merge conflict alone leaves the desk: the old rule goes from every My PRs board, unless the owner changed it", () => {
-  const now = copied();
-  const old = now.replaceAll(RED, RED + CONFLICT);
-  assert.equal(old.split(CONFLICT).length - 1, 2, "both My PRs boards, as in the owner's config");
-  assert.equal(migrateConflict(old), now);
-  assert.equal(migrateConflict(now), null, "already gone");
-  const edited = old.replace(`why = "merge conflict" }`, `why = "rebase it" }`);
-  const kept = migrateConflict(edited)!;
-  assert.ok(kept.includes(`bucket = "today", why = "rebase it" },`), "a rule the owner changed is theirs");
-  assert.equal(kept.split(CONFLICT).length - 1, 0, "the other board's goes");
-  const last = now.replace(`nudge a reviewer?" },\n`, `$&${CONFLICT.replace("},", "}")}`);
-  assert.deepEqual(parseConfig(last).errors, []);
-  assert.deepEqual(parseConfig(migrateConflict(last)!).errors, [], "the last one, without its trailing comma");
-});
-
-const WAITS = `"len(pr.waiting_on) > 0 && !me.owes_reply && pr.ci != 'red'", bucket = "blocked"`;
-const WAITS_NO_CONFLICT = WAITS.replace(`'red'"`, `'red' && pr.mergeable != 'conflict'"`);
-
-test("your PR waiting on reviewers stays in Blocked with a merge conflict: the old rule that left it out becomes today's, unless the owner changed it", () => {
-  const now = copied();
-  const old = now.replaceAll(WAITS, WAITS_NO_CONFLICT);
-  assert.equal(old.split(WAITS_NO_CONFLICT).length - 1, 2, "both My PRs boards, as in the owner's config");
-  assert.equal(migrateWaitsConflict(old), now);
-  assert.equal(migrateWaitsConflict(now), null, "already today's");
-  const edited = old.replace(`${WAITS_NO_CONFLICT}, why = "{pr.waits}"`, `${WAITS_NO_CONFLICT}, why = "reviewers have it"`);
-  const kept = migrateWaitsConflict(edited)!;
-  assert.ok(kept.includes(`${WAITS_NO_CONFLICT}, why = "reviewers have it"`), "a rule the owner changed is theirs");
-  assert.equal(kept.split(WAITS_NO_CONFLICT).length - 1, 1, "the other board's is today's");
-});
-
-// Configs before built-in rules had GitHub's copied in, as the expanded template writes them: what these migrations read.
-test("the oldest first-run config reaches today's through the migrations, and today's is left alone", () => {
-  const now = copied();
-  const bot = `{ when = "me.requested_direct", bucket = "today", why = "asked you by name (added by {me.requested_by})", hard = true },`;
-  const fresh = `  { when = "item.draft && item.updated_hours < 336", bucket = "today", why = "your draft: finish it", hard = true },\n  { when = "item.draft", bucket = "later", why = "draft, quiet for 2+ weeks" },`;
-  const old = now
-    .replaceAll(`  ${bot}\n`, "")
-    .replaceAll(`asked you directly", hard = true`, `asked you directly", nocap = true`)
-    .replaceAll(fresh, `  { when = "item.draft", bucket = "later", why = "draft" },`)
-    .replaceAll(RED, RED + CONFLICT)
-    .replaceAll(WAITS, WAITS_NO_CONFLICT);
-  assert.equal(migrateWaitsConflict(migrateConflict(migrateDrafts(migrateBotAsk(migrateHard(old)!)!)!)!), now);
-  for (const m of [migrateHard, migrateBotAsk, migrateDrafts, migrateConflict, migrateWaitsConflict]) assert.equal(m(now), null, m.name);
-});
-
 test("final parses on any bucket; final with judge is an error", () => {
   const one = (rule: string) =>
     parseConfig(`
@@ -374,19 +243,4 @@ test("the template: Blocked is for your own PRs, first on My PRs, and no board o
     [],
     "someone else's blocked PR goes where its board's other rules put it",
   );
-});
-
-const MINE_NOW = `queries = ["is:pr is:open archived:false author:@me", "is:open archived:false assignee:@me -author:@me"]\nfilter = "me.author"`;
-const MINE_OLD = `queries = ["is:pr is:open archived:false author:@me"]`;
-
-test("My PRs lists a bot's PR opened for you: the board as first written gets the search and the filter, one with your filter or queries stays", () => {
-  const now = defaultConfigText({ workOrgs: ["acme"] });
-  assert.equal(now.split(MINE_NOW).length - 1, 2, "both My PRs boards");
-  const old = now.replaceAll(MINE_NOW, MINE_OLD);
-  assert.equal(migrateOnBehalf(old), now);
-  assert.equal(migrateOnBehalf(now), null, "already there");
-  const filtered = old.replace(`${MINE_OLD}\nsort = "updated"`, `${MINE_OLD}\nfilter = "!item.draft"\nsort = "updated"`);
-  assert.notEqual(filtered, old);
-  assert.equal(migrateOnBehalf(filtered)!.split(MINE_NOW).length - 1, 1, "a board with a filter of yours is yours");
-  assert.ok(parseConfig(migrateOnBehalf(filtered)!).loaded);
 });

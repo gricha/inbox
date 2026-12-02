@@ -326,77 +326,11 @@ export function parseConfig(
 
 const toml = (s: string) => JSON.stringify(s);
 
-// Configs written before hard rules existed exempted a review asked of you by name from caps (nocap) instead: that rule,
-// and only as the first-run config wrote it, becomes hard. Null when there's nothing to change.
-export function migrateHard(text: string): string | null {
-  const rule =
-    /^(\s*\{ when = "me\.requested_direct && !me\.requested_by_bot", bucket = "now", why = "[^"\n]*")(, nocap = true)?( \},?)$/gm;
-  const next = text.replaceAll(rule, (_, head: string, _nocap: string | undefined, tail: string) => `${head}, hard = true${tail}`);
-  return next === text ? null : next;
-}
-
-const BOT_ASK = `{ when = "me.requested_direct", bucket = "today", why = "asked you by name (added by {me.requested_by})", hard = true }`;
-
-// A review a bot asked of you by name (Junior adds them for people) gets a hard rule of its own, right after the hard rule
-// for a person's ask, as the first-run config writes both. Null when there's nothing to change.
-export function migrateBotAsk(text: string): string | null {
-  if (text.includes(BOT_ASK)) return null;
-  const rule = /^([ \t]*)(\{ when = "me\.requested_direct && !me\.requested_by_bot", bucket = "now", why = "[^"\n]*", hard = true \}),?$/gm;
-  const next = text.replaceAll(rule, (_, indent: string, head: string) => `${indent}${head},\n${indent}${BOT_ASK},`);
-  return next === text ? null : next;
-}
-
 // A bot's PR opened for you assigns you (docs/api.md → Opened for you): the Mentions board's search, so no extra one.
 const MY_PRS = [
   `queries = ["is:pr is:open archived:false author:@me", "is:open archived:false assignee:@me -author:@me"]`,
   `filter = "me.author"`,
 ];
-
-// The first-run My PRs board lists a bot's PR opened for you too, only as written and with no filter of yours. Null if absent.
-export function migrateOnBehalf(text: string): string | null {
-  const next = text
-    .split(/(?=^\[\[boards\]\])/m)
-    .map((table) =>
-      /^filter\s*=/m.test(table)
-        ? table
-        : table.replace(/^([ \t]*)queries = \["is:pr is:open archived:false author:@me"\][ \t]*$/m, (_, indent: string) =>
-            MY_PRS.map((l) => indent + l).join("\n"),
-          ),
-    )
-    .join("");
-  return next === text ? null : next;
-}
-
-const FRESH_DRAFT = `{ when = "item.draft && item.updated_hours < 336", bucket = "today", why = "your draft: finish it", hard = true`;
-const WAITS_REVIEW = `{ when = "len(pr.waiting_on) > 0 && !me.owes_reply && pr.ci != 'red'", bucket = "blocked", why = "{pr.waits}", final = true }`;
-const WAITS_NO_CONFLICT = `{ when = "len(pr.waiting_on) > 0 && !me.owes_reply && pr.ci != 'red' && pr.mergeable != 'conflict'", bucket = "blocked", why = "{pr.waits}", final = true }`;
-
-// The first-run rule for your PRs waiting on reviewers left one with a merge conflict to whatever rule came next (unresolved
-// threads: Later, away from the PRs it blocks); only as written, it becomes today's. Null if absent.
-export function migrateWaitsConflict(text: string): string | null {
-  const next = text.replaceAll(WAITS_NO_CONFLICT, WAITS_REVIEW);
-  return next === text ? null : next;
-}
-
-// The old first-run rule sending all your drafts to later, only as written, becomes today's two draft rules; null if absent.
-export function migrateDrafts(text: string): string | null {
-  const next = text.replaceAll(
-    /^([ \t]*)\{ when = "item\.draft", bucket = "later", why = "draft" \},$/gm,
-    (_, indent: string) =>
-      `${indent}${FRESH_DRAFT} },\n${indent}{ when = "item.draft", bucket = "later", why = "draft, quiet for 2+ weeks" },`,
-  );
-  return next === text ? null : next;
-}
-
-// A merge conflict alone isn't yours (the coordinator rebases a PR that's otherwise ready): the old first-run rule putting
-// one on your desk goes, only as written. Null if absent.
-export function migrateConflict(text: string): string | null {
-  const next = text.replaceAll(
-    /^[ \t]*\{ when = "pr\.mergeable == 'conflict'", bucket = "today", why = "merge conflict" \},?[ \t]*\r?\n/gm,
-    "",
-  );
-  return next === text ? null : next;
-}
 
 const terms = (scope: string) => scope.toLowerCase().split(/\s+/).filter(Boolean);
 const names = (t: string) => /^(org|user|repo):/.test(t);
@@ -532,111 +466,7 @@ export function defaultConfigText(opts: { workOrgs: string[]; expanded?: boolean
   return out.join("\n") + "\n";
 }
 
-// ---------------------------------------------------------------- built-in rules in a config written before them
-
-const plain = (r: Rule) => JSON.stringify([r.when, r.bucket, r.why ?? "", !!r.nocap, !!r.hard, !!r.final]);
-
-// The longest common subsequence of two lists of keys, as index pairs in order.
-function common(a: readonly string[], b: readonly string[]): [number, number][] {
-  const n = a.length;
-  const m = b.length;
-  const len = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--) len[i]![j] = a[i] === b[j] ? len[i + 1]![j + 1]! + 1 : Math.max(len[i + 1]![j]!, len[i]![j + 1]!);
-  const out: [number, number][] = [];
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (a[i] === b[j]) out.push([i++, j++]);
-    else if (len[i + 1]![j]! >= len[i]![j + 1]!) i++;
-    else j++;
-  }
-  return out;
-}
-
-// What a board's own rules become against a set: each dropped (it is the set's), in a built-in's place (`id`: one that
-// differs from it only in some keys, between the same neighbours), or after one (`after`), or first; and what's off.
-interface Plan {
-  set: string;
-  off: string[];
-  own: { at: number; id?: string; after?: string }[];
-}
-
-function planFor(rules: readonly Rule[], sets: Readonly<Record<string, BuiltInRules>>): Plan | null {
-  let best: { set: string; pairs: [number, number][] } | null = null;
-  for (const [name, set] of Object.entries(sets)) {
-    const pairs = common(rules.map(plain), set.rules.map(plain));
-    const better =
-      !best || pairs.length > best.pairs.length || (pairs.length === best.pairs.length && set.rules.length < sets[best.set]!.rules.length);
-    // Mostly the board's rules, not the set's: a set grows with releases, so an older copy holds less of it.
-    if (pairs.length * 2 > rules.length && better) best = { set: name, pairs };
-  }
-  if (!best) return null;
-  const set = sets[best.set]!.rules;
-  const kept = new Map<number, string>(); // own index → the built-in it is (dropped) or stands in for (id)
-  const ids = new Map<number, string>();
-  const anchors: [number, number][] = [[-1, -1], ...best.pairs, [rules.length, set.length]];
-  for (let k = 0; k + 1 < anchors.length; k++) {
-    const [o0, b0] = anchors[k]!;
-    const [o1, b1] = anchors[k + 1]!;
-    if (k > 0) kept.set(o0, set[b0]!.id);
-    let from = b0 + 1;
-    for (let o = o0 + 1; o < o1; o++) {
-      const r = rules[o]!;
-      for (let b = from; b < b1; b++) {
-        if (set[b]!.when !== r.when && set[b]!.why !== (r.why ?? "")) continue;
-        ids.set(o, set[b]!.id);
-        from = b + 1;
-        break;
-      }
-    }
-  }
-  const used = new Set([...kept.values(), ...ids.values()]);
-  const own: Plan["own"] = [];
-  let anchor: string | undefined;
-  rules.forEach((_, at) => {
-    const id = kept.get(at) ?? ids.get(at);
-    if (kept.has(at)) anchor = id;
-    else if (id) {
-      own.push({ at, id });
-      anchor = id;
-    } else own.push({ at, ...(anchor !== undefined && { after: anchor }) });
-  });
-  return { set: best.set, off: set.filter((r) => !used.has(r.id)).map((r) => r.id), own };
-}
-
-// The span of a `rules = [ … ]` array in a board's table: where its line starts, where its last line ends, each element's
-// span, and the comments in it. Null when there's none, or it's not one this can read (the board's rules as [[boards.rules]]).
-function rulesArray(table: string): { start: number; end: number; elements: [number, number][]; comments: string[] } | null {
-  const head = /^[ \t]*rules[ \t]*=[ \t]*\[/m.exec(table);
-  if (!head) return null;
-  const elements: [number, number][] = [];
-  const comments: string[] = [];
-  let depth = 0;
-  let open = -1;
-  for (let i = head.index + head[0].length - 1; i < table.length; i++) {
-    const ch = table[i]!;
-    if (ch === '"' || ch === "'") {
-      for (i++; i < table.length && table[i] !== ch; i++) if (ch === '"' && table[i] === "\\") i++;
-    } else if (ch === "#") {
-      const eol = table.indexOf("\n", i);
-      comments.push(table.slice(i, eol < 0 ? undefined : eol).trimEnd());
-      i = eol < 0 ? table.length : eol - 1;
-    } else if (ch === "[" || ch === "{") {
-      if (depth === 1 && ch === "{") open = i;
-      depth++;
-    } else if (ch === "]" || ch === "}") {
-      depth--;
-      if (depth === 1 && ch === "}") elements.push([open, i + 1]);
-      if (depth === 0) {
-        const eol = table.indexOf("\n", i);
-        const rest = table.slice(i + 1, eol < 0 ? undefined : eol);
-        if (rest.trim().startsWith("#")) comments.push(rest.trim());
-        else if (rest.trim()) return null;
-        return { start: head.index, end: eol < 0 ? table.length : eol, elements, comments };
-      }
-    }
-  }
-  return null;
-}
+// ---------------------------------------------------------------- a board's built-in rules in config.toml
 
 // Splits config.toml into what comes before the first [[boards]] and one piece per board; null when that isn't one to a board.
 function boardTables(text: string, count: number): string[] | null {
@@ -650,56 +480,6 @@ const tableEnd = (part: string) => {
   const next = /^[ \t]*\[\[?[ \t]*[A-Za-z_"']/m.exec(part.slice(part.indexOf("\n") + 1));
   return next ? part.indexOf("\n") + 1 + next.index : part.length;
 };
-
-// A config written before built-in rules had GitHub's written out on each board: a board whose rules are mostly one set's
-// names that set (`builtin`), keeps the rules of yours (`id` where one stands in a built-in's place, `after` where it follows
-// one) and switches off what it didn't have (`off`). Only where every board's rules come out exactly as they were. Null if
-// nothing changes.
-export function migrateBuiltIns(text: string, sources: readonly Source[] = [GITHUB]): string | null {
-  const before = parseConfig(text, DEFAULTS, sources);
-  if (!before.loaded) return null;
-  const boards = before.loaded.config.boards;
-  const parts = boardTables(text, boards.length);
-  if (!parts) return null;
-  let changed = false;
-  boards.forEach((b, i) => {
-    const sets = sources.find((c) => c.id === (b.source ?? "github"))?.rules;
-    const part = parts[i + 1]!;
-    if (b.builtin !== undefined || !sets || !b.rules.length) return;
-    const own = part.slice(0, tableEnd(part));
-    const arr = rulesArray(own);
-    const plan = planFor(b.rules, sets);
-    if (!arr || !plan || arr.elements.length !== b.rules.length) return;
-    const indent = /^[ \t]*/.exec(own.slice(arr.start))![0];
-    const lines = [
-      ...arr.comments.map((c) => indent + c),
-      `${indent}builtin = ${toml(plan.set)}`,
-      ...(plan.off.length ? [`${indent}off = [${plan.off.map(toml).join(", ")}]`] : []),
-    ];
-    if (plan.own.length) {
-      lines.push(`${indent}rules = [`);
-      for (const o of plan.own) {
-        const [s, e] = arr.elements[o.at]!;
-        const key = o.id !== undefined ? `id = ${toml(o.id)}` : o.after !== undefined ? `after = ${toml(o.after)}` : "";
-        const el = own.slice(s, e);
-        lines.push(`${indent}  ${key ? `{ ${key}, ${el.slice(1).trimStart()}` : el},`);
-      }
-      lines.push(`${indent}]`);
-    }
-    parts[i + 1] = own.slice(0, arr.start) + lines.join("\n") + own.slice(arr.end) + part.slice(own.length);
-    changed = true;
-  });
-  if (!changed) return null;
-  const next = parts.join("");
-  const after = parseConfig(next, DEFAULTS, sources).loaded;
-  const same = (b: BoardConfig) => {
-    const { builtin: _builtin, off: _off, ...rest } = b;
-    return JSON.stringify({ ...rest, rules: b.rules.map(plain) });
-  };
-  if (!after || after.config.boards.length !== boards.length || after.config.boards.some((b, i) => same(b) !== same(boards[i]!)))
-    return null;
-  return next;
-}
 
 // Switches one of a board's built-in rules on or off in config.toml's text, as its `off` list says; null when this can't
 // (no such board, or its `off` isn't on one line). Leaves the text as it is when it already says so.

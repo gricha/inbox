@@ -3,12 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { defaultConfigText, migrateBuiltIns, migrateHard, parseConfig, switchBuiltIn, type Source } from "../src/config.ts";
+import { defaultConfigText, parseConfig, switchBuiltIn, type Source } from "../src/config.ts";
 import { GITHUB_RULES } from "../src/connectors/github-rules.ts";
-import { classify, type Entry } from "../src/rules.ts";
-import { analyze, FIELDS } from "../src/signals.ts";
-import type { BuiltInRules, Rule, Signals } from "../src/types.ts";
-import { hoursAgo, makeContext, makeItem, NOW } from "./helpers/items.ts";
+import type { BuiltInRules, Rule } from "../src/types.ts";
+import { hoursAgo } from "./helpers/items.ts";
 import { setup, reviewAsk } from "./helpers/desk.ts";
 import { run, runSync } from "./helpers/run.ts";
 
@@ -62,7 +60,6 @@ test("a built-in rule the plugin changes takes effect without touching config.to
   assert.equal(rule([{ id: "github", rules: better }]).bucket, "fyi");
 });
 
-// Fails on main: there, config.toml holds a copy of each rule, so a release's change to one never reaches an existing desk.
 test("a release's change to a built-in rule reaches a desk whose config.toml names it", async () => {
   const t = await setup([reviewAsk(1)]);
   await run(t.desk.sync());
@@ -202,170 +199,6 @@ test("config.toml says what's wrong with a built-in reference", () => {
     "boards[0].rules[0].id: names a built-in rule: name the board's with builtin",
   ]);
   assert.match(errorsOf(BOARD(`rules = [{ when = "(" }]`))[0]!, /^boards\[0\]\.rules\[0\]\.when: /, "a compile error points at yours");
-});
-
-// Every board of `text` places the same items the same way in `next`: bucket, why, rule, floor, finality and the trace.
-function samePlacements(text: string, next: string) {
-  const a = parseConfig(text).loaded!;
-  const b = parseConfig(next).loaded!;
-  const cfg = a.config;
-  let seed = 7;
-  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)]!;
-  const STRINGS = ["", "red", "green", "pending", "approved", "changes_requested", "conflict", "clean", "pr", "issue", "alice", "ml-team"];
-  const NUMBERS = [-1, 0, 0.5, 1, 2, 4, 23, 25, 71, 73, 300, 335, 337, 2000, 3000];
-  const base = analyze(makeItem(), makeContext(), cfg, NOW).signals;
-  const entries: Entry[] = Array.from({ length: 3000 }, (_, n) => {
-    const s = structuredClone(base) as unknown as Record<string, Record<string, unknown>>;
-    for (const f of FIELDS) {
-      const [head, key] = f.path.split(".") as [string, string];
-      s[head] ??= {};
-      s[head][key] =
-        f.type === "boolean"
-          ? rand() < 0.5
-          : f.type === "number"
-            ? pick(NUMBERS)
-            : f.type === "string"
-              ? pick(STRINGS)
-              : rand() < 0.5
-                ? []
-                : ["x"];
-    }
-    const id = `acme/api#${n}`;
-    return {
-      id,
-      signals: s as unknown as Signals,
-      waiting_since: NOW.toISOString(),
-      created_at: NOW.toISOString(),
-      activity_at: NOW.toISOString(),
-      pinned: false,
-      active: true,
-    };
-  });
-  assert.equal(a.boards.length, b.boards.length);
-  let placed = 0;
-  a.boards.forEach((board, i) => {
-    const before = classify(board, entries);
-    const after = classify(b.boards[i]!, entries);
-    // Where it's placed, not how the judge names and weighs the rules: yours became GitHub's, with GitHub's weights.
-    const where = (r: typeof before) =>
-      new Map([...r.placements].map(([id, { signals, ...p }]) => [id, { ...p, matched: signals?.map((x) => [x.bucket, x.why]) }]));
-    assert.deepEqual(where(after), where(before), board.config.id);
-    assert.deepEqual(after.order, before.order, board.config.id);
-    placed += [...before.placements.values()].filter((p) => p.rule !== null).length;
-  });
-  return placed;
-}
-
-test("migrating a copy of GitHub's rules keeps what's yours and places every item as before", () => {
-  // Copies had no weights, nor the month-old rule: the migration compares rules without weights and switches that one off.
-  const old = defaultConfigText({ workOrgs: ["acme"], expanded: true })
-    .replaceAll(/, weight = \d+/g, "")
-    .replaceAll(`  { when = "item.created_hours >= 720", bucket = "hide", why = "opened over a month ago", final = true },\n`, "");
-  const edited = old
-    // Changed: GitHub's bot PR rule, made FYI.
-    .replace(
-      `{ when = "author.bot && author.person == ''", bucket = "hide", why = "bot PR" }`,
-      `{ when = "author.bot && author.person == ''", bucket = "fyi", why = "bot PR" }`,
-    )
-    // Gone: your repo.
-    .replace(`  { when = "repo.mine", bucket = "today", why = "your repo" },\n`, "")
-    // Added: one of yours first, and one after GitHub's stacked rule.
-    .replace(
-      `rules = [\n  { when = "me.requested_direct && !me.requested_by_bot"`,
-      `rules = [\n  { when = "'ml-team' in item.labels", bucket = "now", why = "ML" },   # mine\n  { when = "me.requested_direct && !me.requested_by_bot"`,
-    )
-    .replace(
-      `  { when = "pr.stacked", bucket = "later", why = "stacked on {pr.base}" },\n`,
-      `  { when = "pr.stacked", bucket = "later", why = "stacked on {pr.base}" },\n  { when = "pr.ci == 'pending'", bucket = "later", why = "CI running" },\n`,
-    );
-  const next = migrateBuiltIns(edited)!;
-  assert.ok(next);
-  assert.match(
-    next,
-    /# mine\nbuiltin = "review"\noff = \["old", "your-repo"\]\nrules = \[\n {2}\{ when = "'ml-team' in item.labels", bucket = "now", why = "ML" \},\n {2}\{ id = "bot-pr", when = "author.bot && author.person == ''", bucket = "fyi", why = "bot PR" \},\n\]\n/,
-  );
-  assert.match(
-    next,
-    /builtin = "mine"\noff = \["old"\]\nrules = \[\n {2}\{ after = "stacked", when = "pr.ci == 'pending'", bucket = "later", why = "CI running" \},\n\]\n/,
-  );
-  assert.equal(next.split("rules = [").length - 1, 2, "the boards you didn't change name GitHub's alone");
-  assert.ok(samePlacements(edited, next) > 1000);
-  assert.equal(migrateBuiltIns(next), null, "once");
-  assert.equal(migrateBuiltIns(defaultConfigText({ workOrgs: ["acme"] })), null, "a fresh config names them already");
-});
-
-test("a board of your own, or one that's mostly yours, stays as it is", () => {
-  const own = `[[spaces]]\nid = "w"\n\n[[boards]]\nid = "x"\nquery = "q"\nrules = [\n  { when = "me.new_activity", bucket = "today", why = "new comments or reviews" },\n  { when = "item.number == 1", bucket = "now" },\n]\n`;
-  assert.equal(migrateBuiltIns(own), null);
-  const table = (r: Rule) =>
-    `[[boards.rules]]\n${Object.entries(r)
-      .filter(([k]) => k !== "id")
-      .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
-      .join("\n")}\n`;
-  const copied = defaultConfigText({ workOrgs: [], expanded: true });
-  const tables = copied.replace(/^rules = \[\n[\s\S]*?^\]\n/m, GITHUB_RULES.review!.rules.map(table).join(""));
-  assert.deepEqual(parseConfig(tables).errors, []);
-  const next = migrateBuiltIns(tables)!;
-  assert.deepEqual(
-    parseConfig(next).loaded!.config.boards.map((b) => b.builtin ?? null),
-    [null, "mine", "issues"],
-    "rules as [[boards.rules]] tables are left to you",
-  );
-  assert.ok(samePlacements(tables, next) > 1000);
-});
-
-test("a config shaped as the owner's migrates losslessly", () => {
-  const text = fs.readFileSync(path.join(import.meta.dirname, "fixtures/config/owner.toml"), "utf8");
-  const next = migrateBuiltIns(text)!;
-  assert.ok(next);
-  const boards = parseConfig(next).loaded!.config.boards;
-  assert.deepEqual(
-    boards.map((b) => [b.id, b.builtin ?? null, b.off ?? [], b.rules.filter((r) => r.own !== undefined).length]),
-    [
-      // Rules added since the copy are off, so nothing moves; its hard asks and its older draft and bot PR rules stand in GitHub's place, and its close-collaborator rule, no longer built in, stays its own.
-      ["acme-review", "review", ["old", "team-taken", "team-waited", "team-your-area", "team"], 4],
-      ["acme-mine", "mine", ["old", "no-review-ready"], 1],
-      ["acme-mentions", "mentions", [], 0],
-      ["acme-collaborators", "collaborators", [], 0],
-      ["acme-watching", null, [], 0],
-      ["personal-review", "review", ["old", "team-taken", "team-waited", "team-your-area", "team"], 4],
-      ["personal-mine", "mine", ["old", "no-review-ready"], 1],
-      ["personal-mentions", "issues", [], 0],
-    ],
-  );
-  // Only the rules lists change: every other line is as it was.
-  const kept = (t: string) => t.replaceAll(/^rules = \[\n[\s\S]*?^\]\n|^builtin = .*\n|^off = .*\n/gm, "");
-  assert.equal(kept(next), kept(text));
-  assert.ok(samePlacements(text, next) > 10000);
-});
-
-test("an older config takes the earlier migrations, then names GitHub's rules, keeping the ask by name they made hard", () => {
-  const now = defaultConfigText({ workOrgs: ["acme"], expanded: true }).replaceAll(/, weight = \d+/g, "");
-  const old = now
-    .replace(`why = "{me.requested_by} asked you directly" },`, `why = "{me.requested_by} asked you directly", nocap = true },`)
-    .replace(/^ *\{ when = "me\.requested_direct && me\.requested_by_bot", .*\n/m, "");
-  assert.notEqual(old, now);
-  const next = parseConfig(migrateBuiltIns(migrateHard(old)!)!).loaded!.config.boards[0]!;
-  assert.deepEqual(
-    [next.builtin, next.off, next.rules.filter((r) => r.own !== undefined).map((r) => [r.id, r.hard])],
-    ["review", ["asked-by-bot"], [["asked-directly", true]]],
-  );
-});
-
-test("a desk started on a config.toml with GitHub's rules copied names them once, with a backup", async () => {
-  const t = await setup([reviewAsk(1)]);
-  const file = path.join(t.home, "config.toml");
-  const copied = defaultConfigText({ workOrgs: ["acme"], expanded: true });
-  fs.writeFileSync(file, copied);
-  t.desk.store.set("builtins_migrated", null);
-  await run(t.desk.migrateRules());
-  assert.equal(fs.readFileSync(file, "utf8"), defaultConfigText({ workOrgs: ["acme"] }));
-  assert.equal(fs.readFileSync(`${file}.bak`, "utf8"), copied);
-  fs.writeFileSync(file, copied);
-  await run(t.desk.migrateRules());
-  assert.equal(fs.readFileSync(file, "utf8"), copied, "once");
-  await t.cleanup();
 });
 
 test("a PR opened over a month ago stays off the Inbox, even asked of you by name", async () => {
