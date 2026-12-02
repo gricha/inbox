@@ -37,6 +37,12 @@ test("only a collaborator's approval counts, each reviewer's latest verdict stan
   assert.equal(of({ reviews: [review("alice", "approved", 1)] }), "waiting for review", "the author's own");
   assert.equal(of({ reviews: [review("dana", "changes_requested", 3), review("dana", "approved", 1)] }), "approved");
   assert.equal(of({ reviews: [review("dana", "approved", 3), review("dana", "dismissed", 1)] }), "waiting for review");
+  const outsider = { trusted: false };
+  assert.equal(
+    of({ reviews: [review("drive-by", "changes_requested", 3, outsider), review("drive-by", "approved", 1, outsider)] }),
+    "waiting for review",
+    "their approval lifts their own change request",
+  );
 });
 
 test("an approval isn't approved while GitHub still requires another review", () => {
