@@ -7,8 +7,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
-// Run from a git hook (pre-push), GIT_DIR and the like would point the fake's own git at the desk's repo.
-for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
 import type { ReviewDeps } from "../src/desk.ts";
 import { deepGuide, deepSchema, gradeOf, stepsOf } from "../src/deep.ts";
 import { askDeep, strictSchema, type PrText } from "../src/review.ts";
