@@ -2166,6 +2166,14 @@ test("on Claude Code a server only your other agents have comes in for the run; 
     `executor needs signing in on Claude Code: run \`claude mcp add --transport http --scope user executor ${executor}\`, then \`claude\`, then /mcp (your OpenCode's sign-in doesn't carry over)`,
   );
   assert.equal(fake.calls(), 1, "it never started");
+
+  // Beside a claude.ai connector (your login's, so not strict), the lent one still comes in.
+  const both = runSync(t.desk.automations.set("mail", { ...mail, mcp: ["claude.ai Gmail", "tracker"] }, true));
+  assert.equal((await t.desk.automations.run(both, "now").p).error, null);
+  assert.ok(!fake.args(2).includes("--strict-mcp-config"));
+  assert.deepEqual(fake.mcp(2), {
+    mcpServers: { tracker: { type: "stdio", command: "tracker", args: ["--read"], env: { TRACKER_KEY: "k3y" } } },
+  });
 });
 
 test("an automation's notes carry a markdown body, an https link and its buttons; Open is the default, and only with a link", async (c) => {
