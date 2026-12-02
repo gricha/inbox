@@ -802,6 +802,16 @@ test("off in Settings, it reads nothing and shows nothing", posix, async (c) => 
   assert.equal(m.calls().length, calls, "no claude agents while it's off");
 });
 
+test("a poll that finds one already running leaves it running, so a third can't start beside it", posix, async (c) => {
+  const m = machine(c);
+  const t = await deskOn(c, m);
+  m.agents([{ id: "bg01", cwd: m.work, kind: "background", sessionId: S.bg, state: "failed" }]);
+  t.desk.sessions.polling = true;
+  await t.poll();
+  assert.equal(m.calls().length, 0, "no claude agents beside the running poll");
+  assert.equal(t.desk.sessions.polling, true);
+});
+
 test("a session's page reads its turns: yours, its words, its tool calls folded to one line each, and what it waits on", () => {
   const l = lines("aaaa-2", "/w");
   const ask = {

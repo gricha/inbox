@@ -998,9 +998,15 @@ export class Sessions {
 
   // One pass: what's live, then each session's last turn; the model reads only a turn that ended asking something new.
   poll(): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      if (this.polling || !this.on()) return;
+    return Effect.suspend((): Effect.Effect<void> => {
+      if (this.polling || !this.on()) return Effect.void;
       this.polling = true;
+      return this.pass();
+    });
+  }
+
+  private pass(): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
       this.polled = Date.now();
       // Without the list, no process can be told alive: nothing changes this pass.
       const rows = yield* claude(["agents", "--json", "--all"]).pipe(
