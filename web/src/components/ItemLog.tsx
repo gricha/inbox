@@ -6,6 +6,7 @@ import type { ActivityEvent, ItemDetail, PlacedEntry, PlacingRule } from "../../
 import { api, runUi } from "../api.ts";
 import { cls, eventText } from "../format.ts";
 import { useKeyed } from "../keyed.ts";
+import { TEXT_BOX } from "../keys.ts";
 import { logLine } from "../groups.ts";
 
 type Line = { at: string; key: string; placed?: PlacedEntry; event?: ActivityEvent };
@@ -55,7 +56,7 @@ export function ItemLog({
     const h = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const t = e.target instanceof HTMLElement ? e.target : document.body;
-      if (!t.closest("input, textarea, select, [contenteditable='true']")) back.current();
+      if (!t.closest(TEXT_BOX)) back.current();
     };
     window.addEventListener("keydown", h);
     return () => {

@@ -33,6 +33,7 @@ import {
 import { andMore } from "../../../src/stage.ts";
 import { api, runUi } from "../api.ts";
 import { useKeyed } from "../keyed.ts";
+import { TEXT_BOX } from "../keys.ts";
 import { RISK_BARS } from "../risk.ts";
 import { Signal } from "./RowIcons.tsx";
 import { age, byOf, cls, handoffLabel, MOD, modelName, sinceText, shortRef, when } from "../format.ts";
@@ -783,7 +784,7 @@ export function Review({
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const t = e.target instanceof HTMLElement ? e.target : document.body;
-    if (t.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (t.closest(TEXT_BOX)) return;
     if (document.querySelector("dialog[open]")) return; // an enlarged diagram closes first
     if (keysHeld()) {
       e.preventDefault();

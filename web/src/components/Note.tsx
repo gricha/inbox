@@ -5,6 +5,7 @@ import type { InboxSection, Note, NoteButton } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
 import { age, cls, factText, when } from "../format.ts";
 import { useKeyed, useKeyedLayout } from "../keyed.ts";
+import { TEXT_BOX } from "../keys.ts";
 import { remindTime, TIMES } from "../groups.ts";
 import { ChainButton, stepsOf, WaitingRows, type ChainCtx } from "./Chain.tsx";
 import { ProseBlocks } from "./Prose.tsx";
@@ -677,7 +678,7 @@ export function NotePage({
       if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || document.querySelector(".more-pop"))
         return;
       const t = e.target instanceof HTMLElement ? e.target : document.body;
-      if (!t.closest("input, textarea, select, [contenteditable='true']")) back.current();
+      if (!t.closest(TEXT_BOX)) back.current();
     };
     window.addEventListener("keydown", h);
     return () => {

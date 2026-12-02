@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { SESSION_KIND, type SessionAction, type SessionCard, type SessionTurn, type SessionView } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
 import { useKeyed, useKeyedLayout } from "../keyed.ts";
+import { TEXT_BOX } from "../keys.ts";
 import { age, cls } from "../format.ts";
 import { Prose } from "./Prose.tsx";
 import { KindIcon, RowFacts } from "./RowIcons.tsx";
@@ -249,7 +250,7 @@ export function SessionPage({ id, loads, now, ctx }: { id: string; loads: number
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const el = e.target instanceof HTMLElement ? e.target : document.body;
-    if (el.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (el.closest(TEXT_BOX)) return;
     ctx.back();
   };
   const keyRef = useRef(onKey);

@@ -31,6 +31,7 @@ import { holdKeys, keysHeld } from "./drafts.ts";
 import { adoptTheme, desktop, loadOmarchy, OmarchyAnswer, omarchyIs } from "./theme.ts";
 import { getStored, setStored } from "./storage.ts";
 import { useKeyed, useKeyedLayout } from "./keyed.ts";
+import { TEXT_BOX } from "./keys.ts";
 import { hasNoteEdit, useShown, withDrops, withNoteEdits, type Drop } from "./pending.ts";
 import {
   attachCommand,
@@ -1950,7 +1951,7 @@ export function App() {
   // part; then it goes back to the Inbox.
   const onKey = (e: KeyboardEvent) => {
     const t = e.target instanceof HTMLElement ? e.target : document.body;
-    if (t.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (t.closest(TEXT_BOX)) return;
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !menuAt) {
       if (stepRow(e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
       return;
@@ -2015,7 +2016,7 @@ export function App() {
       e.stopImmediatePropagation();
       return;
     }
-    const typing = e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable='true']");
+    const typing = e.target instanceof HTMLElement && !!e.target.closest(TEXT_BOX);
     // "/" puts you in the sidebar's search, as on GitHub, wherever you're not typing.
     if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) {
       const find = document.querySelector<HTMLInputElement>(".side-search .search-box input");
