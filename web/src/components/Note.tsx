@@ -88,21 +88,19 @@ export function NoteRow({ n, ctx, drag }: { n: Note; ctx: NoteCtx; drag?: RowDra
       {n.text}
     </span>
   );
+  const remind = n.remind_at ? `${later ? "Reminds you" : "Reminded you"} ${new Date(n.remind_at).toLocaleString()}` : undefined;
+  const who = n.remind_at ? `at ${when(n.remind_at)}` : n.stuck ? "the desk" : (n.from?.name ?? "by you");
   const by = (
-    <span
-      className="line-by"
-      title={n.remind_at ? `${later ? "Reminds you" : "Reminded you"} ${new Date(n.remind_at).toLocaleString()}` : undefined}
-    >
-      {n.remind_at ? `at ${when(n.remind_at)}` : n.stuck ? "the desk" : (n.from?.name ?? "by you")}
+    <span className="line-by" data-tip={remind}>
+      {who}
     </span>
   );
   const first = n.buttons?.[0];
   const cta = ctx.compact ? "c-cta" : "act line-cta line-reply";
-  const remind = n.remind_at ? `${later ? "Reminds you" : "Reminded you"} ${new Date(n.remind_at).toLocaleString()}` : undefined;
   const face = (
     <span className="line-by line-face" data-tip={remind}>
       {n.remind_at && <ClockIcon />}
-      <span className="sr">{n.remind_at ? `at ${when(n.remind_at)}` : n.stuck ? "the desk" : (n.from?.name ?? "by you")}</span>
+      <span className="sr">{who}</span>
     </span>
   );
   const ageEl = (
