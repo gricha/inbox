@@ -365,7 +365,7 @@ npm run qa:release            # the latest release; or -- v0.2.51, or -- path/to
 
 It installs that release as a QA copy at `~/.inbox-qa/Inbox.app`, with its own home and port (47833), beside your own app, which it never touches: a separate `DESK_HOME` gets its own window state, logs and single-instance lock. It checks what the CI job does, then waits for a first GitHub sync with no errors and opens an item's review. `QA_SHALLOW=1` skips the sync; `QA_HOME` and `QA_PORT` move the copy. The copy and its home stay, so you can open it again: `open -n --env DESK_HOME=$HOME/.inbox-qa --env DESK_PORT=47833 ~/.inbox-qa/Inbox.app`.
 
-**Updates.** The packaged app checks the latest release every 6 hours with your GitHub token (the repo is private). When there's a newer one, the sidebar's footer says so:
+**Updates.** The packaged app checks the latest release every 6 hours with your GitHub token. When there's a newer one, the sidebar's footer says so:
 
 - Where the app can install it (macOS, the Linux AppImage, the Windows installer) it downloads it unasked, then offers **Restart to update**: it quits and restarts into it. The download is kept across restarts of the app. What's in `~/.inbox` is untouched.
   - On macOS the app does it itself, since the ad-hoc signed build can't use the usual updater (`electron/mac-update.ts`): it downloads this Mac's `.dmg`, checks it against the checksum GitHub lists for it, keeps the new app beside the old one (`.Inbox.app.update`), and on the restart puts it where the old one was, deleting the old one.
