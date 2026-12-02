@@ -194,9 +194,10 @@ const CODEX_TOOLS =
   "- On this run you have the desk's read tools (inbox_list, inbox_item, inbox_overview, inbox_events, inbox_brief, inbox_merging) and nothing else: no shell, no gh, no web.";
 const CODEX_TOOLS_MCP = (mcp: readonly string[]) =>
   `- On this run you have the desk's read tools and the MCP servers ${mcp.join(", ")}, and nothing else: no shell, no gh, no web.`;
-// A Claude Code run's MCP: the servers of its --mcp-config, none when your login's connectors must load; the desk's server's name.
+// A Claude Code run's MCP: the servers of its --mcp-config, alone unless your login's connectors must load; the desk's server's name.
 interface Scoped {
   servers: Record<string, unknown> | null;
+  strict: boolean;
   desk: string | null;
 }
 // A run reads, never asks, and is refused the rest: these and whatever your own settings allow (your MCP servers' tools you
@@ -1117,7 +1118,7 @@ export class Automations {
             [...allow(scoped?.desk ?? this.serverName()), ...mcpAllow(a.mcp ?? [])].join(","),
             "--disallowedTools",
             secretsDeny(this.desk.home),
-            ...(file ? ["--strict-mcp-config", "--mcp-config", file] : []),
+            ...(file ? [...(scoped?.strict ? ["--strict-mcp-config"] : []), "--mcp-config", file] : []),
             "--json-schema",
             JSON.stringify(schemaFor(a)),
           ]);
@@ -1577,19 +1578,20 @@ export class Automations {
   // The --mcp-config of a run with MCP servers: the desk's and those it names, copied from your Claude Code's user-level
   // config, in a file of its own (their headers may hold tokens), so none other of yours loads. A claude.ai connector
   // ("claude.ai Gmail") comes only with your login, never in such a file: with one named, every server of yours loads and
-  // only the named ones' tools are allowed. One only another of your agents has comes from its config, for this run.
+  // only the named ones' tools are allowed. One only another of your agents has comes from its config, for this run, in
+  // the file either way.
   claudeMcp(names: readonly string[]): Effect.Effect<Scoped, McpServerMissing | McpServerNeedsLogin> {
     return Effect.gen({ self: this }, function* () {
       const servers = claudeServers();
       const connectors = names.filter((n) => n.startsWith("claude.ai "));
       const gone = names.filter((n) => !connectors.includes(n) && !Object.hasOwn(servers, n));
       const lent = Object.fromEntries((gone.length ? yield* borrow("claude-code", gone) : []).map((b) => [b.name, claudeEntry(b)]));
-      if (connectors.length) return { servers: null, desk: this.serverName() };
+      if (connectors.length) return { servers: gone.length ? lent : null, strict: false, desk: this.serverName() };
       const desk = this.serverName() ?? "inbox";
       const entry: unknown = this.serverName() ? servers[desk] : this.desk.mcpUrl && { type: "http", url: this.desk.mcpUrl };
       const own: [string, unknown][] = entry ? [[desk, entry]] : [];
       const picked = [...own, ...names.map((n): [string, unknown] => [n, servers[n] ?? lent[n]])];
-      return { servers: Object.fromEntries(picked), desk };
+      return { servers: Object.fromEntries(picked), strict: true, desk };
     });
   }
 
