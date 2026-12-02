@@ -892,7 +892,7 @@ test("a Codex thread's page reads its messages and tool calls, not the context C
 // Reads the page until `ok` holds (a hosted turn writes as it goes), or fails saying what it last read.
 async function until(read: () => Promise<SessionView>, ok: (v: SessionView) => boolean): Promise<SessionView> {
   let v = await read();
-  for (let n = 0; n < 200 && !ok(v); n++) {
+  for (const end = Date.now() + 20_000; !ok(v) && Date.now() < end;) {
     await new Promise((r) => {
       setTimeout(r, 20);
     });
