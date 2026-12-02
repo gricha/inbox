@@ -70,7 +70,7 @@ test("401, 402, 429, a 5xx and no answer are the model being down, in the owner'
     [401, "OpenRouter refused the decision model's key (401). Check it in Settings → Agent."],
     [
       402,
-      "OpenRouter says the decision model's key is out of credits (402). Add credits, or clear the key in Settings → Agent and Claude answers instead.",
+      "OpenRouter says the decision model's key is out of credits (402). Add credits, or clear the key in Settings → Agent and your agent answers instead.",
     ],
     [429, "OpenRouter is rate limiting the decision model (429)."],
   ] as const) {
