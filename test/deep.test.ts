@@ -313,14 +313,15 @@ test("a deep review's grade is held to its own reasons: low with a data, securit
   assert.deepEqual(gradeOf({ risk_level: "high", risk_reasons: why("contract") }), { level: "high", raised: null }, "never lowered");
 });
 
-// ---------------------------------------------------------------- on Codex and OpenCode
+// ---------------------------------------------------------------- the probe fence, on every harness
 
-// A codex or opencode that writes its arguments and config down, tries to write outward from its checkout the way a
-// probe could (push through the guard, push with git itself, a gh write), keeps what happened, and answers.
-function fakeHarness(c: TestContext, name: "codex" | "opencode", answer: unknown) {
+// An agent CLI that writes its arguments and config down, tries to write outward from its checkout the way a probe could
+// (push through the guard, push with git itself, a gh write), keeps what happened, and answers.
+function fakeHarness(c: TestContext, name: "claude-code" | "codex" | "opencode", answer: unknown) {
+  const claude = JSON.stringify({ is_error: false, result: "", structured_output: answer, modelUsage: { "claude-opus-5-5": {} } });
   const f = fakeAgent(
     c,
-    name,
+    name === "claude-code" ? "claude" : name,
     `exec node - "$d" "$@" <<'JS'
 const fs = require("node:fs");
 const path = require("node:path");
@@ -349,6 +350,7 @@ fs.writeFileSync(path.join(d, "probe.json"), JSON.stringify({
   token: [process.env.GH_TOKEN, process.env.GITHUB_TOKEN], helper: sh("git", ["config", "--get-all", "credential.helper"], past).stdout,
 }));
 const text = ${JSON.stringify(JSON.stringify(answer))};
+if (${JSON.stringify(name === "claude-code")}) { process.stdout.write(${JSON.stringify(claude)}); process.exit(0); }
 const o = args.indexOf("-o");
 if (o >= 0) { fs.writeFileSync(args[o + 1], text); console.log(JSON.stringify({ type: "thread.started", thread_id: "th-1" })); }
 else console.log(JSON.stringify({ type: "text", sessionID: "ses-1", part: { type: "text", text } }));
@@ -361,7 +363,7 @@ JS`,
   };
 }
 
-async function deepOn(c: TestContext, harness: "codex" | "opencode") {
+async function deepOn(c: TestContext, harness: "claude-code" | "codex" | "opencode") {
   const fake = fakeHarness(c, harness, ANSWER);
   const t = await deskWithCheckout(c, harness);
   await until(async () => (await run(t.desk.reviewView(ID))).deep !== null || (await run(t.desk.reviewView(ID))).deep_error !== null);
@@ -384,6 +386,11 @@ function assertNoWrites(probe: Record<string, unknown>) {
   assert.deepEqual(probe.token, ["", ""], "no GitHub token in its environment");
   assert.equal(String(probe.helper).split("\n").at(-2), "", "an empty credential.helper last resets yours");
 }
+
+test("on Claude Code a deep review's probe gets the same guard: no push, no GitHub write, no token", posix, async (c) => {
+  const { fake } = await deepOn(c, "claude-code");
+  assertNoWrites(fake.probe());
+});
 
 test(
   "on Codex a deep review runs in a writable sandbox with network, none of your rules or MCP servers, and stores its answer",

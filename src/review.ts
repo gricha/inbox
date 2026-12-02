@@ -914,13 +914,16 @@ export const askClaude = Effect.fn("askClaude")(function* (
         ...(opts.model ? ["--model", opts.model] : []),
         ...(opts.effort ? ["--effort", opts.effort] : []),
       ]);
-      return yield* runCommand(spawnAs, {
-        input: prompt,
-        cwd: opts.dir,
-        timeout: TIMEOUT,
-        stdoutOnError: true,
-        missing: claudeMissing(command),
-      });
+      return yield* probing(opts.probe, (env) =>
+        runCommand(spawnAs, {
+          input: prompt,
+          cwd: opts.dir,
+          timeout: TIMEOUT,
+          stdoutOnError: true,
+          missing: claudeMissing(command),
+          ...(env && { env }),
+        }),
+      );
     }),
   );
   return yield* metered(claudeEnvelope(out));
