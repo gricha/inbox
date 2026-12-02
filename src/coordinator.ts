@@ -10,7 +10,7 @@ import path from "node:path";
 import { Effect, Result, Schema } from "effect";
 import type { Core, Desk } from "./desk.ts";
 import { parse } from "smol-toml";
-import { borrow, claudeEntry, claudeJson, claudeServers } from "./agents.ts";
+import { borrow, claudeEntry, claudeJson, claudeServers, codexConfig } from "./agents.ts";
 import { kill, OWN_GROUP, track } from "./children.ts";
 import {
   ClaudeApiError,
@@ -1131,7 +1131,7 @@ export class Coordinator {
         catch: fsError("write", file),
       });
       const real = yield* Effect.try({ try: () => fs.realpathSync(dir), catch: fsError("realpath", dir) });
-      const config = path.join(process.env.CODEX_HOME?.trim() ? process.env.CODEX_HOME : path.join(os.homedir(), ".codex"), "config.toml");
+      const config = codexConfig();
       const read = Result.try({ try: () => parse(fs.readFileSync(config, "utf8")), catch: () => null });
       const projects = field(Result.getOrNull(read), "projects");
       const trust = (d: string) => field(field(projects, d), "trust_level") === "trusted";

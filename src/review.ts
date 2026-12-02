@@ -28,7 +28,7 @@ import {
   type CommandError,
   type FsError,
 } from "./errors.ts";
-import { borrow, DESK_NAMES, type Borrowed, type DriverId } from "./agents.ts";
+import { borrow, codexConfig, DESK_NAMES, type Borrowed, type DriverId } from "./agents.ts";
 
 import { BUDGETS, skillText, type OwnSkill } from "./connectors/github-review.ts";
 import { parseDiagram } from "./diagram.ts";
@@ -1577,12 +1577,11 @@ export function loggedIn(agent: DriverId): Effect.Effect<boolean> {
 
 // A provider of yours in Codex's config.toml (model_provider, as for OpenRouter) signs in with the key its env_key names,
 // which `codex login status` doesn't count: set in the desk's environment, that's logged in.
-function codexKeyed(env: NodeJS.ProcessEnv = process.env): boolean {
-  const file = path.join(env.CODEX_HOME?.trim() ? env.CODEX_HOME : path.join(os.homedir(), ".codex"), "config.toml");
-  const conf = Result.getOrNull(Result.try({ try: () => parseToml(fs.readFileSync(file, "utf8")), catch: () => null }));
+function codexKeyed(): boolean {
+  const conf = Result.getOrNull(Result.try({ try: () => parseToml(fs.readFileSync(codexConfig(), "utf8")), catch: () => null }));
   const provider = field(conf, "model_provider");
   const key = typeof provider === "string" ? field(field(field(conf, "model_providers"), provider), "env_key") : undefined;
-  return typeof key === "string" && !!env[key]?.trim();
+  return typeof key === "string" && !!process.env[key]?.trim();
 }
 
 // `opencode auth list`: "N credentials" it stores, then "N environment variables" of providers' keys it finds set.

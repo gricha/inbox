@@ -713,6 +713,22 @@ test("your Claude Code's servers are read where CLAUDE_CONFIG_DIR keeps them", (
   assert.deepEqual([view.config, view.servers.map((s) => s.name)], [join(dir, ".claude.json"), ["tracker"]]);
 });
 
+// Codex keeps config.toml in CODEX_HOME when it's set, as the coordinator's trust and the login check already read it.
+test("your Codex's servers are read where CODEX_HOME keeps them", (c) => {
+  const dir = join(home, "codex-elsewhere");
+  mkdirSync(dir);
+  write(join(".codex", "config.toml"), `[mcp_servers.home]\nurl = "https://home.example/mcp"\n`);
+  writeFileSync(join(dir, "config.toml"), `[mcp_servers.tracker]\nurl = "https://tracker.example/mcp"\n`);
+  const was = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = dir;
+  c.after(() => {
+    if (was === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = was;
+  });
+  const view = mcpServers("codex", MCP);
+  assert.deepEqual([view.config, view.servers.map((s) => s.name)], [join(dir, "config.toml"), ["tracker"]]);
+});
+
 // Every harness has a check: Codex's `mcp list --json` sign-in states, OpenCode's `mcp list` with its colors and box lines.
 test("MCP servers: Check connections runs Codex's and OpenCode's own lists too", posix, async () => {
   write(
