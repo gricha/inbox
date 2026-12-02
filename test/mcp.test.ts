@@ -194,7 +194,7 @@ test("inbox_overview", async () => {
   const r = await call("inbox_overview");
   assert.equal(r.isError, false);
   assert.match(r.text, /focus: 1 now, 1 today, 1 new/);
-  assert.match(r.text, /reviews "PRs to review": now 1 · today 1 · later 1 · fyi 1 · hidden 1 · cleared 1 · new 1/);
+  assert.match(r.text, /reviews "PRs to review": now 1 · today 1 · blocked 0 · later 1 · fyi 1 · hidden 1 · cleared 1 · new 1/);
   assert.equal(jsonBlock(r.text).me, "you");
 });
 
@@ -392,7 +392,7 @@ test("inbox_config: get, preview with moved titles fenced, save with the hash", 
   assert.equal(pv.isError, false);
   assert.match(
     pv.text,
-    /reviews "PRs to review": now 1 · today 1 · later 1 · fyi 1 · hidden 0 → now 0 · today 1 · later 1 · fyi 2 · hidden 0/,
+    /reviews "PRs to review": now 1 · today 1 · blocked 1 · later 1 · fyi 1 · hidden 0 → now 0 · today 1 · blocked 0 · later 1 · fyi 2 · hidden 0/,
   );
   assertFenced(pv.text.slice(pv.text.indexOf("Titles below")), "Flag provider client calls in unchecked paths");
   assert.match(pv.text, /getsentry\/seer#8949 now → fyi {2}Flag provider/);

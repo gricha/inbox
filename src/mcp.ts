@@ -208,7 +208,8 @@ const previewText = (api: DeskClient, draft: string) => Effect.map(api.previewCo
 function previewLines(r: PreviewResult): string {
   if (!r.boards.length)
     return [`${r.errors.length} error(s); nothing to preview`, ...r.errors.map((e) => `error ${e.path}: ${e.message}`)].join("\n");
-  const counts = (c: Record<string, number>) => `now ${c.now} · today ${c.today} · later ${c.later} · fyi ${c.fyi} · hidden ${c.hide}`;
+  const counts = (c: Record<string, number>) =>
+    `now ${c.now} · today ${c.today} · blocked ${c.blocked} · later ${c.later} · fyi ${c.fyi} · hidden ${c.hide}`;
   const lines = r.boards.flatMap((b) => [
     `${b.id} "${oneLine(b.name)}": ${b.before ? `${counts(b.before)} → ` : "new board: "}${counts(b.counts)}`,
     ...b.moved.map((m) => `  ${m.id} ${m.from ?? "new"} → ${m.to}  ${oneLine(m.title)}`),
@@ -231,7 +232,7 @@ function overviewLines(o: Overview): string {
     for (const b of s.boards) {
       const c = b.counts;
       lines.push(
-        `  ${b.id} "${b.name}": now ${c.now} · today ${c.today} · later ${c.later} · fyi ${c.fyi} · hidden ${c.hide} · cleared ${c.cleared} · new ${b.new}${b.error ? ` · error: ${b.error}` : ""}`,
+        `  ${b.id} "${b.name}": now ${c.now} · today ${c.today} · blocked ${c.blocked} · later ${c.later} · fyi ${c.fyi} · hidden ${c.hide} · cleared ${c.cleared} · new ${b.new}${b.error ? ` · error: ${b.error}` : ""}`,
       );
     }
   }

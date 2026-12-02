@@ -552,8 +552,8 @@ function route(api: FakeApi, method: string | undefined, url: URL, body: any): R
               {
                 id: "reviews",
                 name: "PRs to review",
-                counts: { now: 0, today: 1, later: 1, fyi: 2, hide: 0 },
-                before: { now: 1, today: 1, later: 1, fyi: 1, hide: 0 },
+                counts: { now: 0, today: 1, blocked: 0, later: 1, fyi: 2, hide: 0 },
+                before: { now: 1, today: 1, blocked: 1, later: 1, fyi: 1, hide: 0 },
                 moved: [{ id: CARDS.now.id, title: CARDS.now.title, from: "now", to: "fyi" }],
                 unfetched: [],
               },
