@@ -470,7 +470,7 @@ test("an old policy.md is left on disk and unread: the desk says so once, and ne
   await start();
   assert.deepEqual(
     logs.filter((l) => l.includes("policy.md")),
-    [`${policy} is no longer read: Claude sorts by your rules and their weights (Settings → GitHub → Searches and rules)`],
+    [`${policy} is no longer read: your agent sorts by your rules and their weights (Settings → GitHub → Searches and rules)`],
   );
   assert.equal(fs.readFileSync(policy, "utf8"), "Everything is today.", "the owner's file stays");
 });

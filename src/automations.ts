@@ -1506,7 +1506,7 @@ export class Automations {
             Effect.sync(() => {
               report(e, "automation", a.id);
               this.desk.log(`automation ${a.id}: couldn't ask again about a held note: ${e.message}`);
-              if (this.desk.mayNotify()) this.desk.notify(`${a.name}: couldn't ask Claude again`, e.message.split("\n")[0] ?? "");
+              if (this.desk.mayNotify()) this.desk.notify(`${a.name}: couldn't ask your agent again`, e.message.split("\n")[0] ?? "");
             }),
           ),
         );

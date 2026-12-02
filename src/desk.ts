@@ -892,7 +892,7 @@ export class Desk {
     const file = path.join(this.home, "policy.md");
     if (this.store.get("policy_md_noted") !== null || !fs.existsSync(file)) return;
     this.store.set("policy_md_noted", new Date().toISOString());
-    this.log(`${file} is no longer read: Claude sorts by your rules and their weights (Settings → GitHub → Searches and rules)`);
+    this.log(`${file} is no longer read: your agent sorts by your rules and their weights (Settings → GitHub → Searches and rules)`);
   }
 
   // ---------------------------------------------------------------- settings
