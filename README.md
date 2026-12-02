@@ -63,7 +63,7 @@ The sidebar has four pages, plus **Ask your agent** and **Settings** in its foot
 - **Blocked**: your PRs that can't move yet, such as one that needs another PR merged first, or one waiting on reviewers. Each says what it waits on, down the chain. It comes back to your Inbox when that changes.
 - **Merging**: your PRs the coordinator is getting merged, each with what it waits on and the coordinator's latest note. Merged ones stay for 3 days. **Back to desk** takes one back.
 - **Archive**: what's done (by you, or resolved by GitHub: merged, closed, approved), then what you snoozed or muted and what your rules hid.
-- **Settings** (⌘, in the app), in two groups. App: Inbox and notifications, Automations (your automations and urgency), Agent, Usage (what its model calls would cost at API prices), This device (theme, shortcut, menu bar count), Network (Tailscale to use it from your other devices; the local network to read it there with a token), then Integrations: GitHub (account, searches and rules, the AI review, its automations) and Sessions. Changes save as you go.
+- **Settings** (⌘, in the app), in two groups. App: Inbox and notifications, Automations (your automations and urgency), Agent, Usage (what its model calls would cost at API prices), This device (theme, shortcut, menu bar count), Network (Tailscale to use it from your other devices; the local network to read it there with a token), then Integrations: GitHub (account, searches and rules, the AI review, its automations), Sessions and MCP servers. Changes save as you go.
 
 Everything is a click. A row opens its review (an issue opens in place). Right-click a row for Done, Snooze, Move to another section, Close on GitHub, Show log, Copy link and Copy GitHub link. Platform keys still work: Esc goes back, ⌘↵ sends what you wrote, ⌘S saves an editor, Tab moves between controls.
 
@@ -227,7 +227,7 @@ With it off, the coordinator uses your own Claude Code permissions, so allow `gi
 
 **The deny list.** The coordinator reads CI logs and comments anyone can write. So the desk writes a deny list into `~/.inbox/coordinator/.claude/settings.json` that blocks what would let injected text post or rewrite as you: `gh pr` comment, review, ready, edit, close, reopen and create; `gh issue` comment, edit, close, reopen and create; all of `gh api`, and force pushes (not `--force-with-lease`). The desk adds missing rules and keeps the rest of that file.
 
-**Talk to it.** **Ask your agent** in the sidebar opens a chat about what you're looking at: in a PR's review, the PR and the spot you were on (a conversation, a thread, or lines you picked with `+`). It acts with the desk's tools. On your own open PR it can push a change you ask for (never forced or merged). On someone else's it answers with a suggestion and never pushes or posts. It replies in the chat and as a notification. More: [docs/ui.md → Asking your agent](docs/ui.md#asking-your-agent).
+**Talk to it.** **Ask your agent** in the sidebar opens a chat about what you're looking at: in a PR's review, the PR and the spot you were on (a conversation, a thread, or lines you picked with `+`). It acts with the desk's tools. On your own open PR it can push a change you ask for (never forced or merged). On someone else's it answers with a suggestion and never posts, and pushes only once you press **Allow pushes to this PR**. Each PR, issue or note you ask about gets a session of its own. It replies in the chat and as a notification. More: [docs/ui.md → Asking your agent](docs/ui.md#asking-your-agent).
 
 To watch it:
 
