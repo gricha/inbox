@@ -1,6 +1,6 @@
 // The judge: Claude sorts everything the rules placed, weighing every signal about each item (each rule that matches it with
 // its weight, an automation's sort, the criteria's yeses), with where the first rule put it as its hint and a hard rule's
-// floor as a bound. Its own instructions are fixed here. Like the AI review it runs with no tools, no MCP and an empty directory.
+// floor as a bound. Its own instructions are fixed here. It runs with no tools, no MCP and an empty directory.
 import { createHash, randomBytes } from "node:crypto";
 import { as } from "./usage.ts";
 import { Effect, Schema, type Fiber } from "effect";
