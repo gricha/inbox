@@ -287,9 +287,10 @@ Esc goes back to the page it was opened from. A review has no page head: its own
 
 - The title first, 10px of air over it; under it its metadata on one line, 10px of air under that: the ref, the author with their picture ("by you" on yours; a bot's PR opened for someone "by dana via sentry-junior", with dana's picture when a login, "by you via sentry-junior" on yours; unknown, "by sentry-junior (bot)"), then the AI review's verdict as a tag, a rounded rectangle filled with the colour of how much it asks of you, as risk is ("Look closely" red, "Skim it" amber, "Skip it" green, its words in the sheet's colour; the model and time in its tooltip). A review of an earlier commit isn't shown anywhere (header, AI review, Status): the new one's state stands in its place. A stack's place is the sidebar's (Stack), not the header's.
 - How big it is and who reviews it are the sidebar's (Status, Reviewers).
-- Nothing else: why it's on the desk is the row's; CI, the review state, a conflict and what it blocks are the sidebar's.
+- Nothing else: why it's on the desk is the row's (but a hand-back's, below); CI, the review state, a conflict and what it blocks are the sidebar's.
 - A resolved PR says so under the title: "Resolved: merged by li-wei · 2h".
 - Your PR in Merging says "Merging", with what it waits on and your agent's latest note.
+- Your PR handed back says "Handed back 2h ago:" and why (the coordinator's words, or the desk's), the time in its tooltip.
 - Your own PR with no AI review shows the first paragraph of its description under the title.
 - Problems are coloured words; pencil once the PR is sorted away, resolved, or calm in Merging.
 
