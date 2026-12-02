@@ -987,7 +987,7 @@ export class Automations {
         seen.add(x.ref);
         run.items.push(yield* this.apply(a, x));
       }
-      const left = asked.length - seen.size;
+      const left = asked.length - seen.size - gone.length;
       const n = (k: number) => `${k} ${k === 1 ? "item" : "items"}`;
       run.summary = `Asked ${by} about ${n(asked.length)}${left ? `; it left ${left} as ${left === 1 ? "it is" : "they are"}` : ""}.`;
       if (fresh.length > ITEMS_MAX)

@@ -1364,6 +1364,10 @@ test("with a decision model's key, a question goes to it instead of Claude: one 
     [card("acme/api#4").why, card("acme/api#7").bucket, card("acme/api#5").placed_by ?? null],
     ["Team pings: the decision model's answer (91% sure)", "today", null],
   );
+  // An item that left the desk is said once, as skipped, not also as one it left as it is.
+  const skipped = { ...run, items: [], summary: "" };
+  await runFx(t.desk.automations.byAsking(a, skipped, ["acme/api#4", "acme/gone#9"]));
+  assert.equal(skipped.summary, "Asked typesafe/jev-1.14 about 2 items. (acme/gone#9 left the desk during the run, so it was skipped.)");
 
   // One thing it may do: a yes or no question, the probability of yes.
   const noise = "A ping to my whole team that isn't about the loader is noise.";
