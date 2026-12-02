@@ -2296,6 +2296,7 @@ export function App() {
       />
     );
 
+  const headless = route.name === "review" || route.name === "note";
   return (
     <div className="app">
       <Sidebar
@@ -2326,9 +2327,9 @@ export function App() {
           {besideRows}
         </Beside>
       )}
-      {/* A review has no head of its own: Esc, the list beside it and the sidebar are its ways back. */}
-      <div className={cls("col", route.name === "review" && "headless")}>
-        {route.name !== "review" && (
+      {/* A review or a note has no head of its own: its bar is it; Esc, the list beside it and the sidebar are its ways back. */}
+      <div className={cls("col", headless && "headless")}>
+        {!headless && (
           <PageHead
             route={route}
             from={reviewFrom}

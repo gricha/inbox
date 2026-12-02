@@ -1163,9 +1163,16 @@ const SHOTS: Shot[] = [
       if (!(await card.locator(".nc-from svg.brand").count())) failures.push("queue-note-card: opened, it doesn't show Gmail's logo");
       if (await card.locator(".prose a, .prose img").count()) failures.push("queue-note-card: its body has a live link or an image");
       if (!(await card.locator(".prose b", { hasText: "$1,200 deposit" }).count())) failures.push("queue-note-card: no markdown");
-      const acts = (await card.locator(".note-page-acts .act, .note-page-acts .nt-pick").allTextContents()).map((x) => x.trim());
-      if (acts.join("|") !== "Open in Gmail|Draft a reply|Ask your agent|Snooze|FYI|Mark as done")
+      const acts = (await card.locator(".note-page-acts .act").allTextContents()).map((x) => x.trim());
+      if (acts.join("|") !== "Open in Gmail|Draft a reply|Ask your agent")
         failures.push(`queue-note-card: its buttons read ${JSON.stringify(acts)}`);
+      const bar = (await card.locator(".note-bar .rv-actions .act, .note-bar .rv-actions .nt-pick").allTextContents()).map((x) => x.trim());
+      if (bar.join("|") !== "Snooze|FYI|Mark as done") failures.push(`queue-note-card: its bar reads ${JSON.stringify(bar)}`);
+      const mids = await card
+        .locator(".note-bar .nc-from, .note-bar .rv-actions")
+        .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+      if (mids.length !== 2 || Math.abs(mids[0]! - mids[1]!) > 2)
+        failures.push(`queue-note-card: its source and its actions aren't on one line (${mids.join(", ")})`);
       const href = await card.locator("a.act").getAttribute("href");
       if (!href?.startsWith("https://mail.google.com/")) failures.push(`queue-note-card: Open goes to ${href}`);
       if (page.viewportSize()!.width >= 1160 && !(await page.locator('.beside .line.sel[data-id="note:n4"]').count()))
