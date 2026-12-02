@@ -1,6 +1,7 @@
 import type { Attribution, InflightRow, Item, Preflight, Stage, Standing, Standings } from "./types.ts";
 
-// Only a collaborator's approval counts (the coordinator merges on it); anyone's change request holds the PR.
+// Each reviewer's latest verdict stands. Only a collaborator's approval counts (the coordinator merges on it); anyone's change
+// request holds the PR.
 export function verdicts(it: Item, self: string): { approved_by: string[]; changes_by: string[] } {
   const me = self.toLowerCase();
   const latest = new Map<string, Item["reviews"][number]>();
@@ -8,11 +9,14 @@ export function verdicts(it: Item, self: string): { approved_by: string[]; chang
     if (
       !r.author_bot &&
       r.author.toLowerCase() !== me &&
-      (r.state === "changes_requested" || r.state === "dismissed" || (r.state === "approved" && r.trusted))
+      (r.state === "changes_requested" || r.state === "dismissed" || r.state === "approved")
     )
       latest.set(r.author.toLowerCase(), r);
-  const by = (state: string) => [...latest.values()].filter((r) => r.state === state).map((r) => r.author);
-  return { approved_by: by("approved"), changes_by: by("changes_requested") };
+  const all = [...latest.values()];
+  return {
+    approved_by: all.filter((r) => r.state === "approved" && r.trusted).map((r) => r.author),
+    changes_by: all.filter((r) => r.state === "changes_requested").map((r) => r.author),
+  };
 }
 
 // Approved as the desk says it: a collaborator approved, nobody asks for changes, and GitHub wants no other approval.
