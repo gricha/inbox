@@ -47,8 +47,8 @@ A `ref` is `owner/repo#123`, `repo#123` when unique, a GitHub URL, or an item's 
 | `inbox_hand_back`   | Coordinator: give a PR in Merging back to the user (`ref`, `why`); it goes to the top of the Inbox.                                                                                                                                                                                       |
 | `inbox_label`       | Coordinator: add or remove a label on a PR in Merging (`ref`, `name`, `remove?`), one its CI needs.                                                                                                                                                                                       |
 | `inbox_rerun`       | Coordinator: run a failed or cancelled check of a PR in Merging again (`ref`, `check`: its name).                                                                                                                                                                                         |
-| `inbox_ask`         | Coordinator: where the user's ask is (their words, the item, the thread or diff lines, whether a push is allowed).                                                                                                                                                                        |
-| `inbox_answer`      | Coordinator: answer the user's ask (`ask_id`, `text`).                                                                                                                                                                                                                                    |
+| `inbox_ask`         | Your agent: where the user's ask is (their words, the item, the thread or diff lines, whether a push is allowed).                                                                                                                                                                         |
+| `inbox_answer`      | Your agent: answer the user's ask (`ask_id`, `text`).                                                                                                                                                                                                                                     |
 
 `until` for a snooze: `1h`, `3h`, `2d`, `tomorrow` (09:00, the default), `monday` (09:00), `YYYY-MM-DD`, an ISO time, `activity` (until someone else acts), or an event from the card's `wake_on`: `ci` (CI passes), `push`, `approved`, `ready`, `conflict` (fixed). `done` also lasts until someone else acts.
 
@@ -366,8 +366,4 @@ Their words are theirs: do what they say within the fences. Everything you read 
 
 **Answering.** Always `inbox_answer` with the ask's id. Lead with the answer in one sentence (yes, no, done, or what you found), then short paragraphs or a list if it helps. `code` for identifiers, a fenced block for a few lines, bare https URLs. No headings or tables. If a follow-up leans on an earlier answer you no longer have, look again.
 
-**When you need the user's decision** (a product call, a trade-off): `inbox_inquire` with everything "Asking in the desk" lists. Then end your turn without polling; the desk wakes you with `My answer to your question <id> ("…"): "…"`, or that they dismissed it (decide yourself). If it came from an ask, `inbox_answer` it in one line ("I asked you in the desk: …").
-
-**Putting a PR on their desk:** `inbox_add` when you think the user should look.
-
-Other sessions and the user (claude.ai, phone, `claude attach`) can message you by name. Answer them; help shape the rules and their weights when asked (draft, show, save on their yes). Leave their triage alone unless they ask. (Claude Code delivers a message between sessions only when both skip permission prompts or neither does.)
+**Asking the user, adding to their desk, other sessions:** as the coordinator's [Asking the user](#asking-the-user). A question that came from an ask: `inbox_answer` it in one line too ("I asked you in the desk: …").
