@@ -12,6 +12,7 @@ import type { AiReview, Card } from "../src/types.ts";
 import { myPr, setup } from "./helpers/desk.ts";
 import { posix } from "./helpers/platform.ts";
 import { run } from "./helpers/run.ts";
+import { until } from "./helpers/wait.ts";
 
 const ID = "acme/web#5";
 const FILES = [
@@ -187,10 +188,7 @@ process.stdin.on("end", () => fs.writeFileSync(${JSON.stringify(path.join(t.code
   await run(t.desk.sync());
   await run(t.desk.aiReview(ID));
   const file = path.join(t.code, "told.json");
-  for (let i = 0; i < 200 && !fs.existsSync(file); i++)
-    await new Promise((r) => {
-      setTimeout(r, 25);
-    });
+  await until(() => fs.existsSync(file), "codex never ran");
   const told: { args: string[]; cwd: string; input: string } = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.deepEqual(told.args, ["exec", "resume", "s-1", "-"]);
   assert.equal(fs.realpathSync(told.cwd), fs.realpathSync(t.code));

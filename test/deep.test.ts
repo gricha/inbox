@@ -17,6 +17,7 @@ import { reviewAsk, setup } from "./helpers/desk.ts";
 import { fakeAgent } from "./helpers/fake-agent.ts";
 import { posix } from "./helpers/platform.ts";
 import { run } from "./helpers/run.ts";
+import { until } from "./helpers/wait.ts";
 
 const ID = "acme/api#1";
 const ANSWER = {
@@ -119,16 +120,6 @@ async function deskWithCheckout(c: TestContext, harness = "claude-code") {
   await run(t.desk.sync());
   return { ...t, code, removed: () => removed };
 }
-
-const until = async (ok: () => Promise<boolean>) => {
-  for (let i = 0; i < 400; i++) {
-    if (await ok()) return;
-    await new Promise((r) => {
-      setTimeout(r, 25);
-    });
-  }
-  assert.fail("timed out waiting");
-};
 
 test("a deep review answers at once, runs on in the PR's checkout, and keeps what it found with the commit it read", posix, async (c) => {
   const fake = fakeClaude(c, ANSWER);
