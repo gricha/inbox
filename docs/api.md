@@ -89,7 +89,7 @@ Nothing of yours is overwritten or removed. `note` says what was picked and why 
 
 ## MCP tools
 
-The same tools over HTTP and stdio. Results are text, and most end with a JSON block. Errors come back as a tool result with `isError: true` and the API's message (`no item "nope#1" on the desk`, or `"sentry#1" matches 2 items — candidates: …`). Over stdio, a desk that isn't running gives `desk is not running — start it with: inbox serve`. No tool writes to GitHub but `inbox_label` and `inbox_rerun`, the coordinator's, only on a PR in Merging.
+The same tools over HTTP and stdio. Results are text, and most end with a JSON block. Errors come back as a tool result with `isError: true` and the API's message (`no item "nope#1" on the desk`, or `"sentry#1" matches 2 items — candidates: …`). Over stdio, a desk that isn't running gives `desk is not running — start it with: inbox serve`.
 
 **`ref`** is any of:
 
@@ -2004,7 +2004,7 @@ The desk decides which GitHub actions an item offers (`Desk.actions()`, `actions
   | `closePullRequest`, `convertPullRequestToDraft`, `markPullRequestReadyForReview`, `mergePullRequest` (with `expectedHeadOid`), `reopenPullRequest`, `addPullRequestReview(event: REQUEST_CHANGES)`, `closeIssue` | `POST /api/github`, only when the card offers it ([The More menu](#the-more-menu))               |
   | the REST `POST …/issues/:n/labels`, `DELETE …/labels/:name`; `POST …/actions/jobs/:id/rerun`, `POST …/check-runs/:id/rerequest` (`REST_ALLOWED`)                                                                 | `POST /api/inflight/:id/label`, `/rerun` (`inbox_label`, `inbox_rerun`), only on a PR in Merging |
 
-  These routes but the last only take a request the browser marks `Sec-Fetch-Site: same-origin` that also carries the desk's own `Origin`. The desk's page sends both; MCP clients and the CLI send neither, so curl or an agent's shell gets 403. That's a speed bump against a shell that forges headers, not a wall. The module reads its own token, logs every write, and the desk records it in the action log (undo can't reach it). No MCP tool and no CLI command calls it but the coordinator's `inbox_label` and `inbox_rerun`: a label on or off, a check run again, never text. Hand off for merge, Back to desk, notes and hand-backs write nothing.
+  These routes but the last only take a request the browser marks `Sec-Fetch-Site: same-origin` that also carries the desk's own `Origin`. The desk's page sends both; MCP clients and the CLI send neither, so curl or an agent's shell gets 403. That's a speed bump against a shell that forges headers, not a wall. The module reads its own token, logs every write, and the desk records it in the action log (undo can't reach it). No CLI command calls it, and no MCP tool but `inbox_label` and `inbox_rerun`. Hand off for merge, Back to desk, notes and hand-backs write nothing.
 
   Everything else is read only: the GitHub client runs GraphQL queries and refuses any document containing `mutation`, REST GETs for the notifications feed (it refuses any other method, so it can't mark a thread read), and `gh api` GETs for a PR's files and description. Done, snooze, mute and pin are local state in `desk.db`.
 
