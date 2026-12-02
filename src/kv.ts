@@ -47,7 +47,7 @@ export interface Merging {
   handback?: { reason: string; at: string };
   note?: { text: string; at: string };
   rebase?: string; // when the desk gave it to the coordinator to rebase, ready to merge but for a conflict
-  back?: string; // when you brought it back with b
+  back?: string; // when you brought it back with Back to desk
 }
 
 export const arrayOf = <S extends Schema.Top>(s: S) => Schema.mutable(Schema.Array(s));
@@ -293,7 +293,6 @@ export const AskSchema = schemaOf<Ask>()(
   }),
 );
 const InquiryOptionSchema = Schema.Struct({ answer: Schema.String, next: Schema.String });
-// Questions asked before options said what follows had plain options and no links.
 // A recommendation by what it does; one stored in a shape none of them has reads as absent, and its question with it.
 const recommended = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({
@@ -317,6 +316,7 @@ export const KeptInquirySchema = Schema.Struct({
   from: Schema.String,
   question: Schema.String,
   context: Schema.String,
+  // Questions asked before options said what follows had plain options and no links.
   options: arrayOf(Schema.Union([Schema.String, InquiryOptionSchema])),
   links: opt(arrayOf(Schema.Struct({ label: Schema.String, url: Schema.String }))),
   item_id: Schema.NullOr(Schema.String),

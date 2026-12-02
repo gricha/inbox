@@ -125,11 +125,11 @@ export class Store {
       CREATE INDEX IF NOT EXISTS placements_item ON placements (item_id, seq);
       -- Your other devices paired over Tailscale (src/remote.ts): a token's sha256, never the token.
       CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT);
-      -- The desk-run coordinator's log, no longer written; the events.agent migration below still reads it.
       -- What each model call would cost at API prices, by kind of work and model (src/usage.ts).
       CREATE TABLE IF NOT EXISTS usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, call TEXT NOT NULL, work TEXT NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cost REAL);
       CREATE INDEX IF NOT EXISTS usage_at ON usage (at);
       CREATE UNIQUE INDEX IF NOT EXISTS usage_call ON usage (call, model);
+      -- The desk-run coordinator's log, no longer written; the events.agent migration below still reads it.
       CREATE TABLE IF NOT EXISTS coordinator_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, run INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, item_id TEXT, action TEXT, bucket TEXT, undo_seq INTEGER);
     `);
     const columns = (table: string) =>

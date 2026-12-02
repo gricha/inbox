@@ -1,5 +1,5 @@
 // What GitHub comes with: automations a stranger's desk runs from its first sync, with no config. Generic only: no person,
-// repo or topic. Rules (no model) are on; what needs a model is off until you switch it on. None of them can lift what
+// repo or topic. Most rules (no model) are on; what needs a model is off until you switch it on. None of them can lift what
 // holds an item for you: a direct ask of you by name keeps its hard Now floor (and none of them asks it), your pin and a
 // hand-back stay where they are.
 import type { BuiltInAutomation } from "../types.ts";
