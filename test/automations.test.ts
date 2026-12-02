@@ -2203,8 +2203,14 @@ test("an automation's notes carry a markdown body, an https link and its buttons
   const gmail = "https://mail.google.com/mail/?authuser=me@example.com#all/t1";
   fake.answer("Two need you.", [], {
     notes: [
-      { key: "t1", text: "Dana: invoice to approve", body: "**Due** Friday, $1,200.\n\n<img src=x>", url: gmail },
-      { key: "t2", text: "Bank: card declined", url: "javascript:alert(1)" },
+      {
+        key: "t1",
+        text: "Dana: invoice to approve",
+        body: "**Due** Friday, $1,200.\n\n<img src=x>",
+        original: "\n Hi,\n\nThe invoice is attached.\n\nDana \n",
+        url: gmail,
+      },
+      { key: "t2", text: "Bank: card declined", url: "javascript:alert(1)", original: "x".repeat(25_000) },
       { key: "t3", text: "Login from a new device", url: "https://user:pw@evil.example/" },
     ],
   });
@@ -2218,9 +2224,11 @@ test("an automation's notes carry a markdown body, an https link and its buttons
     reminded_at: null,
     from: { id: "mail", name: "Mail" },
     body: "**Due** Friday, $1,200.\n\n<img src=x>",
+    original: "Hi,\n\nThe invoice is attached.\n\nDana",
     url: gmail,
     buttons: a.buttons,
   });
+  assert.equal(n2!.original?.length, 20_000);
   // A link that isn't plain https is dropped, and Open with it: the rest of the note stays.
   assert.deepEqual([n2!.url, n2!.buttons], [undefined, [a.buttons?.[1]]]);
   assert.equal(n3!.url, undefined, "no login in a link");
@@ -2239,8 +2247,11 @@ test("an automation's notes carry a markdown body, an https link and its buttons
   const schema = JSON.parse(fake.args(2)[fake.args(2).indexOf("--json-schema") + 1]!) as {
     properties: { notes: { items: { properties: object } } };
   };
-  assert.deepEqual(Object.keys(schema.properties.notes.items.properties), ["key", "text", "body", "url", "urgent", "icon"]);
-  assert.match(fake.stdin(2), /a short markdown body with what I'd want before opening it, its https url/);
+  assert.deepEqual(Object.keys(schema.properties.notes.items.properties), ["key", "text", "body", "original", "url", "urgent", "icon"]);
+  assert.match(
+    fake.stdin(2),
+    /a short markdown body with what I'd want before opening it, when it's about a message or document its original as plain text \(quoted replies and signatures trimmed\), its https url/,
+  );
 });
 
 test("a note's icon is a Lucide name or brand:<Simple Icons slug>; one neither pack has is refused or dropped; a note without one shows its automation's as it is now", async (c) => {

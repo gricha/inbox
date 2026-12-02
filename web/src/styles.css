@@ -4768,8 +4768,27 @@ a.c-cta {
 /* An automation's note as a page: its head as a review's, then what it read, then its actions in one row. */
 .note-page > .nc-facts,
 .note-page > .prose,
+.note-page > .nc-original,
 .note-page > .note-page-acts {
   padding: 0 12px;
+}
+
+/* The message or document a note is about, as its run read it: folded under the body, plain text as it came. */
+.nc-original summary {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.nc-original p {
+  margin: 8px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--rule);
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .note-page-acts {

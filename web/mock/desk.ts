@@ -2813,6 +2813,8 @@ const ALL_NOTES: Note[] = [
     section: "fyi",
     from: { id: "personal-gmail", name: "Important personal email" },
     body: "Dana asks you to confirm the **$1,200 deposit** for the Oct 18 venue by **tomorrow, 5pm**, or the hold lapses.\n\n- Reply to confirm, or call her at the number in the thread\n- The invoice is attached: https://example.com/invoice.pdf",
+    original:
+      "Hi,\n\nJust a heads-up: the Harbor Room is still on hold for Oct 18, but the venue needs the $1,200 deposit confirmed by tomorrow at 5pm or they'll release the date.\n\nCan you reply to confirm? If it's easier, call me at 555-0142 and I'll sort it with them.\n\nInvoice: https://example.com/invoice.pdf\n\nThanks,\nDana",
     url: "https://mail.google.com/mail/?authuser=me@example.com#all/18c2f0a7d1",
     buttons: [
       { label: "Open in Gmail", do: "open" },

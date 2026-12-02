@@ -5280,6 +5280,7 @@ export class Desk {
     b: {
       text: string;
       body?: string;
+      original?: string;
       url?: string;
       section?: InboxSection;
       buttons?: NoteButton[];
@@ -5296,6 +5297,7 @@ export class Desk {
       ...(b.section && b.section !== "standard" && { section: b.section }),
       from,
       ...(b.body && { body: b.body }),
+      ...(b.original && { original: b.original }),
       ...(b.url && { url: b.url }),
       ...(b.buttons?.length && { buttons: b.buttons }),
       ...(b.icon && { icon: b.icon }),
@@ -5326,6 +5328,7 @@ export class Desk {
     return {
       text: n.text,
       ...(n.body && { body: n.body }),
+      ...(n.original && { original: n.original }),
       ...(n.url && { url: n.url }),
       ...(n.from && { from: n.from }),
       ...(n.fields && { fields: n.fields }),
