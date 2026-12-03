@@ -526,7 +526,7 @@ No tabs. In Settings the sidebar lists its parts in place of the pages, under **
 - Urgent from a score of (8), FYI up to a score of (3).
 - Open the next item after you act in a review (off): Approve, Done and the like open the item after it, as ⌘] would.
 - Notify me when something needs me.
-- Quiet hours: two times (in this computer's 12- or 24-hour clock) and a switch. Off saves `""` and greys the times, keeping them; on saves `19:00-09:00`. A time saves when you leave its field. The row greys while notifications are off.
+- Quiet hours: two times (in this computer's 12- or 24-hour clock) and a switch. Off saves `""` and greys the times, keeping them; on saves `19:00-09:00`. A time saves when you leave its field. The row greys while notifications are off. Receipts (your agent answering an ask, a PR you handed off merging or closing) that come in quiet hours wait for them to end, then come as one notification ("While you were away").
 
 ### Agent
 

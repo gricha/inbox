@@ -357,7 +357,7 @@ export const SETTINGS = [
     label: "Notify me when something needs me",
     type: "boolean",
     default: true,
-    help: "New Inbox items, agents' questions, your agent's answers, automations' results, an answer of yours nobody picked up.",
+    help: "New Inbox items, agents' questions, your agent's answers, handed-off PRs merging, automations' results, unread answers.",
   },
   {
     key: "notify.quiet",
@@ -368,7 +368,7 @@ export const SETTINGS = [
     placeholder: "19:00-09:00",
     pattern: "^([01]?\\d|2[0-3]):[0-5]\\d-([01]?\\d|2[0-3]):[0-5]\\d$",
     pattern_hint: "like 19:00-09:00",
-    help: "No notifications between these times, every day, in this computer's time.",
+    help: "No notifications between these times, in this computer's time. Your agent's answers and merges wait until they end.",
   },
   {
     key: "app.hotkey",

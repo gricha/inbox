@@ -260,6 +260,7 @@ const ITEM_ACTIVITY = 8;
 const NO_CONTEXT: Context = { me: "", teams: [], affinity: {}, repo_prs: {}, orgs: {}, refreshed_at: "" };
 // What a note's undo puts back: the note as it was, and the chain step it was.
 const NoteUndoSchema = Schema.Struct({ note: NoteSchema, after: arrayOf(Schema.String) });
+const HeldReceiptsSchema = arrayOf(Schema.Struct({ title: Schema.String, body: Schema.String }));
 const dropPlace = (n: Note): Note => {
   const { place: _, ...rest } = n;
   return rest;
@@ -824,6 +825,27 @@ export class Desk {
 
   mayNotify(): boolean {
     return this.settings["notify.enabled"] && !inQuietHours(this.settings["notify.quiet"], this.now());
+  }
+
+  // Word that what you left to your agent or the desk is done. In quiet hours it waits for them to end instead of being lost.
+  receipt(title: string, body: string): void {
+    if (!this.settings["notify.enabled"]) return;
+    if (this.mayNotify()) this.notify(title, body);
+    else this.store.set("held_receipts", [...this.heldReceipts(), { title, body }]);
+  }
+
+  heldReceipts(): ReadonlyArray<{ title: string; body: string }> {
+    return this.store.read("held_receipts", HeldReceiptsSchema) ?? [];
+  }
+
+  // Quiet hours over: what finished meanwhile, in one notification.
+  sendHeld(): void {
+    const held = this.heldReceipts();
+    if (!held.length || !this.mayNotify()) return;
+    this.store.unset("held_receipts");
+    const [only] = held;
+    if (held.length === 1 && only) this.notify(only.title, only.body);
+    else this.notify("While you were away", held.map((h) => `${h.title}: ${h.body}`).join("\n"));
   }
 
   changed(): void {
@@ -1448,6 +1470,11 @@ export class Desk {
     this.store.addActivity(events.map((e) => ({ ...e, source })));
     for (const wake of this.waiters) wake();
     for (const e of events) {
+      // A PR you handed off for merge landing, or closing, is its receipt. Not one the desk only gave it to rebase.
+      if ((e.kind === "merged" || e.kind === "closed") && this.store.state(e.item_id).inflight_at && !this.merging(e.item_id).rebase) {
+        const it = this.store.itemsById([e.item_id]).get(e.item_id);
+        if (it) this.receipt(e.kind === "merged" ? "Merged" : "Closed without merging", `${shortRef(it)} \u00b7 ${it.title}`);
+      }
       const what = wakeFor(e);
       if (what && this.store.state(e.item_id).inflight_at && this.store.itemsById([e.item_id]).get(e.item_id)?.state === "open")
         this.coordinator.wake(e.item_id, what);
@@ -5373,12 +5400,21 @@ export class Desk {
       this.agentOf(a.item_id).answered(id);
       this.changed();
       const said = lead(done.answer!.text);
-      if (!a.answer && this.mayNotify()) {
+      if (!a.answer) {
         const words = said ? yield* this.line(said, "answer") : "It answered your ask.";
-        this.notify("Your agent", `${a.item_id ? `${a.item_id}: ` : ""}${words}`);
+        const about = this.askLabel(a);
+        this.receipt("Your agent", about ? `${about}: ${words}` : words);
       }
       return done;
     });
+  }
+
+  // What an ask was about, in a notification: a note by its first words (its ref means nothing to you), else the item's ref.
+  askLabel(a: Ask): string {
+    if (!a.item_id || !isNoteRef(a.item_id)) return a.item_id ?? "";
+    const text = a.note?.text ?? this.notes().find((n) => noteRef(n.id) === a.item_id)?.text ?? "your note";
+    const first = text.split("\n")[0]!.trim();
+    return first.length > 60 ? `${first.slice(0, 59)}\u2026` : first;
   }
 
   // POST /api/review/:id/reply: your reply to one of the PR's conversations, on your click. One of the desk's GitHub writes.

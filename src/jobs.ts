@@ -11,6 +11,7 @@ type Host = Core &
   Pick<
     Desk,
     | "yourAgent"
+    | "sendHeld"
     | "agentOf"
     | "resendAsk"
     | "pumpAi"
@@ -156,6 +157,7 @@ export class Jobs {
       if (this.get(j.kind, j.key) !== j) moved = true;
     }
     if (moved) desk.changed();
+    desk.sendHeld(); // quiet hours may have ended
     desk.pumpAi();
   }
 
