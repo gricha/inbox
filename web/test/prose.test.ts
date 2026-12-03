@@ -158,10 +158,15 @@ test("worst cases each parse in under 100 ms", () => {
     `- ${spaces}\u2028`,
     `1. ${spaces}\u2028`,
   ];
+  // The fastest of three: a backtracking regex is slow every time, a busy CI runner only now and then.
   for (const s of cases) {
-    const t0 = performance.now();
-    blocks(s);
-    const ms = performance.now() - t0;
+    const ms = Math.min(
+      ...[0, 1, 2].map(() => {
+        const t0 = performance.now();
+        blocks(s);
+        return performance.now() - t0;
+      }),
+    );
     assert.ok(ms < 100, `${JSON.stringify(s.slice(0, 16))}: ${ms.toFixed(1)} ms`);
   }
 });
