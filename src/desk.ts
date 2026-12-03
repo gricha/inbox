@@ -572,6 +572,7 @@ export class Desk {
   warming = false;
   warmAgain = false; // a sync landed while warming: go round once more
   approving = new Set<string>(); // items with a GitHub write on its way (approve, ready, the More menu's)
+  approvedHere = new Map<string, string>(); // id → the commit you approved that keeps it for Hand off, before GitHub reads back
   wrote = new Map<string, string>(); // a More menu write's item → its updated_at then: nothing more till a read shows the change
   sending = new Set<string>(); // conversations a reply is on its way to
   private readonly storeClosed = Deferred.makeUnsafe<void>(); // by stop(), or the last write in flight then (closeIfIdle)
@@ -2139,7 +2140,8 @@ export class Desk {
     const it = e.item;
     if (it.kind !== "pr" || it.state !== "open" || it.draft || e.inflight) return false;
     const sig = e.analysis.signals;
-    if (!sig.me.author) return it.review_decision === "approved" || stage(it, it.author) === "approved";
+    if (!sig.me.author)
+      return it.review_decision === "approved" || stage(it, it.author) === "approved" || this.approvedHere.get(it.id) === it.head_oid;
     return (!sig.pr.unasked || sig.pr.review_optional) && it.review_decision !== "required" && it.review_decision !== "changes_requested";
   }
 
@@ -3400,7 +3402,10 @@ export class Desk {
           Effect.gen({ self: this }, function* () {
             // Done still puts away one it keeps.
             const stays = this.approvalKeeps(e.item, head);
-            if (!stays) yield* this.doneAfterWrite(id);
+            if (stays) {
+              this.approvedHere.set(id, head); // Hand off for merge now, not once the re-read lands
+              this.changed();
+            } else yield* this.doneAfterWrite(id);
             this.refreshAfter(id);
             return { url, stays };
           }),
