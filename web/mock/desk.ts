@@ -32,7 +32,7 @@ import { renderDoc } from "../../src/render.ts";
 import { capText, floorOf, placedBy, queueOrder, quietText, weightOf } from "../../src/rules.ts";
 import { blockedOrder } from "../../src/deps.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "../../src/stacks.ts";
-import { buildProjects, linksOf, oneLinePerProject, projectRef, type Project, type Projects } from "../../src/projects.ts";
+import { buildProjects, linksOf, oneLinePerProject, projectRef, rolloutOrder, type Project, type Projects } from "../../src/projects.ts";
 import { CHUNK_FIELDS, FIELDS, plainWhy, waitable, weekdayHours } from "../../src/signals.ts";
 import { mergeLine, peopleOf, stage, standings } from "../../src/stage.ts";
 import { CLAUDE_MODELS, type AgentModels } from "../../src/models.ts";
@@ -2140,7 +2140,7 @@ function projectSide(id: string): ProjectSide | null {
   };
 }
 
-// As Desk.projectView(): its PRs in the design's rollout order, the design, and what's been said on its lead PR.
+// As Desk.projectView(): its PRs in the order they go out, the design, and what's been said on its lead PR.
 function projectView(ref: string): ProjectView {
   const p = projectOf(ref) ?? projectOf(resolve(ref).id);
   if (!p) throw new HttpError(404, `${ref} isn't in a project: no other PR links it or is stacked with it`);
@@ -2148,7 +2148,11 @@ function projectView(ref: string): ProjectView {
   const running = designRunning.get(p.id) ?? null;
   const design =
     kept && !running ? { ...kept, key: p.key, heads: Object.fromEntries(p.members.map((m) => [m, itemAt(m)!.head_oid])) } : null;
-  const order = [...new Set([...(design?.rollout ?? []).map((r) => r.id), ...p.members])];
+  const order = rolloutOrder(
+    p.members,
+    (design?.rollout ?? []).map((r) => r.id),
+    (m) => itemAt(m)?.state,
+  );
   const members = order.map((m) => projectMember(m, kept));
   return {
     id: p.id,

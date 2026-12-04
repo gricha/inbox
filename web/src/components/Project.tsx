@@ -237,7 +237,9 @@ export function ProjectPage({
   }
 
   const repos = v.repos.map((r) => r.split("/")[1]).join(", ");
-  const roll = new Map((d?.rollout ?? []).map((r, i) => [r.id, { at: i + 1, why: r.why }]));
+  const roll = new Map((d?.rollout ?? []).map((r) => [r.id, r.why]));
+  // The steps still to go, numbered; a merged PR is out, ticked.
+  const steps = new Map(v.members.filter((m) => m.state === "open" && roll.has(m.id)).map((m, i) => [m.id, i + 1]));
   const side = room || over;
   const holds = "its status and pull requests";
   return (
@@ -329,21 +331,27 @@ export function ProjectPage({
             </h2>
             <ol className="pj-prs">
               {v.members.map((m) => {
-                const r = roll.get(m.id);
+                const why = roll.get(m.id);
                 return (
                   <li key={m.id}>
                     <a className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
-                      <span className="pj-step">{r ? r.at : ""}</span>
+                      {m.state === "merged" ? (
+                        <span className="pj-step" aria-label="Merged" title="Merged">
+                          <Mark d="M3.5 8.5l3 3 6-7" tone="" />
+                        </span>
+                      ) : (
+                        <span className="pj-step">{steps.get(m.id) ?? ""}</span>
+                      )}
                       <span className="pj-pr-top">
                         <span className="pj-ref">{shortRef(m)}</span>
                         <span className="pj-pr-title">{m.title}</span>
                         {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
                       </span>
-                      {(!!m.does || !!r?.why) && (
+                      {(!!m.does || !!why) && (
                         <span className="pj-does">
                           {m.does && withCode(m.does)}
-                          {m.does && r?.why ? " · " : ""}
-                          {r?.why && withCode(r.why)}
+                          {m.does && why ? " · " : ""}
+                          {why && withCode(why)}
                         </span>
                       )}
                     </a>

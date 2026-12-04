@@ -147,6 +147,15 @@ export function projectRef(project: Project, itemOf: (id: string) => Item | unde
   return { id: project.id, title, open: open.length, size: project.members.length, repos };
 }
 
+// A project's PRs in the order they go out: the merged ones first, as they're out (its design's rollout names only open
+// PRs), then the rollout's, then any other open PR, then the closed ones; each group but the rollout's in the project's order.
+export function rolloutOrder(members: string[], rollout: string[], stateOf: (id: string) => Item["state"] | undefined): string[] {
+  const merged = members.filter((m) => stateOf(m) === "merged");
+  const steps = rollout.filter((id) => members.includes(id) && stateOf(id) === "open");
+  const open = members.filter((m) => stateOf(m) === "open");
+  return [...new Set([...merged, ...steps, ...open, ...members])];
+}
+
 // A queue view lists a project once. Of its members with a card in these sections, the one in the most urgent section
 // stands for it, the first in the project's order on a tie (a stack's lowest); the others leave the sections and are
 // named on that card's project.folded, in the project's order (and, of its own stack, on stack.folded, bottom first).

@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildProjects, linked, linksOf, oneLinePerProject, projectRef } from "../src/projects.ts";
+import { buildProjects, linked, linksOf, oneLinePerProject, projectRef, rolloutOrder } from "../src/projects.ts";
 import { buildStacks } from "../src/stacks.ts";
 import type { Bucket, Card, Item } from "../src/types.ts";
 import { hoursAgo, makeItem } from "./helpers/items.ts";
@@ -148,4 +148,24 @@ test("a listed PR's links are followed through the PRs the desk holds, in its ow
   );
   assert.deepEqual(got.missing, ["acme/api#404"], "another org's ref and a ticket are never fetched; the fourth hop isn't followed");
   assert.deepEqual(linked(items, new Set(["acme/web#5"])), { held: [], missing: [] });
+});
+
+test("a project's rollout: its merged PRs first, as they're out, then its design's order, then any other open PR, then the closed", () => {
+  const state = new Map<string, Item["state"]>([
+    ["o/opts#10750", "merged"],
+    ["o/opts#10751", "open"],
+    ["o/opts#10752", "open"],
+    ["o/opts#10753", "open"],
+    ["o/opts#10754", "closed"],
+    ["o/opts#10755", "open"],
+  ]);
+  const members = [...state.keys()];
+  const order = rolloutOrder(members, ["o/opts#10752", "o/opts#10751", "o/opts#10753"], (id) => state.get(id));
+  assert.deepEqual(order, ["o/opts#10750", "o/opts#10752", "o/opts#10751", "o/opts#10753", "o/opts#10755", "o/opts#10754"]);
+  state.set("o/opts#10752", "merged");
+  assert.deepEqual(
+    rolloutOrder(members, ["o/opts#10752", "o/opts#10751", "o/opts#10753"], (id) => state.get(id)).slice(0, 3),
+    ["o/opts#10750", "o/opts#10752", "o/opts#10751"],
+    "a step that merged since its design is out with the others, in the project's order",
+  );
 });

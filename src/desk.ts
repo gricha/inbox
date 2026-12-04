@@ -47,7 +47,7 @@ import { linkRef, permalink, placeOf } from "./links.ts";
 import { renderDoc, renderText } from "./render.ts";
 import { resolution, type Resolution } from "./resolve.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
-import { buildProjects, oneLinePerProject, projectRef, type Project, type Projects } from "./projects.ts";
+import { buildProjects, oneLinePerProject, projectRef, rolloutOrder, type Project, type Projects } from "./projects.ts";
 import { DESIGN_SCHEMA, designOf, designPrompt, type DesignMember } from "./design.ts";
 import {
   adoptable,
@@ -2283,7 +2283,11 @@ export class Desk {
       if (this.wantsDesign(p)) this.startDesign(p);
       const kept = this.store.kvAt("design:", p.id);
       const design = kept?.design ?? null;
-      const order = [...new Set([...(design?.rollout ?? []).map((r) => r.id).filter((id) => p.members.includes(id)), ...p.members])];
+      const order = rolloutOrder(
+        p.members,
+        (design?.rollout ?? []).map((r) => r.id),
+        (m) => snap.entries.get(m)?.item.state,
+      );
       const members = order.map((m) => this.projectMember(m, snap, design));
       const running = this.designing.get(p.id) ?? null;
       // Where a comment on the design goes: what's been said there, so yours shows once GitHub has it.
