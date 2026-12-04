@@ -215,8 +215,9 @@ const rowAfter = (ids: string[], id: string | null) => (id === null ? null : (id
 // Where each selector's first match starts down the page, or -1 when there's none: read at once, never waited for.
 const tops = (page: Page, sels: string[]) =>
   page.evaluate<number[]>(`${JSON.stringify(sels)}.map((s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1)`);
-// The mock's Inbox, as the drag shots read it: Urgent's first two PRs, its last, and Standard's first.
-const SECOND_URGENT = "oss/tinyhttp#212";
+// The mock's Inbox, as the drag shots read it: Urgent's second PR, its last, and Standard's first; and its quick review.
+const SECOND_URGENT = "acme/worker#882";
+const QUICK = "oss/tinyhttp#212";
 const LAST_URGENT = "acme/ml-pipeline#299";
 const FIRST_STANDARD = "acme/web#2301";
 // A native drag from `from` to the top half of `to` (the gap above it), in steps as a hand moves; let go unless `hold`.
@@ -930,7 +931,7 @@ const SHOTS: Shot[] = [
       if (!(await page.locator(".side-search .search input").count())) failures.push("queue: no filter at the top of the sidebar");
       if (await page.locator(".bubble").count()) failures.push("queue: a bubble while nothing's wrong");
       const quick = await page.evaluate<string | null>(
-        `document.querySelector('.queue .line[data-id="${SECOND_URGENT}"] .line-quick')?.getAttribute("data-tip") ?? null`,
+        `document.querySelector('.queue .line[data-id="${QUICK}"] .line-quick')?.getAttribute("data-tip") ?? null`,
       );
       if (quick !== "Quick to review: low risk, 38 lines") failures.push(`queue: the quick bolt's tip is ${JSON.stringify(quick)}`);
       // Its sections under their headings, Urgent led by an agent's question, a row like the rest; a hand-back saying so on
