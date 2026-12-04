@@ -9460,8 +9460,9 @@ p.rv-next {
   font-weight: 600;
 }
 
-/* In a step, on the step's words. */
-.rv-step .dg-head {
+/* In a step or on a project's page, on the words around it. */
+.rv-step .dg-head,
+.project .dg-head {
   padding: 0 12px;
 }
 
@@ -9482,7 +9483,8 @@ p.rv-next {
   cursor: pointer;
 }
 
-.rv-step .dg-enlarge {
+.rv-step .dg-enlarge,
+.project .dg-enlarge {
   margin-left: 12px;
 }
 

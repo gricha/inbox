@@ -256,7 +256,7 @@ Under your answer: **Not picked up yet**, then **Picked up 2m ago** once the ask
 
 `#/project/<id>`. A project's design before any of its code: what it solves and how its PRs fit, read by your agent from their descriptions and diffs ([api.md → Projects](api.md#projects)). Laid out as a review is: the list beside it at 1160px or wider, the project's row marked; a back link in the head; Esc goes back.
 
-- **Head**: its name (the design's, else its lead PR's title), then "2 open of 4 PRs in seer, sentry" and who read it when ("read by claude-opus-5-5, 3h ago").
+- **Head**: its name (the design's, else its lead PR's title), then "4 PRs in seer, sentry" ("2 open of 4 PRs" once some have merged or closed) and who read it when ("read by claude-opus-5-5, 3h ago").
 - **Mark design reviewed** in the accent, then **Write again**. A click marks it at once ("✓ Design reviewed", pressed; a click takes it back): its rows stop asking until another PR joins it. Nothing goes to GitHub.
 - **Its state**, one quiet line when there's one: your agent reading its PRs (skeleton lines under it with no design yet), why it failed (red), written for other PRs than it has now, or no design yet.
 - **The design**, top to bottom in the order you'd settle it: **The problem**, **The approach**, its diagrams, **What's wrong across them** (each with the PRs it's about), **What they share** (each contract, from which PR to which, amber where it doesn't hold), **Decisions** (each with what it chose not to do) and **To ask the author**.

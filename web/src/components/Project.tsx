@@ -220,7 +220,8 @@ export function ProjectPage({
       <header className="rv-head">
         <h1 className="rv-title">{v.title}</h1>
         <p className="pj-meta">
-          {v.open} open of {v.members.length} PRs in {repos}
+          {v.open === v.members.length ? "" : `${v.open} open of `}
+          {v.members.length} PRs in {repos}
           {d && (
             <>
               {" · "}
@@ -401,7 +402,7 @@ function Design({ d }: { d: ProjectDesign }) {
             {d.decisions.map((x) => (
               <li key={x.choice}>
                 <b>{withCode(x.choice)}</b>: {withCode(x.why)}
-                {x.instead && <span className="quiet"> Not {withCode(x.instead)}</span>}
+                {x.instead && <span className="quiet"> · not {withCode(x.instead)}</span>}
               </li>
             ))}
           </ul>
