@@ -17,7 +17,22 @@ const KEY = new RegExp(
   "gi",
 );
 
+// A sentence naming where a bug came from ("introduced in #12", "reverts #9") points at another change, not a part of this one.
+const CAUSE = /\b(?:(?:introduced|regressed|broken?|caused)\s+(?:in|by|with)|regression\s+(?:in|from)|revert(?:s|ed|ing)?)\b/i;
+const SENTENCE_END = /[.!?;](?=\s|$)|\n/g;
+
 const lc = (s: string) => s.toLowerCase();
+
+// Which characters sit in a sentence that names a cause.
+function causes(text: string): Uint8Array {
+  const out = new Uint8Array(text.length);
+  let start = 0;
+  for (const end of [...[...text.matchAll(SENTENCE_END)].map((m) => m.index + 1), text.length]) {
+    if (CAUSE.test(text.slice(start, end))) out.fill(1, start, end);
+    start = end;
+  }
+  return out;
+}
 
 // Code and comments name things as examples; a quote, a deploy-order banner say what goes together, so they count.
 function readable(md: string): string {
@@ -29,14 +44,15 @@ function readable(md: string): string {
 }
 
 // What a PR's whole description links: PRs and issues as owner/repo#N (a bare #N is its own repo's), and tracker keys
-// ("ENG-310"), in the order written, each once, itself left out.
+// ("ENG-310"), in the order written, each once, itself and a bug's cause left out.
 export function linksOf(md: string, repo: string, number: number): string[] {
   const text = readable(md);
+  const cause = causes(text);
   const self = lc(`${repo}#${number}`);
   const out = new Map<string, { at: number; ref: string }>();
   const add = (ref: string, at: number) => {
     const k = lc(ref);
-    if (k !== self && !out.has(k)) out.set(k, { at, ref });
+    if (k !== self && !cause[at] && !out.has(k)) out.set(k, { at, ref });
   };
   for (const m of text.matchAll(PR_REF)) add(m[1] ? `${m[1]}#${m[2]}` : `${m[3] ?? repo}#${m[4]}`, m.index);
   for (const m of text.matchAll(KEY)) {

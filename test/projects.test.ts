@@ -41,6 +41,16 @@ test("a description's links: PRs as owner/repo#N in the order written, a bare #N
   assert.equal(linksOf(Array.from({ length: 40 }, (_, i) => `#${i + 10}`).join(" "), "acme/api", 1).length, 30, "at most 30");
 });
 
+test("a link in a sentence that names where a bug came from points at another change, so it isn't one of its links", () => {
+  const md = [
+    "Fixes the crash introduced in #10750. Part of acme/api#12.",
+    "Regression from acme/web#3, broken by #44 and caused by #45; reverts #46.",
+    "See also #47, which broke in getsentry/sentry#9!",
+    "Introduced: nothing. Refs #49",
+  ].join("\n");
+  assert.deepEqual(linksOf(md, "acme/api", 1), ["acme/api#12", "acme/api#49"], "every ref in such a sentence, before the words too");
+});
+
 test("PRs that link each other, stack, or name one ticket are one project, across repos and authors", () => {
   const items = [
     // The model picker: a Seer PR that names the rest, a stack under it, a Sentry PR naming the ticket.
