@@ -248,3 +248,20 @@ test("a rollout keeps a stack's order and what a description says must go first,
   needs.set("a/api#1", ["a/web#7"]);
   assert.equal(steps([]).length, 5, "a loop of needs still ends");
 });
+
+test("a PR that needs another in its own repo may share its deploy, merged after it; in another repo it waits for that deploy", () => {
+  const ids = ["a/api#1", "a/api#2", "a/web#5", "a/web#6"];
+  const needs = new Map([
+    ["a/api#2", ["a/api#1"]],
+    ["a/web#5", ["a/api#2"]],
+    ["a/web#6", ["a/web#6", "a/web#5"]],
+  ]);
+  const facts = { state: () => "open" as const, below: () => null, needs: (id: string) => needs.get(id) ?? [] };
+  const all = (group: number) => ["a/web#6", "a/api#2", "a/web#5", "a/api#1"].map((id) => ({ id, group }));
+  assert.deepEqual(
+    rolloutSteps(ids, all(1), facts).map((s) => `${s.id} ${s.step}`),
+    ["a/api#1 1", "a/api#2 1", "a/web#5 2", "a/web#6 2"],
+  );
+  needs.set("a/api#1", ["a/api#2"]);
+  assert.equal(rolloutSteps(ids, all(1), facts).length, 4, "a loop of needs in one deploy still ends");
+});

@@ -172,7 +172,8 @@ export interface RolloutFacts {
 // A project's PRs in the order they go out, each open one with its deploy group (1 first): the merged ones first, as
 // they're out; then the design's groups (one per PR from a design without them), then any open PR it left out, each on its
 // own; then the closed ones. Whatever the design says, a PR never deploys before the PR it's stacked on (GitHub merges a
-// stack bottom up, so the two may share a deploy) and goes in a later deploy than what its description says it needs.
+// stack bottom up, so the two may share a deploy) or what its description says it needs: in its own repo it may share
+// that PR's deploy, merged after it, and in another it goes in a later deploy.
 export function rolloutSteps(
   members: string[],
   rollout: { id: string; group?: number }[],
@@ -186,14 +187,16 @@ export function rolloutSteps(
   let last = Math.max(0, ...group.values());
   for (const m of open) if (!group.has(m)) group.set(m, ++last);
   const byKey = new Map(open.map((m) => [lc(m), m]));
-  // What each must not deploy before: [the PR, how many deploys after it at least].
+  const repo = (id: string) => lc(id.slice(0, id.indexOf("#")));
+  // What each must not deploy before: [the PR, how many deploys after it at least]. One deploy holds a repo's PRs merged
+  // in order, so only a need in another repo waits for the deploy before.
   const waits = new Map(
     open.map((m) => {
       const below = f.below(m);
       const w: [string, number][] = below && group.has(below) ? [[below, 0]] : [];
       for (const n of f.needs(m)) {
         const id = byKey.get(lc(n));
-        if (id && id !== m && id !== below) w.push([id, 1]);
+        if (id && id !== m && id !== below) w.push([id, repo(id) === repo(m) ? 0 : 1]);
       }
       return [m, w];
     }),
@@ -210,10 +213,12 @@ export function rolloutSteps(
   }
   const at = (m: string) => rank.get(m) ?? planned.length + members.indexOf(m);
   const ordered: string[] = [];
+  const seen = new Set<string>();
+  // In one deploy, what a PR waits on goes first.
   const place = (m: string) => {
-    if (ordered.includes(m)) return;
-    const below = f.below(m);
-    if (below && group.get(below) === group.get(m)) place(below);
+    if (seen.has(m)) return;
+    seen.add(m);
+    for (const [w] of waits.get(m)!) if (group.get(w) === group.get(m)) place(w);
     ordered.push(m);
   };
   for (const m of open.toSorted((a, b) => group.get(a)! - group.get(b)! || at(a) - at(b))) place(m);
