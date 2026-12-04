@@ -1846,7 +1846,6 @@ export function App() {
     else if (k === "analyze" || k === "trust" || k === "fix" || k === "block" || k === "unblock") runUi(issueAct(c, k));
     else if (k === "cta" && c.cta === "ready") markReady(c);
     else if (k === "cta" && c.cta === "handoff") handOff(c);
-    else if (k === "cta" && c.cta === "design" && c.project) go({ name: "project", id: c.project.id });
     else if (k === "cta" && c.cta === "reviewers")
       openCard(c); // its review, with the reviewers box ready
     else if (k === "handoff") handOff(c);

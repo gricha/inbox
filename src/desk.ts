@@ -2144,9 +2144,6 @@ export class Desk {
       resolved_at: e.resolved ? (e.resolved.at ?? it.updated_at) : null,
       inflight: e.inflight,
       ...(back && { handed_back: this.handedBack(it.id, handed, snap.needs.get(it.id)!, e.analysis.activity_at) }),
-      // Someone else's PR in a project whose design you haven't marked reviewed: read the change before its code. Any other
-      // call to action comes first.
-      ...(project?.design === "unread" && !me.author && { cta: "design" as const }),
       // Even with red CI: getting it green is the coordinator's once it's ready, so the desk never holds this back.
       ...(it.kind === "pr" && it.draft && it.state === "open" && me.author && this.writer && { cta: "ready" as const }),
       ...(snap.unasked.has(it.id) && this.writer && { cta: "reviewers" as const }),

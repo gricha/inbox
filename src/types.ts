@@ -720,7 +720,7 @@ export interface Card {
   risk?: AiReview["risk"]; // the same review's, so a row says what its review does
   preflight?: Preflight; // Now and Today cards only
   handed_back?: { reason: string; at: string }; // your PR back on top and why: the coordinator's hand-back, nobody's asked to review it, or a merge that's yours
-  cta?: "ready" | "reply" | "reviewers" | "handoff" | "design"; // the row's one call to action: Ready for review on your own open draft, Reply on your PR whose only action is answering someone, Add reviewers on your ready PR nobody's asked to review, Hand off for merge on yours that's approved, green and mergeable (merging it yourself is in More), or Review the design on someone else's PR in a project whose design you haven't marked reviewed
+  cta?: "ready" | "reply" | "reviewers" | "handoff"; // the row's one call to action: Ready for review on your own open draft, Reply on your PR whose only action is answering someone, Add reviewers on your ready PR nobody's asked to review, or Hand off for merge on yours that's approved, green and mergeable (merging it yourself is in More)
   hands_off?: true; // Hand off for merge is offered: an open PR through its review, yours or approved (beside Add reviewers where its repo needs none)
   talk?: true; // a PR people said something on (a thread, a comment, a review that commented): its review keeps the conversation's line while it loads
   actions?: GitHubAction[]; // the GitHub writes its More menu offers, as the desk allows them now; absent when none
@@ -814,7 +814,7 @@ export interface ProjectRef {
   open: number; // its open PRs
   size: number; // all its PRs, merged and closed ones too
   repos: number; // the repos its open PRs are in
-  design?: "unread" | "reviewed"; // unread: its design isn't marked reviewed, so its row's call to action is Review the design
+  design?: "unread" | "reviewed"; // unread: you haven't marked its design reviewed
   folded?: string[]; // on the one card a queue view lists for it: its other open members it stands for, in its order
 }
 

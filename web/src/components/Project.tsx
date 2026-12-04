@@ -239,8 +239,8 @@ export function ProjectPage({
           aria-pressed={reviewed}
           title={
             reviewed
-              ? "You marked its design reviewed: its rows no longer ask you to review it. Click to take that back"
-              : "You've read its design: its rows stop asking you to, until another PR joins it. Nothing goes to GitHub"
+              ? "You marked its design reviewed. Click to take that back"
+              : "You've read its design, until another PR joins it. Nothing goes to GitHub"
           }
           onClick={() => {
             mark(!reviewed);

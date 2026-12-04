@@ -343,7 +343,7 @@ interface Card {
   risk?: "low" | "medium" | "high"; // the same review's
   preflight?: Preflight; // Now and Today only
   handed_back?: { reason: string; at: string }; // your PR back on top: why (the coordinator's words, or the desk's) and since when
-  cta?: "ready" | "reply" | "reviewers" | "handoff" | "design"; // the row's one call to action
+  cta?: "ready" | "reply" | "reviewers" | "handoff"; // the row's one call to action
   hands_off?: true; // Hand off for merge is offered: an open PR through its review, yours or approved
   talk?: true; // people said something on it
   actions?: GitHubAction[]; // the More menu's writes allowed now
@@ -1757,9 +1757,8 @@ A project is PRs that make one change together, in any repos and by anyone: a st
 - **Links.** Each PR's whole description is read into `Item.links` (`linksOf()`, at most 30, in the order written): PRs and issues as `owner/repo#N` (a bare `#N` is its own repo's, a GitHub URL counts) and tracker keys where they're named as one ("Refs ENG-310", "Fixes ENG-12", a Linear or Jira link). Code, inline code and comments don't count. A bot's PR counts its links only when it was opened for someone (`via`).
 - **Grouping.** Two PRs are in one project when one is stacked on the other, one links the other, or both link the same PR, issue or key. A target that more than 20 PRs link (a catch-all ticket, a popular PR) joins nothing. A project has two or more PRs, merged and closed ones too.
 - **Its id** is its oldest PR's item id, so it keeps it as PRs join. Its PRs go repo by repo (the repo of its oldest PR first), each stack bottom first. Its **lead** is the PR whose description names the most others (an overview, a deploy-order banner), else its oldest open one: a comment on the design goes there.
-- **On a card.** `Card.project` (`ProjectRef`) is on an open PR in a project with two or more open PRs: `id`, `title` (its design's name for it, else its lead's title), `open`, `size`, `repos`, and `design`, which is `unread` until you mark its design reviewed. The row's mark is "3 PRs", or a stack's "2/3" for a project that's one stack.
+- **On a card.** `Card.project` (`ProjectRef`) is on an open PR in a project with two or more open PRs: `id`, `title` (its design's name for it, else its lead's title), `open`, `size`, `repos`, and `design`, which is `unread` until you mark its design reviewed. Its row has a project's icon (layers) in place of a PR's, and "3 PRs" after its ref, or a stack's "2/3" for a project that's one stack. The way to its design is its review's sidebar.
 - **One line per project.** `GET /api/queue` and `/api/focus` list a project once (`oneLinePerProject()`). Of its PRs with a card in Now, Today, Blocked, Later and FYI, the one in the most urgent section stands for it, the first in the project's order on a tie (a stack's lowest). The others leave the sections and are named on that card's `project.folded`. Boards, hidden, cleared and resolved list every PR.
-- **Call to action.** Someone else's PR whose project's design is unread has **Review the design** (`cta: "design"`) when it has no other call to action. It opens the project's page.
 - **Fields.** `pr.project` (its id, "" in none), `pr.project_prs`, `pr.project_repos` and `pr.project_reviewed` are there for rules.
 - **What the desk fetches.** A PR a listed open PR's description links in the same org, up to three hops through the PRs the desk holds, is fetched like a stack's member ([Stacks](#stacks)), so a project's other repos fill in.
 

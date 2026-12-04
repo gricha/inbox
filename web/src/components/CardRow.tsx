@@ -34,7 +34,6 @@ const CTA = {
   reviewers: { label: "Add reviewers", title: "Nobody's asked to review it: opens its review to pick reviewers" },
   reply: { label: "Reply", title: "Someone waits on your answer: opens its review at their conversation" },
   handoff: { label: "Hand off for merge", title: "Approved, green and mergeable: your agent gets it merged (More merges it now)" },
-  design: { label: "Review the design", title: "It's one change with other PRs: read what they solve together before their code" },
 };
 
 const projectTip = (p: ProjectRef) =>
@@ -75,7 +74,12 @@ export function CardRow({
   const note = why ? noteOf(card, variant) : reason.charAt(0).toUpperCase() + reason.slice(1);
   // A resolved item isn't waiting any more: its time is when it resolved.
   const since = variant === "blocked" ? card.waiting_since : (card.resolved_at ?? card.done_at ?? card.waiting_since);
-  const kindIcon = <KindIcon kind={card.kind} tip={card.kind === "pr" ? "Pull request" : "Issue"} />;
+  // A PR in a project says so in place of a PR's icon: it's one of several that make one change.
+  const kindIcon = card.project ? (
+    <KindIcon kind="project" tip={`Pull request in a project: ${card.project.title}`} />
+  ) : (
+    <KindIcon kind={card.kind} tip={card.kind === "pr" ? "Pull request" : "Issue"} />
+  );
   const title = <span className="line-title">{card.title}</span>;
   // A long repo name gives way before the title; the number never does.
   const ref = (

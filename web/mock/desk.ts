@@ -2237,7 +2237,6 @@ function cardOf(r: Rec, p: Placement): Card {
     resolved_at: s.resolved ? iso(s.upd ?? 1) : null, // the story's "resolved" event
     inflight: inFlight(r),
     ...(handedBack(r) && { handed_back: { reason: r.seed.back!, at: r.activity_at } }),
-    ...(project?.design === "unread" && !me.author && { cta: "design" as const }),
     ...(me.author && s.draft && !s.resolved && sig.item.kind === "pr" && { cta: "ready" as const }),
     ...(handsOff(r) && { hands_off: true as const }),
     ...(!!TALK.get(r.id)?.length && { talk: true as const }),
