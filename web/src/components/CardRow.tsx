@@ -132,8 +132,7 @@ export function CardRow({
       className={ctx.compact ? "c-cta" : cls("act line-cta", card.cta === "reply" && "line-reply")}
       data-tip={CTA[card.cta].title}
       onClick={() => {
-        if (card.cta === "reply") ctx.click(card);
-        else ctx.run(card, "cta");
+        ctx.run(card, "cta");
       }}
     >
       {CTA[card.cta].label}

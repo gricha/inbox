@@ -138,7 +138,7 @@ Every icon says itself in the window's own tooltip (`Tips.tsx`, any `data-tip`):
 
 In a narrow table the why goes first, then the bolt, then who it's from; the signal stays. Who placed an item (Claude or a rule) is never on the row; it's in [its log](#an-items-log), and in an issue's facts and rule trace when it's opened in place.
 
-A stack of PRs is one row: the lowest open member, in the most urgent place, with its place in the stack ("api#4154 3/6"). So is a project, PRs that make one change in any repos ([api.md → Projects](api.md#projects)): the member in the most urgent place, with a project's icon (layers) in place of a PR's, the project's name as its title, and that PR's ref and how many open PRs it stands for ("seer#1013 4 PRs"; the ref's tip has the PR's own title). The filter finds it by either title. Its review's sidebar opens [its page](#a-projects-page).
+A stack of PRs is one row: the lowest open member, in the most urgent place, with its place in the stack ("api#4154 3/6"). So is a project, PRs that make one change in any repos ([api.md → Projects](api.md#projects)): the member in the most urgent place, with a project's icon (layers) in place of a PR's, the project's name as its title, and that PR's ref and how many open PRs it stands for ("seer#1013 4 PRs"; the ref's tip has the PR's own title). The filter finds it by either title. A click opens [its page](#a-projects-page); its Reply or Add reviewers opens that PR's review.
 
 ### A chain of steps
 
@@ -163,7 +163,7 @@ Ready for review with nobody asked isn't done: the PR comes back ready, with Add
 
 ### Clicking a row
 
-- A PR opens its [review](#the-review-view).
+- A PR opens its [review](#the-review-view), and a project's row its [page](#a-projects-page).
 - An issue opens in place under its row; a session opens its page ([A session's page](#a-sessions-page)).
 - A question opens its [page](#an-agents-question).
 
@@ -253,14 +253,15 @@ Under your answer: **Not picked up yet**, then **Picked up 2m ago** once the ask
 
 ## A project's page
 
-`#/project/<id>`. A project's design before any of its code: what it solves and how its PRs fit, read by your agent from their descriptions and diffs ([api.md → Projects](api.md#projects)). Laid out as a review is: the list beside it at 1160px or wider, the project's row marked; a back link in the head; Esc goes back.
+`#/project/<id>`. A project's design before any of its code: what it solves and how its PRs fit, read by your agent from their descriptions and diffs ([api.md → Projects](api.md#projects)). Laid out as a review is: the list beside it at 1160px or wider, the project's row marked; a back link in the head; a sidebar; Esc goes back.
 
 - **Head**: its name (the design's, else its lead PR's title), then "4 PRs in seer, sentry" ("2 open of 4 PRs" once some have merged or closed) and who read it when ("read by claude-opus-5-5, 3h ago").
 - **Mark design reviewed** in the accent, then **Write again**. A click marks it at once ("✓ Design reviewed", pressed; a click takes it back), for the PRs it has now: a PR joining it makes it unread again. Rules read it as `pr.project_reviewed`. Nothing goes to GitHub.
 - **Its state**, one quiet line when there's one: your agent reading its PRs (skeleton lines under it with no design yet), why it failed (red), written for other PRs than it has now, or no design yet.
 - **The design**, top to bottom in the order you'd settle it: **The problem**, **The approach**, its diagrams, **What's wrong across them** (each with the PRs it's about), **What they share** (each contract, from which PR to which, amber where it doesn't hold), **Decisions** (each with what it chose not to do) and **To ask the author**.
-- **Pull requests**, in the order to deploy them when the design gives one: each numbered, its repo#number, title, a quiet role when it's only supporting or dropped, its news (as the review's Stack shows it), and under it what it does and why it goes there. A click opens its review.
+- **Rollout**, when the design gives an order to deploy its PRs in: each numbered, its repo#number, title, a quiet role when it's only supporting or dropped, and under it what it does and why it goes there. A click opens its review.
 - **On api#4127**, what people said on the lead PR (the one that names the others), the latest 10, and a box to comment there on GitHub, as you. Your comment shows at once and stays until the desk's read has it; a refusal is a bubble and puts your words back.
+- **The sidebar**, as a review's: **Status** (the highest risk among its open PRs' AI reviews of their current commits, its checks, its changes summed; each opens to its PRs one by one), then its PRs as a review's Project lists them, with their news. Where the page is narrower than 960px it's folded, and its toggle at the top right opens it over the design.
 
 ## The review view
 

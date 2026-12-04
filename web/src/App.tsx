@@ -1501,6 +1501,17 @@ export function App() {
     runUi(seen(c));
   }
 
+  // A row opens as its click: a project's on its page, its design and PRs; any other as openCard.
+  function openRow(c: Card) {
+    if (!c.project) {
+      openCard(c);
+      return;
+    }
+    setPicked([]);
+    setSelected(c.id);
+    go({ name: "project", id: c.project.id });
+  }
+
   // Hand off for merge: your own open PR goes to Merging (you're done; your agent gets it merged). Back to desk undoes it.
   function handOff(c: Card) {
     backed.drop(c.id);
@@ -1846,8 +1857,8 @@ export function App() {
     else if (k === "analyze" || k === "trust" || k === "fix" || k === "block" || k === "unblock") runUi(issueAct(c, k));
     else if (k === "cta" && c.cta === "ready") markReady(c);
     else if (k === "cta" && c.cta === "handoff") handOff(c);
-    else if (k === "cta" && c.cta === "reviewers")
-      openCard(c); // its review, with the reviewers box ready
+    else if (k === "cta" && (c.cta === "reviewers" || c.cta === "reply"))
+      openCard(c); // its review, with the reviewers box or its first reply ready
     else if (k === "handoff") handOff(c);
     else if (k === "open") {
       window.open(c.url, "_blank", "noopener,noreferrer");
@@ -1873,7 +1884,14 @@ export function App() {
   // row would; with neither, the list's first or last. Merging steps through its PRs.
   const stepAt = useRef<string | null>(null);
   function stepTo(by: 1 | -1) {
-    const shown = route.name === "review" || route.name === "session" ? route.id : route.name === "inquiry" ? inquiryOf(route.id) : null;
+    const shown =
+      route.name === "review" || route.name === "session"
+        ? route.id
+        : route.name === "inquiry"
+          ? inquiryOf(route.id)
+          : route.name === "project"
+            ? (flat.find((c) => c.project?.id === route.id)?.id ?? null)
+            : null;
     // An issue it opened in place beside a review is where it is, not the review still drawn.
     const last = stepAt.current;
     const here = laneList
@@ -1905,7 +1923,7 @@ export function App() {
       go({ name: "session", id: s.id });
     } else if (c?.kind === "pr") {
       setExpanded(null);
-      openCard(c);
+      openRow(c);
     } else if (c) {
       // An issue opens in place on its list, so a review or a question gives way to the list.
       if (route.name === "review" || route.name === "inquiry") go({ name: listPage ?? "queue" });
@@ -2097,7 +2115,7 @@ export function App() {
     leaving,
     details,
     boardLabel,
-    click: openCard,
+    click: openRow,
     select: (c) => {
       setSelected(c.id);
     },

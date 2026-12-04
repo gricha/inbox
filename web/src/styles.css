@@ -4826,11 +4826,49 @@ a.c-cta {
 }
 
 /* A project's page: its title and what it spans, your mark and Write again, then the design's parts as the AI review's
-   reads, its PRs in the order to deploy them, and the lead PR's conversation. Words 12px in, as a question's. */
-.project > .pj-meta,
-.project > .pj-acts,
-.project > .pj-state,
-.project > .pj-part {
+   reads, its rollout and the lead PR's conversation. Its status and PRs are a review's sidebar: beside them where the page's
+   column has room (Project.tsx's ROOM), else over them from its toggle. Words 12px in, as a question's. */
+.col:has(.inquiry.project) {
+  --col-w: 1180px;
+
+  container: pane / inline-size;
+}
+
+.app:has(> .beside):has(.col .inquiry.project) {
+  --page-max: 1180px;
+}
+
+.inquiry.project {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+  max-width: none;
+}
+
+@container pane (width >= 960px) {
+  .inquiry.project.side-open {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+@container pane (width >= 1100px) {
+  .inquiry.project.side-open {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+.pj-main {
+  display: grid;
+  grid-row: 1;
+  grid-column: 1;
+  gap: 24px;
+  min-width: 0;
+}
+
+.pj-main > .pj-meta,
+.pj-main > .pj-acts,
+.pj-main > .pj-state,
+.pj-main > .pj-part {
   padding: 0 12px;
 }
 

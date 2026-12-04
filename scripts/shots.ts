@@ -234,6 +234,12 @@ async function dragTo(page: Page, from: Locator, to: Locator, drop = true): Prom
 }
 // A review's Conversation tab: what reviewers said and your comment's box are under it.
 const PROJECT = `#/project/${encodeURIComponent("acme/api#4127")}`;
+// A project page's sidebar: its status, then its two PRs.
+async function projectSide(page: Page, shot: string) {
+  const heads = await page.evaluate<string[]>(`[...document.querySelectorAll("#pj-side .rv-side-head")].map((h) => h.textContent.trim())`);
+  if (heads.join(" | ") !== "Status | One change across 2 repos") failures.push(`${shot}: its sidebar reads ${JSON.stringify(heads)}`);
+  if ((await page.locator("#pj-side .rv-member").count()) !== 2) failures.push(`${shot}: its sidebar doesn't list its 2 PRs`);
+}
 const talk = (page: Page) => page.locator(".rv-views .head-tab", { hasText: "Conversation" }).click();
 const inOrder = (ys: number[]) => ys.every((y, i) => y >= 0 && (i === 0 || y > ys[i - 1]!));
 // AI reviews paused, as after an expired login: a mock-only switch (web/mock/server.ts).
@@ -2309,12 +2315,59 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // A project's design, opened from the Inbox: the partial-results change across acme/api and acme/console.
+    // A project's design, opened by a click on its row: the partial-results change across acme/api and acme/console. The list
+    // beside it leaves the page no room for its sidebar at any of these sizes, so its toggle holds it.
     name: "project",
+    go: async (page) => {
+      await at("#/")(page);
+      await page.locator('.queue .line[data-id="acme/api#4127"] .row-main').click();
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      const drawn = await page
+        .locator(".project .dg-sketch-svg, .project .dg-svg")
+        .first()
+        .waitFor({ timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!drawn) failures.push("project: its design's diagram isn't drawn");
+      if ((await page.evaluate<string>("location.hash")) !== PROJECT) failures.push("project: its row didn't open its page");
+      if (!(await page.locator(".project .rv-side-toggle").count()) || (await page.locator("#pj-side").count()))
+        failures.push("project: without room its sidebar isn't behind its toggle");
+    },
+  },
+  {
+    // Its toggle opens its status and its PRs over the design.
+    name: "project-side",
     go: async (page) => {
       await at("#/")(page);
       await at(PROJECT)(page);
       await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".project .rv-side-toggle").click();
+      await page.locator("#pj-side").waitFor({ timeout: 2000 });
+      await projectSide(page, "project-side");
+    },
+  },
+  {
+    // The list folded, the page has room for its sidebar beside the design, and no toggle.
+    name: "project-folded",
+    sizes: ["wide", "xl"],
+    go: async (page) => {
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".beside-fold").click();
+      await page.waitForTimeout(300);
+      const beside = await page.evaluate<boolean>(`(() => {
+        const side = document.querySelector("#pj-side")?.getBoundingClientRect(), main = document.querySelector(".pj-main").getBoundingClientRect();
+        return !!side && side.left >= main.right && side.top < main.bottom;
+      })()`);
+      if (!beside) failures.push("project-folded: its sidebar isn't beside the design with the list folded");
+      if (await page.locator(".project .rv-side-toggle").count())
+        failures.push("project-folded: it has a toggle with room for its sidebar");
+      await projectSide(page, "project-folded");
+    },
+    after: async (page) => {
+      if (await page.locator(".beside.folded").count()) await page.locator(".beside-fold").click();
+      await page.waitForTimeout(200);
     },
   },
   {
@@ -2655,7 +2708,12 @@ const SHOTS: Shot[] = [
     sizes: ["wide", "xl"],
     go: async (page) => {
       await queueAs((q) => {
-        for (const c of Object.values(q.inbox).flat()) if (c.id === "acme/api#4127") c.title = LONG;
+        // Its row says its project's name: that's the title to make long.
+        for (const c of Object.values(q.inbox).flat())
+          if (c.id === "acme/api#4127") {
+            c.title = LONG;
+            if (c.project) c.project.title = LONG;
+          }
       })(page);
       await at("#/")(page);
       // How many lines a row's title takes, and whether it's cut short.

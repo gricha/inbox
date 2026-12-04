@@ -2119,6 +2119,7 @@ function projectMember(id: string, design: MockDesign | undefined): ProjectMembe
     size: { add: it.additions, del: it.deletions },
     bucket: status(r) === "active" && at ? shownAt(r, at).bucket : null,
     why: at ? shownAt(r, at).why : "",
+    ...(reviews.get(r.id)?.head_oid === it.head_oid && { risk: reviews.get(r.id)!.risk }),
     ...(part && { role: part.role, does: part.does }),
   };
 }

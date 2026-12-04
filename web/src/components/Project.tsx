@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectDesign, ProjectMember, ProjectSide, ProjectView } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
 import { age, cls, shortRef } from "../format.ts";
@@ -12,7 +12,10 @@ import { Composer, Mine, type Said } from "./Conversation.tsx";
 import { CI, REVIEW } from "./Detail.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { SaidText, withCode } from "./Prose.tsx";
+import { RISK_BARS } from "../risk.ts";
+import { Signal } from "./RowIcons.tsx";
 import { SkLines } from "./Skeleton.tsx";
+import { changesWord, StatusRow } from "./Status.tsx";
 
 const ROLE = { core: "the change", supporting: "supporting", dropped: "dropped" };
 const refOf = (id: string) => {
@@ -40,8 +43,8 @@ function Marks({ m }: { m: ProjectMember }) {
 }
 
 // A PR's project in its review's sidebar: the PRs of the change, in its order, the one on screen in the accent, and the way
-// to its design.
-export function ProjectList({ project }: { project: ProjectSide }) {
+// to its design (not on the design's own page).
+export function ProjectList({ project, page = false }: { project: ProjectSide; page?: boolean }) {
   const repos = new Set(project.members.map((m) => m.repo)).size;
   return (
     <section className="rv-stack rv-project" aria-label="Project">
@@ -65,7 +68,7 @@ export function ProjectList({ project }: { project: ProjectSide }) {
           </li>
         ))}
       </ol>
-      <DesignLink project={project} />
+      {!page && <DesignLink project={project} />}
     </section>
   );
 }
@@ -78,6 +81,9 @@ export function DesignLink({ project }: { project: ProjectSide }) {
     </a>
   );
 }
+
+const ROOM = 960; // px of the page's column (styles.css's @container pane), as a review's: narrower, the sidebar opens over the page
+const roomy = () => (document.querySelector(".col")?.getBoundingClientRect().width ?? innerWidth) >= ROOM;
 
 // A project's page: your agent's read of the PRs that make one change, to settle what it solves and how its parts fit before
 // reading any one PR's code; your mark that you have; and the lead PR's conversation, where a comment on the design goes.
@@ -100,6 +106,23 @@ export function ProjectPage({
   const [poke, setPoke] = useState(0);
   const [text, setText] = useState("");
   const seq = useRef(0);
+  const [room, setRoom] = useState(roomy); // the page's column has room for the sidebar beside the design
+  const [over, setOver] = useState(false); // without room, its toggle opened the sidebar over the page
+  // Measured before the first paint, so a narrow page never flashes its sidebar over the design.
+  useLayoutEffect(() => {
+    const fit = () => {
+      const r = roomy();
+      setRoom(r);
+      if (r) setOver(false);
+    };
+    fit();
+    const col = document.querySelector(".col");
+    const watch = new ResizeObserver(fit);
+    if (col) watch.observe(col);
+    return () => {
+      watch.disconnect();
+    };
+  }, []);
   useKeyed(`${id} ${loads} ${poke}`, (signal) => {
     const at = ++seq.current;
     runUi(
@@ -215,139 +238,168 @@ export function ProjectPage({
 
   const repos = v.repos.map((r) => r.split("/")[1]).join(", ");
   const roll = new Map((d?.rollout ?? []).map((r, i) => [r.id, { at: i + 1, why: r.why }]));
+  const side = room || over;
+  const holds = "its status and pull requests";
   return (
-    <div className="inquiry project">
-      <header className="rv-head">
-        <h1 className="rv-title">{v.title}</h1>
-        <p className="pj-meta">
-          {v.open === v.members.length ? "" : `${v.open} open of `}
-          {v.members.length} PRs in {repos}
-          {d && (
-            <>
-              {" · "}
-              <span title={new Date(d.at).toLocaleString()}>
-                read by {d.model}, {age(d.at, now)} ago
-              </span>
-            </>
-          )}
-        </p>
-      </header>
-      <div className="pj-acts">
+    <div className={cls("inquiry project", side && "side-open")}>
+      {!room && (
         <button
           type="button"
-          className={cls("act", !reviewed && "primary")}
-          aria-pressed={reviewed}
-          title={
-            reviewed
-              ? "You marked its design reviewed. Click to take that back"
-              : "You've read its design, until another PR joins it. Nothing goes to GitHub"
-          }
+          className={cls("act", "rv-side-toggle", !over && "rv-side-show")}
+          aria-expanded={over}
+          aria-controls="pj-side"
+          aria-label={`${over ? "Hide" : "Show"} ${holds}`}
+          title={`${over ? "Hide" : "Show"} ${holds}`}
           onClick={() => {
-            mark(!reviewed);
+            setOver(!over);
           }}
         >
-          {reviewed && (
-            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m3.5 8.5 3 3 6-7" />
-            </svg>
-          )}
-          {reviewed ? "Design reviewed" : "Mark design reviewed"}
+          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 3.5h11v9h-11zM10 3.5v9" />
+          </svg>
         </button>
-        <button
-          type="button"
-          className="act"
-          disabled={v.design_running !== null}
-          title="Your agent reads its PRs' descriptions and diffs again"
-          onClick={again}
-        >
-          Write again
-        </button>
-      </div>
-      {v.design_running !== null && (
-        <div className="pj-state" aria-busy="true">
-          <p className="quiet">
-            Your agent is reading its {v.members.length} PRs, since {age(v.design_running, now)} ago.
+      )}
+      <div className="pj-main">
+        <header className="rv-head">
+          <h1 className="rv-title">{v.title}</h1>
+          <p className="pj-meta">
+            {v.open === v.members.length ? "" : `${v.open} open of `}
+            {v.members.length} PRs in {repos}
+            {d && (
+              <>
+                {" · "}
+                <span title={new Date(d.at).toLocaleString()}>
+                  read by {d.model}, {age(d.at, now)} ago
+                </span>
+              </>
+            )}
           </p>
-          {!d && <SkLines count={4} />}
+        </header>
+        <div className="pj-acts">
+          <button
+            type="button"
+            className={cls("act", !reviewed && "primary")}
+            aria-pressed={reviewed}
+            title={
+              reviewed
+                ? "You marked its design reviewed. Click to take that back"
+                : "You've read its design, until another PR joins it. Nothing goes to GitHub"
+            }
+            onClick={() => {
+              mark(!reviewed);
+            }}
+          >
+            {reviewed && (
+              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m3.5 8.5 3 3 6-7" />
+              </svg>
+            )}
+            {reviewed ? "Design reviewed" : "Mark design reviewed"}
+          </button>
+          <button
+            type="button"
+            className="act"
+            disabled={v.design_running !== null}
+            title="Your agent reads its PRs' descriptions and diffs again"
+            onClick={again}
+          >
+            Write again
+          </button>
         </div>
-      )}
-      {v.design_error && <p className="pj-state t-bad">Its design failed: {v.design_error}</p>}
-      {v.design_stale && v.design_running === null && (
-        <p className="pj-state quiet">Written for other PRs than it has now: Write again reads these.</p>
-      )}
-      {!d && v.design_running === null && !v.design_error && (
-        <p className="pj-state quiet">No design yet: your agent writes one when it's on your Inbox, or now with Write again.</p>
-      )}
-      {d && <Design d={d} />}
-      <section className="pj-part" aria-label="Pull requests">
-        <h2 className="d-head">
-          Pull requests <span className="quiet">{d?.rollout.length ? "in the order to deploy them" : ""}</span>
-        </h2>
-        <ol className="pj-prs">
-          {v.members.map((m) => {
-            const r = roll.get(m.id);
-            return (
-              <li key={m.id}>
-                <a className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
-                  <span className="pj-step">{r ? r.at : ""}</span>
-                  <span className="pj-pr-top">
-                    <span className="pj-ref">{shortRef(m)}</span>
-                    <span className="pj-pr-title">{m.title}</span>
-                    {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
-                    <Marks m={m} />
-                  </span>
-                  {(!!m.does || !!r?.why) && (
-                    <span className="pj-does">
-                      {m.does && withCode(m.does)}
-                      {m.does && r?.why ? " · " : ""}
-                      {r?.why && withCode(r.why)}
-                    </span>
-                  )}
-                </a>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-      <section className="rv-convo pj-talk" aria-label={`Conversation on ${lead}`}>
-        <h2 className="d-head">
-          On {lead} <span className="quiet">where a comment on the design goes</span>
-        </h2>
-        {v.talk_error && <p className="cv-error">Couldn't load what people said: {v.talk_error}</p>}
-        <article className="cv">
-          {(v.talk.length > 0 || saying.length > 0) && (
-            <ol className="cv-comments">
-              {v.talk.map((t) => (
-                <li key={t.url || `${t.author} ${t.at}`}>
-                  <p className="cv-who">
-                    <span className="cv-author">
-                      <Avatar login={t.author} />
-                      {t.author}
-                    </span>
-                    <span>{age(t.at, now)}</span>
-                  </p>
-                  <div className="cv-body">
-                    <SaidText text={t.body} />
-                  </div>
-                </li>
-              ))}
-              {saying.map((s) => (
-                <Mine key={`said ${s.body}`} me={me} s={s} />
-              ))}
+        {v.design_running !== null && (
+          <div className="pj-state" aria-busy="true">
+            <p className="quiet">
+              Your agent is reading its {v.members.length} PRs, since {age(v.design_running, now)} ago.
+            </p>
+            {!d && <SkLines count={4} />}
+          </div>
+        )}
+        {v.design_error && <p className="pj-state t-bad">Its design failed: {v.design_error}</p>}
+        {v.design_stale && v.design_running === null && (
+          <p className="pj-state quiet">Written for other PRs than it has now: Write again reads these.</p>
+        )}
+        {!d && v.design_running === null && !v.design_error && (
+          <p className="pj-state quiet">No design yet: your agent writes one when it's on your Inbox, or now with Write again.</p>
+        )}
+        {d && <Design d={d} />}
+        {roll.size > 0 && (
+          <section className="pj-part" aria-label="Rollout">
+            <h2 className="d-head">
+              Rollout <span className="quiet">the order to deploy them in</span>
+            </h2>
+            <ol className="pj-prs">
+              {v.members.map((m) => {
+                const r = roll.get(m.id);
+                return (
+                  <li key={m.id}>
+                    <a className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
+                      <span className="pj-step">{r ? r.at : ""}</span>
+                      <span className="pj-pr-top">
+                        <span className="pj-ref">{shortRef(m)}</span>
+                        <span className="pj-pr-title">{m.title}</span>
+                        {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
+                      </span>
+                      {(!!m.does || !!r?.why) && (
+                        <span className="pj-does">
+                          {m.does && withCode(m.does)}
+                          {m.does && r?.why ? " · " : ""}
+                          {r?.why && withCode(r.why)}
+                        </span>
+                      )}
+                    </a>
+                  </li>
+                );
+              })}
             </ol>
-          )}
-          <Composer
-            me={me}
-            kind="rv-comment-input"
-            label={`Comment on ${lead}`}
-            value={text}
-            onChange={setText}
-            onSend={send}
-            busy={false}
-            title={`Comment on ${lead} on GitHub, as you`}
-          />
-        </article>
-      </section>
+          </section>
+        )}
+        <section className="rv-convo pj-talk" aria-label={`Conversation on ${lead}`}>
+          <h2 className="d-head">
+            On {lead} <span className="quiet">where a comment on the design goes</span>
+          </h2>
+          {v.talk_error && <p className="cv-error">Couldn't load what people said: {v.talk_error}</p>}
+          <article className="cv">
+            {(v.talk.length > 0 || saying.length > 0) && (
+              <ol className="cv-comments">
+                {v.talk.map((t) => (
+                  <li key={t.url || `${t.author} ${t.at}`}>
+                    <p className="cv-who">
+                      <span className="cv-author">
+                        <Avatar login={t.author} />
+                        {t.author}
+                      </span>
+                      <span>{age(t.at, now)}</span>
+                    </p>
+                    <div className="cv-body">
+                      <SaidText text={t.body} />
+                    </div>
+                  </li>
+                ))}
+                {saying.map((s) => (
+                  <Mine key={`said ${s.body}`} me={me} s={s} />
+                ))}
+              </ol>
+            )}
+            <Composer
+              me={me}
+              kind="rv-comment-input"
+              label={`Comment on ${lead}`}
+              value={text}
+              onChange={setText}
+              onSend={send}
+              busy={false}
+              title={`Comment on ${lead} on GitHub, as you`}
+            />
+          </article>
+        </section>
+      </div>
+      {side && (
+        <aside id="pj-side" className="rv-side" aria-label="Status and pull requests">
+          <div className="rv-side-top" aria-hidden="true" />
+          <ProjectStatus members={v.members} />
+          <ProjectList page project={{ id: v.id, title: v.title, members: v.members, current: "", reviewed: v.reviewed }} />
+        </aside>
+      )}
     </div>
   );
 }
@@ -419,5 +471,88 @@ function Design({ d }: { d: ProjectDesign }) {
         </section>
       )}
     </>
+  );
+}
+
+const RISKS = ["low", "medium", "high"] as const;
+type Risk = (typeof RISKS)[number];
+const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
+
+// A project's Status, as a review's: its riskiest open PR's AI risk, how many of its open PRs pass their checks, and how big
+// they are together; a click on one shows each PR's.
+function ProjectStatus({ members }: { members: ProjectMember[] }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toggle = (id: string) => (on: boolean) => {
+    setOpen((o) => ({ ...o, [id]: on }));
+  };
+  const live = members.filter((m) => m.state === "open");
+  if (!live.length) return null;
+  const risk = live.reduce<Risk | null>((top, m) => (m.risk && (!top || RISKS.indexOf(m.risk) > RISKS.indexOf(top)) ? m.risk : top), null);
+  const passing = live.filter((m) => m.ci === "green").length;
+  const checks = live.some((m) => m.ci === "red")
+    ? { said: "Checks failing", tone: "bad" }
+    : live.some((m) => m.ci === "pending")
+      ? { said: "Checks running", tone: "warn" }
+      : { said: passing ? "Checks passing" : "No checks", tone: passing ? "good" : "" };
+  const add = sum(live.map((m) => m.size.add));
+  const del = sum(live.map((m) => m.size.del));
+  const each = (say: (m: ProjectMember) => string) => (
+    <ul className="rv-status-why">
+      {live.map((m) => (
+        <li key={m.id}>
+          {shortRef(m)}: {say(m)}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <section className="rv-part" data-part="status" aria-label="Status">
+      <h2 className="rv-side-head">
+        <span>Status</span>
+      </h2>
+      <ol className="rv-status-list">
+        {risk && (
+          <StatusRow
+            id="risk"
+            said={`${risk[0]!.toUpperCase()}${risk.slice(1)} risk`}
+            end={
+              <span className="rv-signal" title={`${risk} risk: its riskiest PR's AI review`}>
+                <Signal lit={RISK_BARS[risk]} />
+              </span>
+            }
+            open={!!open.risk}
+            setOpen={toggle("risk")}
+          >
+            {each((m) => (m.risk ? `${m.risk} risk` : "no AI review of this commit yet"))}
+          </StatusRow>
+        )}
+        <StatusRow
+          id="checks"
+          said={checks.said}
+          end={
+            <span className="rv-status-count" title={`${passing} of ${live.length} open PRs passing their checks`}>
+              <span className={`c-${checks.tone}`}>{passing}</span>/{live.length}
+            </span>
+          }
+          open={!!open.checks}
+          setOpen={toggle("checks")}
+        >
+          {each((m) => `checks ${CI[m.ci]}`)}
+        </StatusRow>
+        <StatusRow
+          id="changes"
+          said={changesWord(add, del, null)}
+          end={
+            <span className="rv-size" title={`${add} lines added, ${del} removed across its open PRs`}>
+              <span className="add">+{add}</span> <span className="del">−{del}</span>
+            </span>
+          }
+          open={!!open.changes}
+          setOpen={toggle("changes")}
+        >
+          {each((m) => `+${m.size.add} −${m.size.del}`)}
+        </StatusRow>
+      </ol>
+    </section>
   );
 }

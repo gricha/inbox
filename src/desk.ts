@@ -2238,6 +2238,7 @@ export class Desk {
     const it = e.item;
     const at = this.seat(id, snap);
     const part = design?.parts.find((x) => x.id === id);
+    const ai = snap.reviews.get(id);
     return {
       id,
       repo: it.repo,
@@ -2252,6 +2253,7 @@ export class Desk {
       size: { add: it.additions, del: it.deletions },
       bucket: at.bucket,
       why: at.why,
+      ...(ai?.head_oid === it.head_oid && { risk: ai.risk }),
       ...(part && { role: part.role, does: part.does }),
     };
   }

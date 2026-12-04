@@ -836,6 +836,7 @@ export interface ProjectMember {
   size: { add: number; del: number };
   bucket: Bucket | null; // where the queue has it; null off the queue
   why: string; // its card's why, "" when the desk has none
+  risk?: "low" | "medium" | "high"; // its AI review's, of its current commit
   role?: DesignRole; // the design's: what it is to the change
   does?: string; // the design's: its part, in a sentence
 }
