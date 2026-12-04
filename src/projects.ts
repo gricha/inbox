@@ -163,13 +163,74 @@ export function projectRef(project: Project, itemOf: (id: string) => Item | unde
   return { id: project.id, title, open: open.length, size: project.members.length, repos };
 }
 
-// A project's PRs in the order they go out: the merged ones first, as they're out (its design's rollout names only open
-// PRs), then the rollout's, then any other open PR, then the closed ones; each group but the rollout's in the project's order.
-export function rolloutOrder(members: string[], rollout: string[], stateOf: (id: string) => Item["state"] | undefined): string[] {
-  const merged = members.filter((m) => stateOf(m) === "merged");
-  const steps = rollout.filter((id) => members.includes(id) && stateOf(id) === "open");
-  const open = members.filter((m) => stateOf(m) === "open");
-  return [...new Set([...merged, ...steps, ...open, ...members])];
+export interface RolloutFacts {
+  state: (id: string) => Item["state"] | undefined;
+  below: (id: string) => string | null | undefined; // the member it's stacked on
+  needs: (id: string) => string[]; // what its description says must merge first, as owner/repo#N
+}
+
+// A project's PRs in the order they go out, each open one with its deploy group (1 first): the merged ones first, as
+// they're out; then the design's groups (one per PR from a design without them), then any open PR it left out, each on its
+// own; then the closed ones. Whatever the design says, a PR never deploys before the PR it's stacked on (GitHub merges a
+// stack bottom up, so the two may share a deploy) and goes in a later deploy than what its description says it needs.
+export function rolloutSteps(
+  members: string[],
+  rollout: { id: string; group?: number }[],
+  f: RolloutFacts,
+): { id: string; step: number | null }[] {
+  const isOpen = (id: string) => f.state(id) === "open";
+  const open = members.filter(isOpen);
+  const planned = rollout.filter((r) => members.includes(r.id) && isOpen(r.id));
+  const rank = new Map(planned.map((r, i) => [r.id, i]));
+  const group = new Map(planned.map((r, i) => [r.id, r.group ?? i + 1]));
+  let last = Math.max(0, ...group.values());
+  for (const m of open) if (!group.has(m)) group.set(m, ++last);
+  const byKey = new Map(open.map((m) => [lc(m), m]));
+  // What each must not deploy before: [the PR, how many deploys after it at least].
+  const waits = new Map(
+    open.map((m) => {
+      const below = f.below(m);
+      const w: [string, number][] = below && group.has(below) ? [[below, 0]] : [];
+      for (const n of f.needs(m)) {
+        const id = byKey.get(lc(n));
+        if (id && id !== m && id !== below) w.push([id, 1]);
+      }
+      return [m, w];
+    }),
+  );
+  // A loop of needs keeps pushing its PRs later: as many passes as PRs end it.
+  for (let pass = 0, moved = true; moved && pass <= open.length; pass++) {
+    moved = false;
+    for (const m of open)
+      for (const [w, after] of waits.get(m)!)
+        if (group.get(m)! < group.get(w)! + after) {
+          group.set(m, group.get(w)! + after);
+          moved = true;
+        }
+  }
+  const at = (m: string) => rank.get(m) ?? planned.length + members.indexOf(m);
+  const ordered: string[] = [];
+  const place = (m: string) => {
+    if (ordered.includes(m)) return;
+    const below = f.below(m);
+    if (below && group.get(below) === group.get(m)) place(below);
+    ordered.push(m);
+  };
+  for (const m of open.toSorted((a, b) => group.get(a)! - group.get(b)! || at(a) - at(b))) place(m);
+  const step = new Map([...new Set(ordered.map((m) => group.get(m)!))].map((g, i) => [g, i + 1]));
+  const out = new Set(ordered);
+  return [
+    ...members.filter((m) => f.state(m) === "merged").map((id) => ({ id, step: null })),
+    ...ordered.map((id) => ({ id, step: step.get(group.get(id)!)! })),
+    ...members.filter((m) => !out.has(m) && f.state(m) !== "merged").map((id) => ({ id, step: null })),
+  ];
+}
+
+// The PRs of each deploy group, first first.
+export function deployGroups<T extends { id: string; step?: number | null }>(steps: T[]): T[][] {
+  const by = new Map<number, T[]>();
+  for (const s of steps) if (typeof s.step === "number") by.set(s.step, [...(by.get(s.step) ?? []), s]);
+  return [...by.values()];
 }
 
 // A queue view lists a project once. Of its members with a card in these sections, the one in the most urgent section

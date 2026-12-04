@@ -40,10 +40,7 @@ const DESIGN = {
       concern: "",
     },
   ],
-  rollout: [
-    { ref: "web#2", why: "harmless alone" },
-    { ref: "api#1", why: "then pick" },
-  ],
+  rollout: [{ refs: ["api#1", "web#2"], why: "both at once" }],
   parts: [{ ref: "api#1", role: "core", does: "Picks the model" }],
   concerns: [],
   questions: ["Which default?"],
@@ -65,7 +62,7 @@ async function projectDesk(design: () => Effect.Effect<unknown>, more: Item[] = 
   };
   const t = await setup(
     [
-      reviewAsk(1, { links: [WEB], body: "Needs acme/web#2", created_at: "2026-10-20T00:00:00Z" }),
+      reviewAsk(1, { links: [WEB], requires: [WEB], body: "Needs acme/web#2", created_at: "2026-10-20T00:00:00Z" }),
       reviewAsk(2, { repo: "acme/web", links: [], created_at: "2026-10-21T00:00:00Z" }),
       ...more,
     ],
@@ -100,18 +97,18 @@ test("a project across repos is one row, its view starts its design, and your ma
   const v = await run(t.desk.projectView(API));
   assert.equal(v.title, "Pick the chat model");
   assert.deepEqual(
-    v.members.map((m) => [m.id, m.role ?? null]),
+    v.members.map((m) => [m.id, m.role ?? null, m.step]),
     [
-      [WEB, null],
-      [API, "core"],
+      [WEB, null, 1],
+      [API, "core", 2],
     ],
-    "in its rollout order",
+    "in the order they go out: one deploy apart, as its description says it needs the other",
   );
   assert.deepEqual(
     v.design?.contracts.map((c) => [c.defined_in, c.used_in]),
     [[API, [WEB]]],
   );
-  assert.match(t.asked[0]!, /## api#1 \(open[\s\S]*Needs acme\/web#2[\s\S]*\+export const model = pick\(\);/);
+  assert.match(t.asked[0]!, /## api#1 \(open[^\n]*, needs web#2 first,[\s\S]*Needs acme\/web#2[\s\S]*\+export const model = pick\(\);/);
   assert.equal(v.lead, API, "the PR that names the other gets the comments");
 
   await run(t.desk.markDesign(API, true));

@@ -4937,11 +4937,28 @@ a.c-cta {
   border-top: 1px solid var(--rule);
 }
 
-.pj-pr {
+/* A deploy: its number (a merged PR's tick), why it goes there, then its PRs, each a link to its review. */
+.pj-deploy {
   display: grid;
   grid-template-columns: 1.5em minmax(0, 1fr);
-  gap: 2px 8px;
-  padding: 8px 8px 8px 0;
+  column-gap: 8px;
+  padding: 4px 0;
+}
+
+.pj-deploy > :not(.pj-step) {
+  grid-column: 2;
+}
+
+.pj-why {
+  margin: 0;
+  padding: 4px 8px 2px 0;
+  font-size: var(--text-md);
+}
+
+.pj-pr {
+  display: grid;
+  gap: 2px;
+  padding: 4px 8px 4px 0;
   color: var(--ink);
   font-size: var(--text-md);
 }
@@ -4956,7 +4973,11 @@ a.c-cta {
 }
 
 .pj-step {
+  grid-row: 1;
+  grid-column: 1;
+  padding-top: 4px;
   color: var(--pencil);
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -4989,7 +5010,6 @@ a.c-cta {
 }
 
 .pj-does {
-  grid-column: 2;
   color: var(--pencil);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;

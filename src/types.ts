@@ -837,6 +837,7 @@ export interface ProjectMember {
   bucket: Bucket | null; // where the queue has it; null off the queue
   why: string; // its card's why, "" when the desk has none
   risk?: "low" | "medium" | "high"; // its AI review's, of its current commit
+  step?: number; // its deploy group in the design's rollout, 1 first: an open PR's, once there's a design
   role?: DesignRole; // the design's: what it is to the change
   does?: string; // the design's: its part, in a sentence
 }
@@ -858,7 +859,7 @@ export interface ProjectDesign {
     holds: boolean; // the readers agree with the definition, as far as the diffs show
     concern: string; // what breaks between them, "" when it holds
   }[];
-  rollout: { id: string; why: string }[]; // the order to deploy them in, first first
+  rollout: { id: string; why: string; group?: number }[]; // its deploy groups, first first: each open PR with its group's why (no group: a design from before groups, one each)
   parts: { id: string; role: DesignRole; does: string }[];
   concerns: { ids: string[]; body: string }[]; // what's wrong across PRs, which one PR's review wouldn't see
   questions: string[]; // what to settle with the author before reading the code
@@ -876,7 +877,7 @@ export interface ProjectView {
   title: string;
   lead: string; // the member a comment on the design goes to
   repos: string[];
-  members: ProjectMember[]; // in the design's rollout order when it has one, else the project's
+  members: ProjectMember[]; // in the order they go out (rolloutSteps() in src/projects.ts)
   open: number;
   design: ProjectDesign | null;
   design_stale: boolean; // written for other members than it has now; a new one is on its way

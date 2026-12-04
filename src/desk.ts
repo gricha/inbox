@@ -47,7 +47,7 @@ import { linkRef, permalink, placeOf } from "./links.ts";
 import { renderDoc, renderText } from "./render.ts";
 import { resolution, type Resolution } from "./resolve.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
-import { buildProjects, oneLinePerProject, projectRef, rolloutOrder, type Project, type Projects } from "./projects.ts";
+import { buildProjects, deployGroups, oneLinePerProject, projectRef, rolloutSteps, type Project, type Projects } from "./projects.ts";
 import { DESIGN_SCHEMA, designOf, designPrompt, type DesignMember } from "./design.ts";
 import {
   adoptable,
@@ -2274,6 +2274,18 @@ export class Desk {
     };
   }
 
+  // Its PRs in the order they go out, each open one with its deploy group once its design gives a rollout.
+  private rollout(p: Project, snap: Snapshot, design: ProjectDesign | null): { id: string; step: number | null }[] {
+    const item = (id: string) => snap.entries.get(id)?.item;
+    const steps = rolloutSteps(p.members, design?.rollout ?? [], {
+      state: (id) => item(id)?.state,
+      below: (id) => snap.stacks.nodes.get(id)?.parent,
+      needs: (id) => item(id)?.requires ?? [],
+    });
+    if (!design?.rollout.length) for (const s of steps) s.step = null;
+    return steps;
+  }
+
   // GET /api/projects/:id (a member's id works too). Opening it starts its design when none is written for these members.
   projectView(ref: string): Effect.Effect<ProjectView, RefError> {
     return Effect.gen({ self: this }, function* () {
@@ -2283,12 +2295,11 @@ export class Desk {
       if (this.wantsDesign(p)) this.startDesign(p);
       const kept = this.store.kvAt("design:", p.id);
       const design = kept?.design ?? null;
-      const order = rolloutOrder(
-        p.members,
-        (design?.rollout ?? []).map((r) => r.id),
-        (m) => snap.entries.get(m)?.item.state,
-      );
-      const members = order.map((m) => this.projectMember(m, snap, design));
+      const members = this.rollout(p, snap, design).map((s) => {
+        const m = this.projectMember(s.id, snap, design);
+        if (s.step !== null) m.step = s.step;
+        return m;
+      });
       const running = this.designing.get(p.id) ?? null;
       // Where a comment on the design goes: what's been said there, so yours shows once GitHub has it.
       const said = yield* this.convos.view(p.lead, false);
@@ -2382,8 +2393,8 @@ export class Desk {
           const up = snap.stacks.nodes.get(id)?.parent;
           const below = up ? shortRef(snap.entries.get(up)!.item) : null;
           return this.prText(id).pipe(
-            Effect.map((t): DesignMember => ({ item: it, body: t.body, files: t.files, below })),
-            Effect.orElseSucceed((): DesignMember => ({ item: it, body: it.body ?? "", files: null, below })),
+            Effect.map((t): DesignMember => ({ item: it, body: t.body, files: t.files, below, needs: it.requires ?? [] })),
+            Effect.orElseSucceed((): DesignMember => ({ item: it, body: it.body ?? "", files: null, below, needs: it.requires ?? [] })),
           );
         },
         { concurrency: 3 },
@@ -3338,7 +3349,13 @@ export class Desk {
               (c) =>
                 `contract ${c.kind} ${c.name}: defined in ${c.defined_in}, read by ${c.used_in.join(", ")}${c.holds ? "" : `; breaks: ${c.concern}`}`,
             ),
-            ...(design.rollout.length ? [`deploy order: ${design.rollout.map((r) => r.id).join(", ")}`] : []),
+            ...(design.rollout.length
+              ? [
+                  `deploy order: ${deployGroups(this.rollout(p, snap, design))
+                    .map((g, i) => `${i + 1}. ${g.map((s) => s.id).join(", ")}`)
+                    .join("; ")}`,
+                ]
+              : []),
           ]
         : []),
     ];

@@ -19,6 +19,7 @@ import { linesText } from "./coordinator.ts";
 import { judgeText, weighedLines } from "./judge.ts";
 import { logLines } from "./placements.ts";
 import { permalink, placeOf } from "./links.ts";
+import { deployGroups } from "./projects.ts";
 import { renderText } from "./render.ts";
 import {
   askRef,
@@ -185,7 +186,7 @@ function projectText(p: ProjectView): string {
     `${p.reviewed ? ` · reviewed ${p.reviewed}` : " · not reviewed"} · comments go to ${p.lead}\nin the desk: ${permalink({ project: p.id })}\n` +
     untrusted([
       `title: ${oneLine(p.title)}`,
-      "PRs, in rollout order:",
+      "PRs, in the order they go out:",
       ...p.members.map(
         (m) =>
           `  ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.role ? `, ${m.role}` : ""}${m.bucket ? `, ${m.bucket}` : ""}  ${oneLine(m.title)}${m.does ? ` (${oneLine(m.does)})` : ""}`,
@@ -201,7 +202,10 @@ function projectText(p: ProjectView): string {
               (c) =>
                 `- contract ${c.kind} ${oneLine(c.name)}: ${c.defined_in} → ${c.used_in.join(", ")}${c.holds ? "" : `, breaks: ${oneLine(c.concern)}`}`,
             ),
-            ...d.rollout.map((r, i) => `- deploy ${i + 1}: ${r.id}, ${oneLine(r.why)}`),
+            ...deployGroups(p.members).map((g, i) => {
+              const why = [...new Set(g.flatMap((x) => d.rollout.find((r) => r.id === x.id)?.why ?? []))].filter(Boolean).join(" · ");
+              return `- deploy ${i + 1}: ${g.map((x) => x.id).join(", ")}${why ? `, ${oneLine(why)}` : ""}`;
+            }),
             ...d.concerns.map((c) => `- concern (${c.ids.join(", ")}): ${oneLine(c.body)}`),
             ...d.questions.map((q) => `- question: ${oneLine(q)}`),
           ]

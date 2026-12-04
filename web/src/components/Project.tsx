@@ -238,8 +238,14 @@ export function ProjectPage({
 
   const repos = v.repos.map((r) => r.split("/")[1]).join(", ");
   const roll = new Map((d?.rollout ?? []).map((r) => [r.id, r.why]));
-  // The steps still to go, numbered; a merged PR is out, ticked.
-  const steps = new Map(v.members.filter((m) => m.state === "open" && roll.has(m.id)).map((m, i) => [m.id, i + 1]));
+  // The rollout's rows: each merged PR ticked, each deploy numbered with why it goes there, then the rest.
+  const deploys: { key: string; step: number | "merged" | null; why: string; prs: ProjectMember[] }[] = [];
+  for (const m of v.members) {
+    const last = deploys.at(-1);
+    if (m.step !== undefined && last?.step === m.step) last.prs.push(m);
+    else deploys.push({ key: m.id, step: m.state === "merged" ? "merged" : (m.step ?? null), why: "", prs: [m] });
+  }
+  for (const g of deploys) g.why = [...new Set(g.prs.flatMap((m) => roll.get(m.id) ?? []))].filter(Boolean).join(" · ");
   const side = room || over;
   const holds = "its status and pull requests";
   return (
@@ -324,40 +330,34 @@ export function ProjectPage({
           <p className="pj-state quiet">No design yet: your agent writes one when it's on your Inbox, or now with Write again.</p>
         )}
         {d && <Design d={d} />}
-        {roll.size > 0 && (
+        {v.members.some((m) => m.step !== undefined) && (
           <section className="pj-part" aria-label="Rollout">
             <h2 className="d-head">
               Rollout <span className="quiet">the order to deploy them in</span>
             </h2>
             <ol className="pj-prs">
-              {v.members.map((m) => {
-                const why = roll.get(m.id);
-                return (
-                  <li key={m.id}>
-                    <a className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
-                      {m.state === "merged" ? (
-                        <span className="pj-step" aria-label="Merged" title="Merged">
-                          <Mark d="M3.5 8.5l3 3 6-7" tone="" />
-                        </span>
-                      ) : (
-                        <span className="pj-step">{steps.get(m.id) ?? ""}</span>
-                      )}
+              {deploys.map((g) => (
+                <li key={g.key} className="pj-deploy">
+                  {g.step === "merged" ? (
+                    <span className="pj-step" aria-label="Merged" title="Merged">
+                      <Mark d="M3.5 8.5l3 3 6-7" tone="" />
+                    </span>
+                  ) : (
+                    <span className="pj-step">{g.step ?? ""}</span>
+                  )}
+                  {g.why && <p className="pj-why">{withCode(g.why)}</p>}
+                  {g.prs.map((m) => (
+                    <a key={m.id} className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
                       <span className="pj-pr-top">
                         <span className="pj-ref">{shortRef(m)}</span>
                         <span className="pj-pr-title">{m.title}</span>
                         {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
                       </span>
-                      {(!!m.does || !!why) && (
-                        <span className="pj-does">
-                          {m.does && withCode(m.does)}
-                          {m.does && why ? " · " : ""}
-                          {why && withCode(why)}
-                        </span>
-                      )}
+                      {m.does && <span className="pj-does">{withCode(m.does)}</span>}
                     </a>
-                  </li>
-                );
-              })}
+                  ))}
+                </li>
+              ))}
             </ol>
           </section>
         )}

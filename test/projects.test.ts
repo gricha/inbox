@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildProjects, linked, linksOf, oneLinePerProject, projectRef, rolloutOrder } from "../src/projects.ts";
+import { buildProjects, linked, linksOf, oneLinePerProject, projectRef, rolloutSteps } from "../src/projects.ts";
 import { buildStacks } from "../src/stacks.ts";
 import type { Bucket, Card, Item } from "../src/types.ts";
 import { hoursAgo, makeItem } from "./helpers/items.ts";
@@ -160,7 +160,7 @@ test("a listed PR's links are followed through the PRs the desk holds, in its ow
   assert.deepEqual(linked(items, new Set(["acme/web#5"])), { held: [], missing: [] });
 });
 
-test("a project's rollout: its merged PRs first, as they're out, then its design's order, then any other open PR, then the closed", () => {
+test("a project's rollout: its merged PRs first, as they're out, then its deploy groups, then any other open PR, then the closed", () => {
   const state = new Map<string, Item["state"]>([
     ["o/opts#10750", "merged"],
     ["o/opts#10751", "open"],
@@ -169,13 +169,82 @@ test("a project's rollout: its merged PRs first, as they're out, then its design
     ["o/opts#10754", "closed"],
     ["o/opts#10755", "open"],
   ]);
+  const facts = { state: (id: string) => state.get(id), below: () => null, needs: () => [] };
   const members = [...state.keys()];
-  const order = rolloutOrder(members, ["o/opts#10752", "o/opts#10751", "o/opts#10753"], (id) => state.get(id));
-  assert.deepEqual(order, ["o/opts#10750", "o/opts#10752", "o/opts#10751", "o/opts#10753", "o/opts#10755", "o/opts#10754"]);
+  const steps = (rollout: { id: string; group?: number }[]) => rolloutSteps(members, rollout, facts).map((s) => [s.id, s.step]);
+  assert.deepEqual(
+    steps([
+      { id: "o/opts#10752", group: 1 },
+      { id: "o/opts#10751", group: 1 },
+      { id: "o/opts#10753", group: 3 },
+    ]),
+    [
+      ["o/opts#10750", null],
+      ["o/opts#10752", 1],
+      ["o/opts#10751", 1],
+      ["o/opts#10753", 2],
+      ["o/opts#10755", 3],
+      ["o/opts#10754", null],
+    ],
+    "the groups numbered from 1; an open PR the design leaves out goes after them, on its own",
+  );
+  assert.deepEqual(
+    steps([{ id: "o/opts#10752" }, { id: "o/opts#10751" }]).slice(1, 3),
+    [
+      ["o/opts#10752", 1],
+      ["o/opts#10751", 2],
+    ],
+    "a design from before groups deploys each on its own",
+  );
   state.set("o/opts#10752", "merged");
   assert.deepEqual(
-    rolloutOrder(members, ["o/opts#10752", "o/opts#10751", "o/opts#10753"], (id) => state.get(id)).slice(0, 3),
-    ["o/opts#10750", "o/opts#10752", "o/opts#10751"],
+    steps([
+      { id: "o/opts#10752", group: 1 },
+      { id: "o/opts#10751", group: 2 },
+    ]).slice(0, 3),
+    [
+      ["o/opts#10750", null],
+      ["o/opts#10752", null],
+      ["o/opts#10751", 1],
+    ],
     "a step that merged since its design is out with the others, in the project's order",
   );
+});
+
+test("a rollout keeps a stack's order and what a description says must go first, whatever the design says", () => {
+  const ids = ["a/api#1", "a/api#2", "a/api#3", "a/web#7", "a/web#8"];
+  const below = new Map([
+    ["a/api#2", "a/api#1"],
+    ["a/api#3", "a/api#2"],
+  ]);
+  const needs = new Map([
+    ["a/web#7", ["A/API#3"]],
+    ["a/web#8", ["a/api#99", "a/web#9"]],
+  ]);
+  const facts = { state: () => "open" as const, below: (id: string) => below.get(id), needs: (id: string) => needs.get(id) ?? [] };
+  const steps = (rollout: { id: string; group?: number }[]) => rolloutSteps(ids, rollout, facts).map((s) => `${s.id} ${s.step}`);
+  assert.deepEqual(
+    steps([
+      { id: "a/web#7", group: 1 },
+      { id: "a/web#8", group: 1 },
+      { id: "a/api#3", group: 1 },
+      { id: "a/api#2", group: 2 },
+      { id: "a/api#1", group: 2 },
+    ]),
+    ["a/web#8 1", "a/api#1 2", "a/api#2 2", "a/api#3 2", "a/web#7 3"],
+    "a stack shares a deploy, bottom first, never before the PR it's stacked on; what a PR needs deploys before it; a need outside the project counts for nothing",
+  );
+  assert.deepEqual(
+    steps([
+      { id: "a/api#1", group: 1 },
+      { id: "a/api#2", group: 2 },
+      { id: "a/api#3", group: 3 },
+      { id: "a/web#7", group: 3 },
+      { id: "a/web#8", group: 1 },
+    ]),
+    ["a/api#1 1", "a/web#8 1", "a/api#2 2", "a/api#3 3", "a/web#7 4"],
+    "a design that keeps them stays as written, but for what still breaks",
+  );
+  needs.set("a/api#1", ["a/web#7"]);
+  assert.equal(steps([]).length, 5, "a loop of needs still ends");
 });

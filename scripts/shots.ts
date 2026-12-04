@@ -22,6 +22,7 @@ import type {
   FirstPass,
   OmarchyTheme,
   Overview,
+  ProjectView,
   UpdateView,
   QueueView,
   ReviewHunk,
@@ -2368,6 +2369,34 @@ const SHOTS: Shot[] = [
     after: async (page) => {
       if (await page.locator(".beside.folded").count()) await page.locator(".beside-fold").click();
       await page.waitForTimeout(200);
+    },
+  },
+  {
+    // Two PRs that go out in one deploy share its number, with why they go there once, above them.
+    name: "project-deploys",
+    go: async (page) => {
+      const why = "Both at once: the console reads the field only when an answer has it";
+      await page.route("**/api/projects/**", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const v = (await res.json()) as ProjectView;
+        for (const m of v.members) m.step = 1;
+        for (const r of v.design?.rollout ?? []) r.why = why;
+        await route.fulfill({ response: res, json: v });
+      });
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-deploy").first().waitFor({ timeout: 5000 });
+      await page.locator(".project .pj-deploy").first().scrollIntoViewIfNeeded();
+      const rows = await page.evaluate<string[]>(
+        `[...document.querySelectorAll(".pj-deploy")].map((li) => [li.querySelector(".pj-step").textContent, li.querySelectorAll(".pj-pr").length, li.querySelector(".pj-why")?.textContent].join(" "))`,
+      );
+      if (JSON.stringify(rows) !== JSON.stringify([`1 2 ${why}`]))
+        failures.push(`project-deploys: its rollout reads ${JSON.stringify(rows)}`);
+    },
+    after: async (page) => {
+      await unroute(page);
+      await fresh(page);
     },
   },
   {

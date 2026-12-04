@@ -19,6 +19,7 @@ export interface DesignMember {
   body: string;
   files: ReviewFile[] | null;
   below: string | null; // the member it's stacked on, as its ref
+  needs: string[]; // what its description says must merge first, as owner/repo#N
 }
 
 const str = (max: number, description?: string) => ({ type: "string", maxLength: max, ...(description && { description }) });
@@ -48,7 +49,7 @@ export const DESIGN_SCHEMA = obj({
       concern: str(300, "What breaks between them, or empty."),
     }),
   ),
-  rollout: items(40, obj({ ref: str(80), why: str(160) })),
+  rollout: items(20, obj({ refs: items(20, str(80)), why: str(200, "Why they go here, and what to wait for before the next group.") })),
   parts: items(40, obj({ ref: str(80), role: { enum: [...DESIGN_ROLES] }, does: str(200) })),
   concerns: items(4, obj({ refs: items(10, str(80)), body: str(500) })),
   questions: items(4, str(300)),
@@ -77,6 +78,7 @@ function diffText(files: ReviewFile[] | null, budget: number): string {
 export function designPrompt(me: string, members: DesignMember[], tag = randomBytes(6).toString("hex")): string {
   const repos = new Set(members.map((m) => m.item.repo)).size;
   const count = (s: Item["state"]) => members.filter((m) => m.item.state === s).length;
+  const refOf = new Map(members.map((m) => [m.item.id.toLowerCase(), shortRef(m.item)]));
   const sizes = members.map((m) => (m.files ? m.files.reduce((n, f) => n + f.path.length + (f.patch?.length ?? 0) + 60, 0) : 0));
   // Even shares, and what a small PR leaves over goes to the bigger ones.
   const share = new Map<number, number>();
@@ -98,7 +100,7 @@ export function designPrompt(me: string, members: DesignMember[], tag = randomBy
     `- approach: how the PRs solve it together, in a short paragraph.`,
     `- decisions: the choices a reviewer could disagree with: the choice, why, and instead (what it chose not to do, "" if the PRs don't say). At most 6.`,
     `- contracts: what the PRs share across their boundaries (a field one sends and another reads, an endpoint, an option, a schema): its name and kind, defined_in (the ref that defines or sends it), used_in (the refs that read it), path and quote (the file and the exact code in defined_in's diff), holds (whether the readers' code agrees with it, as far as the diffs show), and concern (what breaks between them, "" when it holds). At most 8; none when the PRs share nothing.`,
-    `- rollout: every open PR's ref in the order to deploy them, each with why it goes there.`,
+    `- rollout: the open PRs in deploy groups, first first: each group's refs and why it goes there. A group is the PRs that go out in one deploy, as none needs another in it deployed first; the next group waits for that deploy to finish. A stack goes bottom up and its PRs may share a group. A PR that needs another goes in a later group than that one. Every open PR in exactly one group.`,
     `- parts: every PR's ref with its role (core: the change itself; supporting: a fix, test or tool the change needed; dropped: closed or superseded) and what it does, in one sentence.`,
     `- concerns: what's wrong across PRs that reviewing any one alone wouldn't catch (a mismatch, a missing piece, a rollout order that breaks), each with the refs it's about. At most 4; none is fine.`,
     `- questions: what to settle with the author before reading the code. At most 4.`,
@@ -117,7 +119,7 @@ export function designPrompt(me: string, members: DesignMember[], tag = randomBy
       const it = m.item;
       const body = m.body.length > MAX_BODY ? `${m.body.slice(0, MAX_BODY)}\n[description truncated]` : m.body;
       return [
-        `## ${shortRef(it)} (${it.draft ? "draft" : it.state === "closed" ? "closed without merging" : it.state}, by ${it.author}, into ${it.base}${m.below ? `, stacked on ${m.below}` : ""}, +${it.additions} −${it.deletions} in ${it.changed_files} files)`,
+        `## ${shortRef(it)} (${it.draft ? "draft" : it.state === "closed" ? "closed without merging" : it.state}, by ${it.author}, into ${it.base}${m.below ? `, stacked on ${m.below}` : ""}${m.needs.length ? `, needs ${m.needs.map((n) => refOf.get(n.toLowerCase()) ?? n).join(", ")} first` : ""}, +${it.additions} −${it.deletions} in ${it.changed_files} files)`,
         `title: ${it.title}`,
         `description:`,
         body || "(none)",
@@ -176,11 +178,14 @@ export function designOf(answer: unknown, members: DesignMember[]): { design: Ke
     ];
   });
   const seen = new Set<string>();
-  const rollout = list(raw.rollout).flatMap((r) => {
-    const m = member(r.ref);
-    if (!m || m.item.state !== "open" || seen.has(m.item.id)) return [];
-    seen.add(m.item.id);
-    return [{ id: m.item.id, why: text(r.why).slice(0, 160) }];
+  const rollout = list(raw.rollout).flatMap((g, i) => {
+    const why = text(g.why).slice(0, 200);
+    return elements(g.refs).flatMap((ref) => {
+      const m = member(ref);
+      if (!m || m.item.state !== "open" || seen.has(m.item.id)) return [];
+      seen.add(m.item.id);
+      return [{ id: m.item.id, why, group: i + 1 }];
+    });
   });
   const parted = new Set<string>();
   const parts = list(raw.parts).flatMap((p) => {
