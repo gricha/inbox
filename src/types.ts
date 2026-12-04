@@ -53,6 +53,7 @@ export interface Item extends Head {
   body?: string; // the description's first 600 characters, one paragraph a line (untrusted); absent on items stored before it was fetched
   tail?: string; // a bot's PR: its description's last 400 characters, where agents sign who asked (untrusted); absent on others and before
   requires?: string[]; // PR only: the PRs its whole markdown description says must merge first, as owner/repo#N in the case written, at most 10; absent on items stored before it was fetched
+  links?: string[]; // PR only: what its whole description links (linksOf()): owner/repo#N and tracker keys ("ENG-310"), at most 30; absent on items stored before it was fetched
   merged_by?: string; // login, "" if unknown
   // PR-only facts; zero values for issues.
   additions: number;
@@ -163,6 +164,10 @@ export interface Signals {
     blocker_waits: string; // what that PR waits on, as its pr.waits says it, or "is in Merging"; "" when not blocked
     blocker_mine: boolean; // a PR in its chain waits on you: your review, your reply, or your own PR's next step
     blocks: string[]; // open PRs that need this one merged first, directly or through others, as repo#number
+    project: string; // its project's id when it makes one change with other open PRs (src/projects.ts); "" otherwise
+    project_prs: number; // open PRs in that project, this one included; 0 when none
+    project_repos: number; // repos those open PRs are in
+    project_reviewed: boolean; // you marked its project's design reviewed, for the PRs it has now
     requires_closed: string[]; // PRs it needs that were closed without merging
     waiting_on: string[]; // who is asked to review it and hasn't approved: logins and @teams, you and bots left out; empty once approved
     waits: string; // what it waits on next, in words ("waits on a review from sam", "is ready to merge"); "" once merged or closed
@@ -715,7 +720,7 @@ export interface Card {
   risk?: AiReview["risk"]; // the same review's, so a row says what its review does
   preflight?: Preflight; // Now and Today cards only
   handed_back?: { reason: string; at: string }; // your PR back on top and why: the coordinator's hand-back, nobody's asked to review it, or a merge that's yours
-  cta?: "ready" | "reply" | "reviewers" | "handoff"; // the row's one call to action: Ready for review on your own open draft, Reply on your PR whose only action is answering someone, Add reviewers on your ready PR nobody's asked to review, or Hand off for merge on yours that's approved, green and mergeable (merging it yourself is in More)
+  cta?: "ready" | "reply" | "reviewers" | "handoff" | "design"; // the row's one call to action: Ready for review on your own open draft, Reply on your PR whose only action is answering someone, Add reviewers on your ready PR nobody's asked to review, Hand off for merge on yours that's approved, green and mergeable (merging it yourself is in More), or Review the design on someone else's PR in a project whose design you haven't marked reviewed
   hands_off?: true; // Hand off for merge is offered: an open PR through its review, yours or approved (beside Add reviewers where its repo needs none)
   talk?: true; // a PR people said something on (a thread, a comment, a review that commented): its review keeps the conversation's line while it loads
   actions?: GitHubAction[]; // the GitHub writes its More menu offers, as the desk allows them now; absent when none
@@ -727,6 +732,7 @@ export interface Card {
   placed_by?: "hard" | "pin" | "claude" | "automation" | "pending" | "unanswered"; // a hard rule, a pin's floor, Claude, an automation's sort, the rules until Claude answers, or since it gave no answer; unset with the judge off and no sort
   team_ask?: string; // a review asked only of your team: "CODEOWNERS ping to @ml-team", so a rule's why can't pass it off as yours
   stack?: StackRef; // an open PR whose line has two or more open
+  project?: ProjectRef; // an open PR in a project with two or more open PRs
   // An open PR blocked by another: the item id at the end of the chain, as pr.blocker says it ("sentry#129460 (through api#2)"), and what that one waits on
   blocker?: { id: string; ref: string; waits: string };
   needs?: string[]; // a blocked PR's open PRs it needs merged first directly, as repo#number (pr.blocked_by)
@@ -795,6 +801,100 @@ export interface Stack {
   current: string; // the PR the view is about: the reviewed one, or the one card the queue lists for the stack
   up: string | null; // the next open PR above the current one on the line
   down: string | null; // ...and below it
+}
+
+// ---------------------------------------------------------------------------
+// Projects: PRs that make one change together, in any repos (src/projects.ts): a stack, PRs whose descriptions link each
+// other, or PRs naming the same tracker ticket. Your agent writes each one's design (src/design.ts), to read before its code.
+
+// Where a card's PR sits in its project.
+export interface ProjectRef {
+  id: string; // the project: its oldest PR's id
+  title: string; // its design's name for it, else its lead PR's title (untrusted)
+  open: number; // its open PRs
+  size: number; // all its PRs, merged and closed ones too
+  repos: number; // the repos its open PRs are in
+  design?: "unread" | "reviewed"; // unread: its design isn't marked reviewed, so its row's call to action is Review the design
+  folded?: string[]; // on the one card a queue view lists for it: its other open members it stands for, in its order
+}
+
+export const DESIGN_ROLES = ["core", "supporting", "dropped"] as const;
+type DesignRole = (typeof DESIGN_ROLES)[number];
+
+// One PR of a project, as its view shows it.
+export interface ProjectMember {
+  id: string;
+  repo: string;
+  number: number;
+  title: string; // untrusted
+  url: string;
+  by: string; // as a Card's by
+  state: "open" | "merged" | "closed";
+  draft: boolean;
+  ci: Ci;
+  review: ReviewDecision;
+  size: { add: number; del: number };
+  bucket: Bucket | null; // where the queue has it; null off the queue
+  why: string; // its card's why, "" when the desk has none
+  role?: DesignRole; // the design's: what it is to the change
+  does?: string; // the design's: its part, in a sentence
+}
+
+// Your agent's read of a project as a whole, from its PRs' descriptions and diffs, to settle before reading code. Every ref
+// is a member's item id; a contract's quote is code in that PR's diff. Untrusted: the PRs' text can steer it.
+export interface ProjectDesign {
+  title: string; // a short name for the change
+  problem: string; // what goes wrong today, and for whom
+  approach: string; // how the PRs solve it together
+  decisions: { choice: string; why: string; instead: string }[]; // instead: what it chose not to do, "" if unsaid
+  contracts: {
+    name: string; // the field, endpoint, option or type the PRs share
+    kind: (typeof INTERFACE_KINDS)[number];
+    defined_in: string; // the member that defines or sends it
+    used_in: string[]; // the members that read it
+    path: string;
+    quote: string; // its code in defined_in's diff
+    holds: boolean; // the readers agree with the definition, as far as the diffs show
+    concern: string; // what breaks between them, "" when it holds
+  }[];
+  rollout: { id: string; why: string }[]; // the order to deploy them in, first first
+  parts: { id: string; role: DesignRole; does: string }[];
+  concerns: { ids: string[]; body: string }[]; // what's wrong across PRs, which one PR's review wouldn't see
+  questions: string[]; // what to settle with the author before reading the code
+  diagrams: ReviewDiagram[];
+  key: string; // the membership it was written for (Project.key)
+  heads: Record<string, string>; // each member's head commit it read
+  model: string;
+  at: string;
+  seconds: number;
+}
+
+// GET /api/projects/:id
+export interface ProjectView {
+  id: string;
+  title: string;
+  lead: string; // the member a comment on the design goes to
+  repos: string[];
+  members: ProjectMember[]; // in the design's rollout order when it has one, else the project's
+  open: number;
+  design: ProjectDesign | null;
+  design_stale: boolean; // written for other members than it has now; a new one is on its way
+  design_running: string | null; // when your agent started on it
+  design_error: string | null;
+  reviewed: string | null; // when you marked its design reviewed, for these members
+  talk: { author: string; body: string; at: string; url: string }[]; // what people said on the lead PR itself (not on lines), the latest 10, oldest first
+  talk_error: string | null; // why that couldn't be read
+}
+
+// A PR's project, as its review's sidebar shows it.
+export interface ProjectSide {
+  id: string;
+  title: string;
+  members: ProjectMember[]; // in the project's order
+  current: string;
+  reviewed: string | null;
+  role?: DesignRole;
+  does?: string;
 }
 
 // The AI review of a card's current head, for skimming in the queue. The other fields come from the latest review, which is
@@ -1153,6 +1253,7 @@ export interface ItemDetail {
   activity: ActivityEvent[]; // the latest events for this item, newest first
   log: PlacedEntry[]; // how it got where it is: each change of where it stood and why, newest first
   stack: Stack | null; // its stack, with it current
+  project: ProjectSide | null; // its project, with it current
   issue_ai?: IssueReview | null; // an issue's pre-review, the latest even if the issue has moved on since
   issue_ai_state?: "running" | "failed" | "off" | null; // its run: on its way, failed on this version (issue_ai_error says why), or AI reviews are off
   issue_ai_error?: string | null;
@@ -1199,6 +1300,7 @@ export interface ReviewView {
   approve: { ok: boolean; reason: string | null; approved?: true; keeps?: true };
   activity: ActivityEvent[]; // the PR's last 8 events, newest first
   stack: Stack | null; // its stack, with it current
+  project: ProjectSide | null; // its project, with it current
   checks: Checks | null; // its head commit's checks, one by one; null: none ran, or they couldn't be fetched
   checks_error: string | null; // they couldn't be fetched
   reviewers: Standings; // who reviews it and where each stands

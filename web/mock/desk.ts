@@ -31,7 +31,8 @@ import { docOf } from "../../src/doc.ts";
 import { renderDoc } from "../../src/render.ts";
 import { capText, floorOf, placedBy, queueOrder, quietText, weightOf } from "../../src/rules.ts";
 import { blockedOrder } from "../../src/deps.ts";
-import { buildStacks, grouped, oneLinePerStack, stackRef, stackView, type Seat, type Stacks } from "../../src/stacks.ts";
+import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "../../src/stacks.ts";
+import { buildProjects, linksOf, oneLinePerProject, projectRef, type Project, type Projects } from "../../src/projects.ts";
 import { CHUNK_FIELDS, FIELDS, plainWhy, waitable, weekdayHours } from "../../src/signals.ts";
 import { mergeLine, peopleOf, stage, standings } from "../../src/stage.ts";
 import { CLAUDE_MODELS, type AgentModels } from "../../src/models.ts";
@@ -97,6 +98,11 @@ import type {
   HunkTag,
   Inquiry,
   Note,
+  ProjectDesign,
+  ProjectMember,
+  ProjectRef,
+  ProjectSide,
+  ProjectView,
   NotesView,
   SessionCard,
   ReviewNote,
@@ -452,7 +458,7 @@ const SEEDS: Seed[] = [
     by: "priya",
     direct: true,
     size: [62, 7, 5], // matches its canned diff in diffs.ts
-    body: "Long queries now stream rows as the scan finds them and stop at a time budget (2 s by default, ?budget= overrides), returning what they have marked partial. The /v2/query route sets X-Partial-Results.",
+    body: "Long queries now stream rows as the scan finds them and stop at a time budget (2 s by default, ?budget= overrides), returning what they have marked partial. The /v2/query route sets X-Partial-Results. The console's side is acme/console#618.",
     close: 9,
     comments: 4,
     fresh: true,
@@ -462,6 +468,20 @@ const SEEDS: Seed[] = [
       ["mentioned", "", 1.2, { reason: "mention" }],
       ["commented", "sam", 0.6, {}],
     ],
+  },
+  // One change with acme/api#4127 above, in another repo: the two make a project.
+  {
+    repo: "acme/console",
+    n: 618,
+    title: "Show partial query results in the console",
+    author: "priya",
+    age: 5,
+    wait: 3,
+    by: "priya",
+    direct: true,
+    size: [41, 6, 3],
+    body: "Marks the results table partial when acme/api#4127's planner stops at its budget, with Load all asking again with a larger ?budget=. Deploy after acme/api#4127.",
+    on: { "work-review": ["direct"] },
   },
   {
     repo: "acme/worker",
@@ -1731,6 +1751,11 @@ function signals(r: Rec): Signals {
       blocker_waits: s.blocker?.[1] ?? "",
       blocker_mine: !!s.blocker && /\byour (review|reply)\b/.test(s.blocker[1]), // its blocker waits on you; nothing between
       blocks: s.blocks ?? [],
+      // Rules in the mock never read a project, and a project is worked out from these signals' items.
+      project: "",
+      project_prs: 0,
+      project_repos: 0,
+      project_reviewed: false,
       requires_closed: [],
       waiting_on: s.asked2 ?? [],
       reviewers: (s.reviews ?? []).map(([who]) => who).filter((who, i, all) => who !== ME && who !== s.author && all.indexOf(who) === i),
@@ -1805,6 +1830,7 @@ function itemOf(r: Rec): Item {
     created_at: iso(s.age),
     updated_at: r.activity_at,
     body: s.body ?? "",
+    links: linksOf(s.body ?? "", s.repo, s.n),
     ...(r.paths && { paths: r.paths }),
     additions: sig.pr.additions,
     deletions: sig.pr.deletions,
@@ -1963,9 +1989,185 @@ function chips(r: Rec): string[] {
   return out;
 }
 
+// Your agent's read of the partial-results project (acme/api#4127 and acme/console#618), as Desk.runDesign() keeps it.
+type MockDesign = Omit<ProjectDesign, "key" | "heads">;
+const PARTIAL_FLOW = parseDiagram(
+  [
+    "flowchart LR",
+    '  c["Console"]:::changed -->|"?budget="| r["/v2/query"]:::changed',
+    '  r --> p["runPlan"]:::changed',
+    '  p --> s[("Scan")]',
+    '  p -->|"rows, partial"| r',
+    '  r -->|"partial: true"| c',
+  ].join("\n"),
+);
+const DESIGNS: Record<string, MockDesign> = {
+  "acme/api#4127": {
+    title: "Show partial results for slow queries",
+    problem:
+      "A long query in the console spins until the API's 30 s timeout and then shows nothing, so people narrow it by hand and run it again.",
+    approach:
+      "api#4127 makes the planner stop at a time budget and return the rows it has, marked `partial`. console#618 reads that flag, marks the table partial and offers Load all, which asks again with a larger `?budget=`.",
+    decisions: [
+      {
+        choice: "A time budget, not a row limit",
+        why: "a slow scan stalls long before it has many rows",
+        instead: "a `LIMIT` the console sets",
+      },
+      {
+        choice: "Partial answers are a 200",
+        why: "the rows are good, only incomplete",
+        instead: "a 206, or an error with the rows attached",
+      },
+    ],
+    contracts: [
+      {
+        name: "partial",
+        kind: "schema",
+        defined_in: "acme/api#4127",
+        used_in: ["acme/console#618"],
+        path: "src/routes/query.ts",
+        quote: "res.json({ rows: result.rows, cost: result.cost, partial: result.partial });",
+        holds: true,
+        concern: "",
+      },
+      {
+        name: "?budget=",
+        kind: "endpoint",
+        defined_in: "acme/api#4127",
+        used_in: ["acme/console#618"],
+        path: "src/routes/query.ts",
+        quote: "const budget = req.query.budget ? Number(req.query.budget) : undefined;",
+        holds: false,
+        concern: "The API reads it in milliseconds and the console sends seconds, so Load all asks for a 10 ms budget.",
+      },
+    ],
+    rollout: [
+      { id: "acme/api#4127", why: "the console reads a field only this adds" },
+      { id: "acme/console#618", why: "harmless before it: no answer comes back partial" },
+    ],
+    parts: [
+      { id: "acme/api#4127", role: "core", does: "Stops the scan at a time budget and marks the rows partial" },
+      { id: "acme/console#618", role: "core", does: "Marks a partial table and asks again with a larger budget" },
+    ],
+    concerns: [
+      {
+        ids: ["acme/api#4127", "acme/console#618"],
+        body: "The budget's unit differs between them: milliseconds in the API, seconds in the console.",
+      },
+    ],
+    questions: ["Should a partial table say how many rows it stopped at?"],
+    diagrams: PARTIAL_FLOW.ok
+      ? [
+          {
+            id: "flow",
+            title: "A partial answer",
+            caption: "Who sets the budget and who reads the flag",
+            source: "",
+            graph: PARTIAL_FLOW.graph,
+          },
+        ]
+      : [],
+    model: "claude-opus-5-5",
+    at: iso(1),
+    seconds: 48,
+  },
+};
+
 // As the desk's snapshot: stacks from the PRs' branches, which the mock never changes.
 let stacksMemo: Stacks | null = null;
 const stacks = () => (stacksMemo ??= buildStacks(recs.map(itemOf)));
+let projectsMemo: Projects | null = null;
+const projects = () => (projectsMemo ??= buildProjects(recs.map(itemOf), stacks()));
+const projectOf = (id: string) => {
+  const ps = projects();
+  return ps.list.get(ps.of.get(id) ?? id);
+};
+const itemAt = (id: string) => {
+  const r = recs.find((x) => x.id === id);
+  return r && itemOf(r);
+};
+// Your mark on a project's design (Desk.markDesign), by its id: for which PRs, and when.
+const designOk = new Map<string, { key: string; at: string }>();
+const designRunning = new Map<string, string>(); // Write again, as the desk runs it: for a few seconds
+const projectTitle = (p: Project) => DESIGNS[p.id]?.title ?? itemAt(p.lead)?.title ?? "";
+const reviewedAt = (p: Project) => (designOk.get(p.id)?.key === p.key ? designOk.get(p.id)!.at : null);
+
+// As Desk.projectRef(): an open PR's project, by its design's name, and whether you marked that design reviewed.
+function projectCard(id: string): ProjectRef | undefined {
+  const p = projectOf(id);
+  const ref = p && projectRef(p, itemAt, id, projectTitle(p));
+  return ref && { ...ref, design: reviewedAt(p) ? "reviewed" : "unread" };
+}
+
+function projectMember(id: string, design: MockDesign | undefined): ProjectMember {
+  const r = recs.find((x) => x.id === id)!;
+  const it = itemOf(r);
+  const at = bestPlacement(r);
+  const part = design?.parts.find((x) => x.id === id);
+  return {
+    id,
+    repo: it.repo,
+    number: it.number,
+    title: it.title,
+    url: it.url,
+    by: mineOf(r.seed) ? "you" : r.seed.author,
+    state: it.state,
+    draft: it.draft,
+    ci: it.ci,
+    review: it.review_decision,
+    size: { add: it.additions, del: it.deletions },
+    bucket: status(r) === "active" && at ? shownAt(r, at).bucket : null,
+    why: at ? shownAt(r, at).why : "",
+    ...(part && { role: part.role, does: part.does }),
+  };
+}
+
+// As Desk.projectSide(): a PR's project for its review's sidebar.
+function projectSide(id: string): ProjectSide | null {
+  const p = projectOf(id);
+  if (!p || !p.members.includes(id)) return null;
+  const design = DESIGNS[p.id];
+  const part = design?.parts.find((x) => x.id === id);
+  return {
+    id: p.id,
+    title: projectTitle(p),
+    members: p.members.map((m) => projectMember(m, design)),
+    current: id,
+    reviewed: reviewedAt(p),
+    ...(part && { role: part.role, does: part.does }),
+  };
+}
+
+// As Desk.projectView(): its PRs in the design's rollout order, the design, and what's been said on its lead PR.
+function projectView(ref: string): ProjectView {
+  const p = projectOf(ref) ?? projectOf(resolve(ref).id);
+  if (!p) throw new HttpError(404, `${ref} isn't in a project: no other PR links it or is stacked with it`);
+  const kept = DESIGNS[p.id];
+  const running = designRunning.get(p.id) ?? null;
+  const design =
+    kept && !running ? { ...kept, key: p.key, heads: Object.fromEntries(p.members.map((m) => [m, itemAt(m)!.head_oid])) } : null;
+  const order = [...new Set([...(design?.rollout ?? []).map((r) => r.id), ...p.members])];
+  const members = order.map((m) => projectMember(m, kept));
+  return {
+    id: p.id,
+    title: projectTitle(p),
+    lead: p.lead,
+    repos: p.repos,
+    members,
+    open: members.filter((m) => m.state === "open").length,
+    design,
+    design_stale: false,
+    design_running: running,
+    design_error: null,
+    reviewed: reviewedAt(p),
+    talk: (TALK.get(p.lead) ?? [])
+      .filter((c) => c.path === null)
+      .flatMap((c) => c.comments.filter((k) => !k.bot))
+      .map((k) => ({ author: k.author, body: k.body, at: k.at, url: k.url })),
+    talk_error: null,
+  };
+}
 
 // As Desk.placingRule: the rule a placement matched, yours by its path in config.toml, a built-in by its id.
 function placingRule(p: Placement): PlacingRule | undefined {
@@ -1983,6 +2185,7 @@ function cardOf(r: Rec, p: Placement): Card {
   const s = r.seed;
   const sig = signals(r);
   const stack = stackRef(stacks(), r.id);
+  const project = projectCard(r.id);
   const me = sig.me;
   const team = me.requested && !me.requested_direct && me.requested_team ? me.requested_team : "";
   const actions = actionsOf(r);
@@ -2034,12 +2237,14 @@ function cardOf(r: Rec, p: Placement): Card {
     resolved_at: s.resolved ? iso(s.upd ?? 1) : null, // the story's "resolved" event
     inflight: inFlight(r),
     ...(handedBack(r) && { handed_back: { reason: r.seed.back!, at: r.activity_at } }),
+    ...(project?.design === "unread" && !me.author && { cta: "design" as const }),
     ...(me.author && s.draft && !s.resolved && sig.item.kind === "pr" && { cta: "ready" as const }),
     ...(handsOff(r) && { hands_off: true as const }),
     ...(!!TALK.get(r.id)?.length && { talk: true as const }),
     ...(actions.length > 0 && { actions }),
     ...(!inFlight(r) && !handedBack(r) && by && { placed_by: by }),
     ...(stack && { stack }),
+    ...(project && { project }),
     ...(s.blocker && {
       blocker: { id: `${s.repo.split("/")[0]}/${s.blocker[0].split(" ")[0]}`, ref: s.blocker[0], waits: s.blocker[1] },
       needs: sig.pr.blocked_by,
@@ -2139,7 +2344,7 @@ function focus(): FocusView {
     now: queueOrder([...needsCards(), ...cards.filter((c) => c.bucket === "now")].map(top)),
     today: queueOrder(cards.filter((c) => c.bucket === "today").map(top)),
   };
-  oneLinePerStack(sections, ["now", "today"], stacks());
+  oneLinePerProject(sections, ["now", "today"], projects(), stacks());
   return {
     sessions: activeSessions(),
     sections,
@@ -2229,7 +2434,7 @@ function queue(): QueueView {
     later: of("later"),
     fyi: of("fyi"),
   };
-  const leads = oneLinePerStack(sections, ["now", "today", "blocked", "later", "fyi"], stacks());
+  const leads = oneLinePerProject(sections, ["now", "today", "blocked", "later", "fyi"], projects(), stacks());
   // Your PRs in Merging that another PR blocks: Merging has them, and Blocked lists them in their chain too.
   const merging = recs.flatMap((r) => {
     const pr = signals(r).pr;
@@ -3703,6 +3908,7 @@ function detail(r: Rec): ItemDetail {
       .toReversed()
       .slice(0, 8),
     stack: stackOf(r.id),
+    project: projectSide(r.id),
     ...(item.kind === "issue" && {
       issue_ai: ISSUE_PRE[r.id] ? { ...ISSUE_PRE[r.id]!, updated_at: item.updated_at } : null,
       issue_ai_state: null,
@@ -4224,6 +4430,7 @@ function reviewView(r: Rec, ahead = false): ReviewView {
           : { ok: true, reason: null },
     activity: d.activity,
     stack: d.stack,
+    project: d.project,
     checks: checksView(cannedChecks(r.seed)),
     checks_error: null,
     reviewers: standings(d.item, ME),
@@ -4760,6 +4967,30 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     return got.success;
   }
   if (route === "GET /api/item") return detail(resolve(url.searchParams.get("id") ?? ""));
+  const project = /^\/api\/projects\/(.+?)(\/design|\/reviewed)?$/.exec(url.pathname);
+  if (project) {
+    const ref = decodeURIComponent(project[1]!);
+    if (req.method === "GET" && !project[2]) return projectView(ref);
+    const p = projectOf(projectView(ref).id)!;
+    if (req.method === "POST" && project[2] === "/reviewed") {
+      const { reviewed } = await readBody(req);
+      if (typeof reviewed !== "boolean") throw new HttpError(400, "need { reviewed: true or false }");
+      const at = new Date(now()).toISOString();
+      if (reviewed) designOk.set(p.id, { key: p.key, at });
+      else designOk.delete(p.id);
+      bump();
+      return { ok: true, reviewed: reviewed ? at : null };
+    }
+    if (req.method === "POST" && project[2] === "/design") {
+      const at = new Date(now()).toISOString();
+      designRunning.set(p.id, at);
+      setTimeout(() => {
+        designRunning.delete(p.id);
+        bump();
+      }, 4000);
+      return { ok: true, running: at };
+    }
+  }
   // inbox add, from a pasted link: one the mock has comes back pinned; any other is a PR it makes up, pinned in Today. It takes a
   // second, as fetching it from GitHub does.
   if (route === "POST /api/add") {
@@ -4788,6 +5019,7 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
       });
       recs.push(r);
       stacksMemo = null;
+      projectsMemo = null;
     }
     Object.assign(r.state, { pinned: true, done_at: null, snooze_until: null, snooze_on_activity: false, snooze_when: null, muted: false });
     bump();
@@ -4900,8 +5132,26 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     const r = resolve(decodeURIComponent(commented[1]!));
     const { body } = await readBody(req);
     if (typeof body !== "string" || !body.trim()) throw new HttpError(400, "the comment is empty");
+    // As GitHub then has it: on the PR's conversation, which the desk's next read gives back.
+    const at = new Date(now()).toISOString();
+    const link = `${urlOf(r.seed)}#issuecomment-mock-${Date.now()}`;
+    const posted: Conversation = {
+      id: link,
+      kind: "comment",
+      path: null,
+      line: null,
+      side: null,
+      outdated: false,
+      resolved: false,
+      state: null,
+      comments: [{ id: link, author: ME, bot: false, body: body.trim(), at, url: link }],
+      waiting_on_you: false,
+      url: link,
+      take: null,
+    };
+    TALK.set(r.id, [...(TALK.get(r.id) ?? []), posted]);
     bump();
-    return { ok: true, url: `${urlOf(r.seed)}#issuecomment-mock` };
+    return { ok: true, url: link };
   }
   // A file at the PR's head: its patch's lines where it has them, numbered filler around them.
   const filing = /^\/api\/file\/(.+)$/.exec(url.pathname);

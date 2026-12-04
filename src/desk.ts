@@ -43,10 +43,12 @@ import { KEEP_RESOLVED, type Connector, type NewEvent } from "./connectors/conne
 import { GitHubConnector } from "./connectors/github.ts";
 import { openLink, Sessions, type Roots } from "./connectors/sessions.ts";
 import { docOf, docsDir, loadDoc, saveDoc } from "./doc.ts";
-import { linkRef, permalink } from "./links.ts";
+import { linkRef, permalink, placeOf } from "./links.ts";
 import { renderDoc, renderText } from "./render.ts";
 import { resolution, type Resolution } from "./resolve.ts";
-import { buildStacks, grouped, oneLinePerStack, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
+import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
+import { buildProjects, oneLinePerProject, projectRef, type Project, type Projects } from "./projects.ts";
+import { DESIGN_SCHEMA, designOf, designPrompt, type DesignMember } from "./design.ts";
 import {
   adoptable,
   andMore,
@@ -137,6 +139,11 @@ import type {
   Signals,
   Stack,
   Status,
+  ProjectDesign,
+  ProjectMember,
+  ProjectRef,
+  ProjectSide,
+  ProjectView,
   UpdateView,
   UsageView,
   WaitingStep,
@@ -356,6 +363,7 @@ export interface Snapshot {
   acted: Map<string, string>; // an automation's snooze, done or mute, while it stands: "<its name>: <its why>"
   handed: Map<string, Handoff>; // an agent's hand-off: why it's on your desk, until you act on it
   stacks: Stacks;
+  projects: Projects; // PRs that make one change together (src/projects.ts)
   deps: Map<string, DepFacts>; // open PRs' dependency facts (src/deps.ts)
   links: Map<string, string[]>; // your "after" links: each step's prerequisites (src/after.ts)
   chains: Chains; // what waits on them, and under which head
@@ -449,7 +457,7 @@ const replaceFile = Effect.fnUntraced(function* (file: string, text: string, bac
 }, Effect.uninterruptible);
 
 // What resolving a ref fails with: the rules have errors, no such item, or several.
-type RefError = Unavailable | NotFound | AmbiguousRef;
+export type RefError = Unavailable | NotFound | AmbiguousRef;
 // What act fails with, and so what a write's done after it can: the item went, or the rules broke, since it was checked.
 type ActError = RefError | Forbidden | Conflict | BadRequest;
 // What a GitHub write the desk sends fails with, besides its own checks: the same write on its way, or GitHub refused it.
@@ -483,6 +491,13 @@ export interface ReviewDeps {
     agent: agents.DriverId,
     runs: AgentRuns,
   ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a deep review's run in that checkout, on your agent
+  design?(
+    prompt: string,
+    dir: string,
+    schema: object,
+    agent: agents.DriverId,
+    runs: AgentRuns,
+  ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a project's design, tool-less, on your agent
   loggedIn?(agent: agents.DriverId): Effect.Effect<boolean>; // the CLI's own status command; absent: nothing checks it
   installed?(agent: agents.DriverId): boolean; // its CLI is on PATH; absent: none is
 }
@@ -561,6 +576,7 @@ export class Desk {
   aiLastFailed: string | null = null; // the PR of the latest: its retries aren't more in a row
   aiPaused: { why: string; until: number } | null = null;
   fetching = new Shared<PrText, FetchPrError>(this, "diff"); // the diffs on their way
+  private readonly designing = new Map<string, string>(); // projects whose design your agent is writing: when it started
   // PRs' checks one by one, by `<id> <node id> <detail_at>`: kept until a sync next refreshes the PR, so a review's list
   // is no older than its "CI passing"; a failed fetch isn't kept, and callers asking at once share one.
   checkRuns = Effect.runSync(
@@ -1645,6 +1661,7 @@ export class Desk {
     const items = this.store.items();
     // Who blocks whom, before any status: a PR it needs merging is news for it, and the rules read the facts as fields.
     const stacks = buildStacks(items);
+    const projects = buildProjects(items, stacks);
     const deps = dependencies(items, stacks);
     const merging = this.store.prefixed("sitter:", MergingSchema);
     const blocked = this.blockedAuthors();
@@ -1697,6 +1714,20 @@ export class Desk {
         pr.blocker = `${shortRef(root.item)}${f.through ? ` (through ${f.through})` : ""}`;
         pr.blocker_waits = root.inflight ? "is in Merging" : root.analysis.signals.pr.waits;
         pr.blocker_mine = chain(id).some((y) => onYou(entries.get(y)!));
+      }
+    }
+    for (const p of projects.list.values()) {
+      const ref = (id: string) => projectRef(p, (x) => entries.get(x)?.item, id, "");
+      const reviewed = !!this.designReviewed(p);
+      for (const id of p.members) {
+        const r = ref(id);
+        if (r)
+          Object.assign(entries.get(id)!.analysis.signals.pr, {
+            project: p.id,
+            project_prs: r.open,
+            project_repos: r.repos,
+            project_reviewed: reviewed,
+          });
       }
     }
     // Your "after" chains: a PR completes once merged, an issue once closed, a note once done; one closed unmerged never does.
@@ -1940,6 +1971,7 @@ export class Desk {
       acted,
       handed,
       stacks,
+      projects,
       deps,
       links,
       chains: after,
@@ -2052,6 +2084,7 @@ export class Desk {
     const team = me.requested && !me.requested_direct && me.requested_team ? me.requested_team : "";
     const by = p && !e.inflight ? placedBy(p) : undefined; // your PR in Merging is the coordinator's
     const stack = stackRef(snap.stacks, it.id);
+    const project = this.projectRef(it.id, snap);
     const actions = this.actions(e);
     const attribution = e.analysis.attribution;
     const sig = e.analysis.signals.pr;
@@ -2111,6 +2144,9 @@ export class Desk {
       resolved_at: e.resolved ? (e.resolved.at ?? it.updated_at) : null,
       inflight: e.inflight,
       ...(back && { handed_back: this.handedBack(it.id, handed, snap.needs.get(it.id)!, e.analysis.activity_at) }),
+      // Someone else's PR in a project whose design you haven't marked reviewed: read the change before its code. Any other
+      // call to action comes first.
+      ...(project?.design === "unread" && !me.author && { cta: "design" as const }),
       // Even with red CI: getting it green is the coordinator's once it's ready, so the desk never holds this back.
       ...(it.kind === "pr" && it.draft && it.state === "open" && me.author && this.writer && { cta: "ready" as const }),
       ...(snap.unasked.has(it.id) && this.writer && { cta: "reviewers" as const }),
@@ -2125,6 +2161,7 @@ export class Desk {
       ...(actions.length > 0 && { actions }),
       ...(by && { placed_by: by }),
       ...(stack && { stack }),
+      ...(project && { project }),
       ...(sig.blocked && {
         blocker: { id: snap.deps.get(it.id)!.root!, ref: sig.blocker, waits: sig.blocker_waits },
         needs: sig.blocked_by,
@@ -2161,6 +2198,238 @@ export class Desk {
     const out: Record<string, Stack> = {};
     for (const c of cards) if (c.stack && !out[c.stack.id]) out[c.stack.id] = this.stack(c.id, snap)!;
     return out;
+  }
+
+  // ---------------------------------------------------------------- projects (src/projects.ts, src/design.ts)
+
+  // The project a PR is in, by its id or the project's.
+  projectOf(id: string, snap: Snapshot): Project | undefined {
+    const pid = snap.projects.of.get(id) ?? (snap.projects.list.has(id) ? id : undefined);
+    return pid ? snap.projects.list.get(pid) : undefined;
+  }
+
+  // A project by its id, its link (inbox://project/…) or any of its PRs.
+  private findProject(ref: string, snap: Snapshot): Effect.Effect<Project, RefError> {
+    return Effect.gen({ self: this }, function* () {
+      const place = placeOf(ref);
+      const id = place && "project" in place ? place.project : ref;
+      const p = this.projectOf(id, snap) ?? this.projectOf(yield* this.resolve(id), snap);
+      if (!p) return yield* new NotFound({ message: `${ref} isn't in a project: no other PR links it or is stacked with it` });
+      return p;
+    });
+  }
+
+  // Its design's name for it, else its lead PR's title.
+  projectTitle(p: Project, snap: Snapshot): string {
+    return this.store.kvAt("design:", p.id)?.design?.title ?? snap.entries.get(p.lead)?.item.title ?? "";
+  }
+
+  // When you marked its design reviewed, for the members it has now; a new member makes it unread again.
+  designReviewed(p: Project): string | null {
+    const ok = this.store.kvAt("design_ok:", p.id);
+    return ok?.key === p.key ? ok.at : null;
+  }
+
+  projectRef(id: string, snap: Snapshot): ProjectRef | undefined {
+    const p = this.projectOf(id, snap);
+    const ref = p && projectRef(p, (x) => snap.entries.get(x)?.item, id, this.projectTitle(p, snap));
+    return ref && { ...ref, design: this.designReviewed(p) ? "reviewed" : "unread" };
+  }
+
+  private projectMember(id: string, snap: Snapshot, design: ProjectDesign | null): ProjectMember {
+    const e = snap.entries.get(id)!;
+    const it = e.item;
+    const at = this.seat(id, snap);
+    const part = design?.parts.find((x) => x.id === id);
+    return {
+      id,
+      repo: it.repo,
+      number: it.number,
+      title: it.title,
+      url: it.url,
+      by: byOf(e),
+      state: it.state,
+      draft: it.draft,
+      ci: it.ci,
+      review: it.review_decision,
+      size: { add: it.additions, del: it.deletions },
+      bucket: at.bucket,
+      why: at.why,
+      ...(part && { role: part.role, does: part.does }),
+    };
+  }
+
+  // A PR's project for its review's sidebar.
+  projectSide(id: string, snap: Snapshot): ProjectSide | null {
+    const p = this.projectOf(id, snap);
+    if (!p || !snap.projects.of.has(id)) return null;
+    const design = this.store.kvAt("design:", p.id)?.design ?? null;
+    const part = design?.parts.find((x) => x.id === id);
+    return {
+      id: p.id,
+      title: this.projectTitle(p, snap),
+      members: p.members.map((m) => this.projectMember(m, snap, design)),
+      current: id,
+      reviewed: this.designReviewed(p),
+      ...(part && { role: part.role, does: part.does }),
+    };
+  }
+
+  // GET /api/projects/:id (a member's id works too). Opening it starts its design when none is written for these members.
+  projectView(ref: string): Effect.Effect<ProjectView, RefError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.requireConfig();
+      const snap = this.snapshot();
+      const p = yield* this.findProject(ref, snap);
+      if (this.wantsDesign(p)) this.startDesign(p);
+      const kept = this.store.kvAt("design:", p.id);
+      const design = kept?.design ?? null;
+      const order = [...new Set([...(design?.rollout ?? []).map((r) => r.id).filter((id) => p.members.includes(id)), ...p.members])];
+      const members = order.map((m) => this.projectMember(m, snap, design));
+      const running = this.designing.get(p.id) ?? null;
+      // Where a comment on the design goes: what's been said there, so yours shows once GitHub has it.
+      const said = yield* this.convos.view(p.lead, false);
+      const talk = said.conversation
+        .filter((c) => c.path === null)
+        .flatMap((c) => c.comments.filter((k) => !k.bot && k.body.trim()))
+        .toSorted((a, b) => a.at.localeCompare(b.at))
+        .slice(-10)
+        .map((k) => ({ author: k.author, body: k.body, at: k.at, url: k.url }));
+      return {
+        id: p.id,
+        title: this.projectTitle(p, snap),
+        lead: p.lead,
+        repos: p.repos,
+        members,
+        open: members.filter((m) => m.state === "open").length,
+        design,
+        design_stale: !!design && design.key !== p.key,
+        design_running: running,
+        design_error: running || kept?.error?.key !== p.key ? null : kept.error.message,
+        reviewed: this.designReviewed(p),
+        talk,
+        talk_error: said.conversation_error,
+      };
+    });
+  }
+
+  // POST /api/projects/:id/design (Write again): its design, written now unless it's being written.
+  writeDesign(ref: string): Effect.Effect<{ ok: true; running: string }, RefError | Conflict> {
+    return Effect.gen({ self: this }, function* () {
+      const snap = this.snapshot();
+      const p = yield* this.findProject(ref, snap);
+      if (!this.review?.design) return yield* new Conflict({ message: "Designs need your agent, which this desk doesn't run" });
+      this.startDesign(p);
+      return { ok: true as const, running: this.designing.get(p.id) ?? this.now().toISOString() };
+    });
+  }
+
+  // POST /api/projects/:id/reviewed: you read its design, for the members it has now (`reviewed: false` takes it back).
+  // Nothing is written to GitHub.
+  markDesign(ref: string, reviewed: boolean): Effect.Effect<{ ok: true; reviewed: string | null }, RefError> {
+    return Effect.gen({ self: this }, function* () {
+      const snap = this.snapshot();
+      const p = yield* this.findProject(ref, snap);
+      const at = this.now().toISOString();
+      if (reviewed) this.store.putKvAt("design_ok:", p.id, { key: p.key, at });
+      else this.store.unset(`design_ok:${p.id}`);
+      this.log(`design of ${p.id}: ${reviewed ? "marked reviewed" : "marked unread"}`);
+      this.changed();
+      return { ok: true as const, reviewed: reviewed ? at : null };
+    });
+  }
+
+  // One with no design for its members, whose last try wasn't for them either, and two or more open PRs.
+  private wantsDesign(p: Project): boolean {
+    if (!this.review?.design || this.designing.has(p.id)) return false;
+    const kept = this.store.kvAt("design:", p.id);
+    if (kept?.design?.key === p.key || kept?.error?.key === p.key) return false;
+    const snap = this.snapshot();
+    return p.members.filter((m) => snap.entries.get(m)?.item.state === "open").length >= 2;
+  }
+
+  private startDesign(p: Project): void {
+    if (this.stopped || this.designing.has(p.id)) return;
+    this.designing.set(p.id, this.now().toISOString());
+    this.runner.fork(
+      `design of ${p.id}`,
+      this.runDesign(p).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.designing.delete(p.id);
+            this.changed();
+          }),
+        ),
+      ),
+      p.id,
+    );
+    this.changed();
+  }
+
+  // Each member's description and diff (cached per commit, as its review reads them), then your agent's read of them all,
+  // tool-less. What fails is kept beside the last design, for these members.
+  private runDesign(p: Project): Effect.Effect<void> {
+    const started = Date.now();
+    return Effect.gen({ self: this }, function* () {
+      const snap = this.snapshot();
+      const members: DesignMember[] = yield* Effect.forEach(
+        p.members,
+        (id) => {
+          const it = snap.entries.get(id)!.item;
+          const up = snap.stacks.nodes.get(id)?.parent;
+          const below = up ? shortRef(snap.entries.get(up)!.item) : null;
+          return this.prText(id).pipe(
+            Effect.map((t): DesignMember => ({ item: it, body: t.body, files: t.files, below })),
+            Effect.orElseSucceed((): DesignMember => ({ item: it, body: it.body ?? "", files: null, below })),
+          );
+        },
+        { concurrency: 3 },
+      );
+      const review = this.review;
+      const out = yield* review?.design
+        ? review.design(designPrompt(this.me(), members), this.agentDir(), DESIGN_SCHEMA, this.agent(), this.agentRuns())
+        : Effect.fail(new Conflict({ message: "Designs need your agent, which this desk doesn't run" }));
+      const read = designOf(out.answer, members);
+      const got = "error" in read ? yield* new ClaudeBadOutput({ message: read.error }) : read;
+      for (const d of got.dropped) this.log(`design of ${p.id}: ${d}: dropped`);
+      const seconds = Math.round((Date.now() - started) / 1000);
+      const design: ProjectDesign = {
+        ...got.design,
+        key: p.key,
+        heads: Object.fromEntries(members.map((m) => [m.item.id, m.item.head_oid])),
+        model: out.model,
+        at: this.now().toISOString(),
+        seconds,
+      };
+      this.store.putKvAt("design:", p.id, { design, error: null });
+      this.log(
+        `design of ${p.id}: ${members.length} PRs, ${design.contracts.length} contracts, ${design.concerns.length} concerns; ${seconds}s`,
+      );
+    }).pipe(
+      Effect.catch((e) =>
+        Effect.sync(() => {
+          const was = this.store.kvAt("design:", p.id)?.design ?? null;
+          this.store.putKvAt("design:", p.id, { design: was, error: { message: messageOf(e), key: p.key, at: this.now().toISOString() } });
+          this.log(`design of ${p.id} failed: ${messageOf(e)}`);
+        }),
+      ),
+    );
+  }
+
+  // Projects whose row is on the Inbox's Urgent or Standard get their design in the background, one at a time, top first.
+  pumpDesigns(): void {
+    if (this.stopped || !this.loaded || !this.autoAi() || this.designing.size > 0) return;
+    const snap = this.snapshot();
+    if (![...snap.projects.list.values()].some((p) => this.wantsDesign(p))) return;
+    const inbox = Effect.runSync(Effect.option(this.queue()));
+    if (Option.isNone(inbox)) return;
+    for (const c of [...inbox.value.inbox.urgent, ...inbox.value.inbox.standard]) {
+      const p = c.project && this.projectOf(c.project.id, snap);
+      if (p && this.wantsDesign(p)) {
+        this.startDesign(p);
+        return;
+      }
+    }
   }
 
   // ---------------------------------------------------------------- views
@@ -2304,12 +2573,12 @@ export class Desk {
     return ai ? { who: "ai", why: ai } : null;
   }
 
-  // A stack is one line here, as in the queue.
+  // A project is one line here, as in the queue.
   focus(): Effect.Effect<FocusView, Unavailable> {
     return Effect.map(this.requireConfig(), () => {
       const snap = this.snapshot();
       const sections = this.top(snap, new Set());
-      oneLinePerStack(sections, ["now", "today"], snap.stacks);
+      oneLinePerProject(sections, ["now", "today"], snap.projects, snap.stacks);
       const notes = this.notesView(snap);
       return {
         sessions: this.sessions.active(),
@@ -2355,7 +2624,7 @@ export class Desk {
           }
         }
       }
-      const leads = oneLinePerStack(sections, ["now", "today", "blocked", "later", "fyi"], snap.stacks);
+      const leads = oneLinePerProject(sections, ["now", "today", "blocked", "later", "fyi"], snap.projects, snap.stacks);
       // What the rules or Claude hid, an urgent criterion still brings to the Inbox.
       const lifted = hidden.filter((c) => this.urgency.urgent(snap.entries.get(c.id)!));
       const kept = hidden.filter((c) => !lifted.includes(c));
@@ -2569,6 +2838,7 @@ export class Desk {
         activity: this.store.activity({ after: 0, limit: ITEM_ACTIVITY, item: id, latest: true }),
         log: this.placements.log(id),
         stack: this.stack(id, snap),
+        project: this.projectSide(id, snap),
         ...(e.item.kind === "issue" && this.issueView(e)),
       };
     });
@@ -2642,6 +2912,7 @@ export class Desk {
         approve: this.canApprove(e),
         activity: d.activity,
         stack: d.stack,
+        project: d.project,
         asks: this.asks(id),
         ...checks,
         reviewers: standings(d.item, this.me()),
@@ -2695,6 +2966,7 @@ export class Desk {
         since: pr.since ? pr.since.base.slice(0, 12) : null,
         tags: pr.tags,
         own,
+        project: pr.project ?? [],
       });
       const out = yield* this.review!.deep!(prompt, code.dir, deepSchema(pr.tags), this.agent(), this.agentRuns()).pipe(
         Effect.ensuring(code.done),
@@ -2883,6 +3155,7 @@ export class Desk {
         const pr = {
           ...(yield* this.prText(id)),
           stack: this.stackLines(snap, id),
+          project: this.projectLines(snap, id),
           own: own.own,
           skill: own.hash,
           ...(ctx && { said: saidOf(ctx) }),
@@ -3037,6 +3310,37 @@ export class Desk {
     return !e.analysis.signals.me.author || !e.state.inflight_at;
   }
 
+  // The other PRs it makes one change with, for its review to weigh what they share, and the design when it's for these PRs.
+  // Up to 12 of them; none when it's on its own.
+  projectLines(snap: Snapshot, id: string): string[] {
+    const p = this.projectOf(id, snap);
+    if (!p || !snap.projects.of.has(id)) return [];
+    const kept = this.store.kvAt("design:", p.id)?.design;
+    const design = kept?.key === p.key ? kept : null;
+    const shown = p.members.filter((m) => m !== id).slice(0, 11);
+    const line = (m: string) => {
+      const it = snap.entries.get(m)!.item;
+      const part = design?.parts.find((x) => x.id === m);
+      return `${m === id ? "-> this PR" : "-"} ${m} (${it.draft ? "draft" : it.state}): ${it.title}${part ? ` (${part.role}: ${part.does})` : ""}`;
+    };
+    return [
+      `"${this.projectTitle(p, snap)}", ${p.members.length} PRs in ${p.repos.join(", ")}:`,
+      ...p.members.filter((m) => m === id || shown.includes(m)).map(line),
+      ...(p.members.length - 1 > shown.length ? [`- ${p.members.length - 1 - shown.length} more`] : []),
+      ...(design
+        ? [
+            `problem: ${design.problem}`,
+            `approach: ${design.approach}`,
+            ...design.contracts.map(
+              (c) =>
+                `contract ${c.kind} ${c.name}: defined in ${c.defined_in}, read by ${c.used_in.join(", ")}${c.holds ? "" : `; breaks: ${c.concern}`}`,
+            ),
+            ...(design.rollout.length ? [`deploy order: ${design.rollout.map((r) => r.id).join(", ")}`] : []),
+          ]
+        : []),
+    ];
+  }
+
   // Its stack, bottom first, for its review to say where it sits and what it adds; none when it's on its own.
   // The 3 below and 2 above it, each below with its own review's goal when the desk holds one of its head.
   stackLines(snap: Snapshot, id: string): string[] {
@@ -3139,6 +3443,7 @@ export class Desk {
   // held for theirs among them), then the Inbox's Urgent and Standard from the top, whatever bucket the rules gave them.
   pumpAi(): void {
     if (this.stopped || !this.loaded || !this.autoAi()) return;
+    this.pumpDesigns();
     let room = this.settings["review.at_once"] - this.generating.size; // counted here: a run that fails at once frees its slot before startAi returns
     if (room <= 0) return;
     const snap = this.snapshot();

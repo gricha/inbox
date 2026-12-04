@@ -232,6 +232,7 @@ async function dragTo(page: Page, from: Locator, to: Locator, drop = true): Prom
   if (drop) await page.mouse.up();
 }
 // A review's Conversation tab: what reviewers said and your comment's box are under it.
+const PROJECT = `#/project/${encodeURIComponent("acme/api#4127")}`;
 const talk = (page: Page) => page.locator(".rv-views .head-tab", { hasText: "Conversation" }).click();
 const inOrder = (ys: number[]) => ys.every((y, i) => y >= 0 && (i === 0 || y > ys[i - 1]!));
 // AI reviews paused, as after an expired login: a mock-only switch (web/mock/server.ts).
@@ -2305,6 +2306,38 @@ const SHOTS: Shot[] = [
       await unroute(page);
       await fresh(page);
     },
+  },
+  {
+    // A project's design, opened from the Inbox: the partial-results change across acme/api and acme/console.
+    name: "project",
+    go: async (page) => {
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+    },
+  },
+  {
+    // Your mark on its design and your comment on its lead PR show at once, before the desk answers (it never does here).
+    name: "project-shows",
+    go: async (page) => {
+      await page.route("**/reviewed", stall);
+      await page.route("**/comment", stall);
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".pj-acts .act", { hasText: "Mark design reviewed" }).click();
+      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Design reviewed" });
+      await marked.waitFor({ timeout: 2000 }).catch(() => {});
+      if (!(await marked.count())) failures.push("project-shows: Mark design reviewed doesn't show it marked");
+      const text = "Should Load all cap the budget it asks for?";
+      await page.locator(".pj-talk .rv-comment-input").fill(text);
+      await page.locator(".pj-talk .cv-send").click();
+      const mine = page.locator(".pj-talk .cv-mine", { hasText: text });
+      await mine.waitFor({ timeout: 2000 }).catch(() => {});
+      if (!(await mine.count())) failures.push("project-shows: the comment you sent isn't under the design");
+    },
+    after: drop,
+    writes: true,
   },
   {
     name: "review-comment",

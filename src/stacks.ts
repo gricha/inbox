@@ -1,7 +1,8 @@
 // Stacks of PRs, from the PRs the desk holds: in one repo, each based on the head branch of the one below it. Pure.
 import { sameOrg } from "./deps.ts";
-import type { Bucket, Card, Item, Stack, StackMember, StackRef } from "./types.ts";
+import type { Bucket, Item, Stack, StackMember, StackRef } from "./types.ts";
 import { parseItemId } from "./links.ts";
+import { linked } from "./projects.ts";
 
 const SLACK = 5 * 60_000; // GitHub moves a stacked PR to main seconds after the one below it merges
 const DEPTH = 5; // hops followed down what listed PRs need, through the PRs the desk stores
@@ -153,35 +154,6 @@ const below = (s: Stacks, a: string, b: string) => {
   return x.depth - y.depth || Number(y.main) - Number(x.main);
 };
 
-// A queue view lists a stack once. Of its members with a card in these sections (open ones, in a stack with a ref), the one
-// in the most urgent section stands for it, the lowest in the stack on a tie (stacks are reviewed and merged bottom up);
-// the others leave the sections and are named, bottom first, on that card's stack.folded. Returns the cards that stand
-// for a stack.
-export function oneLinePerStack<K extends string>(sections: Record<K, Card[]>, order: readonly K[], s: Stacks): Card[] {
-  const lead = new Map<string, { card: Card; rank: number }>();
-  const members = new Map<string, string[]>();
-  order.forEach((k, rank) => {
-    for (const c of sections[k]) {
-      const n = c.stack && s.nodes.get(c.id);
-      if (!n) continue;
-      members.set(n.root, [...(members.get(n.root) ?? []), c.id]);
-      const cur = lead.get(n.root);
-      if (!cur || (cur.rank === rank && below(s, c.id, cur.card.id) < 0)) lead.set(n.root, { card: c, rank });
-    }
-  });
-  const leads = new Set([...lead.values()].map((l) => l.card));
-  for (const k of order) sections[k] = sections[k].filter((c) => !c.stack || leads.has(c));
-  for (const card of leads) {
-    const n = s.nodes.get(card.id)!;
-    const folded = members
-      .get(n.root)!
-      .filter((id) => id !== card.id)
-      .toSorted((a, b) => below(s, a, b));
-    card.stack = { ...stackRef(s, card.id)!, folded };
-  }
-  return [...leads];
-}
-
 // The stack `current` is in, as a view shows it; null when it's in none.
 export function stackView(s: Stacks, current: string, seat: (id: string) => Seat): Stack | null {
   const n = s.nodes.get(current);
@@ -280,9 +252,9 @@ function needed(items: Item[], s: Stacks, listed: Set<string>, from: (it: Item) 
 // What to fetch for the stacks of the PRs on the boards (`listed`), which the desk may see only part of, and for what they
 // need merged first. Probes: up, the PR whose branch a bottom PR is based on (or was, before the one below it merged);
 // down, open PRs based on an open PR's branch; pr, by number, a PR one needs that the desk doesn't hold, unless its probe
-// key is in `misses` or only a bot's own PR needs it. Stale: members no board lists, still open as of a fetch before
-// `before`, or before `depBefore` for a PR a listed one needs. Members: every PR in the stacks of listed ones, and the
-// stored PRs they need, merged ones too.
+// key is in `misses` or only a bot's own PR needs it, or a PR a listed one's description links (its project). Stale:
+// members no board lists, still open as of a fetch before `before`, or before `depBefore` for a PR a listed one needs or
+// links. Members: every PR in the stacks of listed ones, and the stored PRs they need or link, merged ones too.
 export function toFetch(
   items: Item[],
   s: Stacks,
@@ -296,12 +268,13 @@ export function toFetch(
   const members = [...s.nodes.values()].filter((n) => roots.has(n.root)).map((n) => n.item.id);
   const needs = needed(items, s, listed, () => true).held;
   const asks = needed(items, s, listed, (it) => !it.author_bot || !!it.via);
+  const project = linked(items, listed);
   // An open one's stack is probed too, so the chain goes on below it.
   const ids = new Set([...listed, ...members, ...asks.held.filter((it) => it.state === "open").map((it) => it.id)]);
   const mainOf = defaults(items);
   const probes = new Map<string, Probe>();
   const add = (p: Probe) => probes.set(probeKey(p), p);
-  for (const ref of asks.missing) {
+  for (const ref of new Set([...asks.missing, ...project.missing])) {
     const { repo, number } = parseItemId(ref);
     const n = Number(number);
     const p: Probe = { repo, dir: "pr", branch: String(n), stacked: false };
@@ -310,7 +283,7 @@ export function toFetch(
   }
   const stale = new Map<string, Item>();
   const inStack = new Set(members); // what listed PRs need is refreshed above, within DEP_REFRESH
-  const due = needs.filter((it) => it.state === "open" && it.detail_at < depBefore);
+  const due = [...new Set([...needs, ...project.held])].filter((it) => it.state === "open" && it.detail_at < depBefore);
   for (const it of due.toSorted((a, b) => a.detail_at.localeCompare(b.detail_at)).slice(0, DEP_REFRESH)) stale.set(it.id, it);
   for (const id of ids) {
     const it = byId.get(id);
@@ -322,5 +295,6 @@ export function toFetch(
     if (it.state === "open" && ownBranch(it))
       add({ repo: it.repo, dir: "down", branch: it.head_ref!, stacked: !!under || s.nodes.has(id) });
   }
-  return { probes: [...probes.values()], stale: [...stale.values()], members: [...new Set([...members, ...needs.map((i) => i.id)])] };
+  const kept = [...members, ...needs.map((i) => i.id), ...project.held.map((i) => i.id)];
+  return { probes: [...probes.values()], stale: [...stale.values()], members: [...new Set(kept)] };
 }

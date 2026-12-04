@@ -4825,6 +4825,149 @@ a.c-cta {
   align-items: center;
 }
 
+/* A project's page: its title and what it spans, your mark and Write again, then the design's parts as the AI review's
+   reads, its PRs in the order to deploy them, and the lead PR's conversation. Words 12px in, as a question's. */
+.project > .pj-meta,
+.project > .pj-acts,
+.project > .pj-state,
+.project > .pj-part {
+  padding: 0 12px;
+}
+
+.pj-meta {
+  margin: 0;
+  color: var(--pencil);
+  font-size: var(--text-read-sm);
+}
+
+.pj-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pj-state {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.pj-part {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pj-part .d-head {
+  margin: 0;
+}
+
+.pj-text,
+.pj-list {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-read-md);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.pj-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 20px;
+}
+
+.pj-list li::marker {
+  color: var(--pencil);
+}
+
+.pj-refs {
+  color: var(--pencil);
+  font-size: var(--text-sm);
+}
+
+/* Its PRs as a table: the deploy step, the ref, the title in ink, its news; what it does and why there under it. */
+.pj-prs {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--rule);
+  list-style: none;
+}
+
+.pj-prs > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.pj-pr {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  gap: 2px 8px;
+  padding: 8px 8px 8px 0;
+  color: var(--ink);
+  font-size: var(--text-md);
+}
+
+.pj-pr:hover {
+  background: var(--side-hover);
+  text-decoration: none;
+}
+
+.pj-pr.dim .pj-pr-title {
+  color: var(--pencil);
+}
+
+.pj-step {
+  color: var(--pencil);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pj-pr-top {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.pj-ref {
+  flex: none;
+  color: var(--pencil);
+}
+
+.pj-pr-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pj-role {
+  flex: none;
+  color: var(--pencil);
+  font-size: var(--text-sm);
+}
+
+.pj-does {
+  grid-column: 2;
+  color: var(--pencil);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pj-talk .cv > .cv-compose:first-child {
+  border-top: 0;
+}
+
+/* From a PR's review to its project's design: a link under the project's PRs, in line with their numbers. */
+.rv-project-design {
+  display: block;
+  padding: 6px 8px 0 25px;
+  font-size: var(--text-sm);
+}
+
 /* Snooze and Move as tall as Done beside them. */
 .rv-actions .nt-pick {
   height: 30px;

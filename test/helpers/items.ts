@@ -49,6 +49,7 @@ export function makeItem(o: Partial<Item> & { repo?: string; number?: number } =
     threads_unresolved: 0,
     thread_last: [],
     requires: [],
+    links: [],
     detail_at: hoursAgo(0),
     ...(o.author_bot && (o.kind ?? "pr") === "pr" && { tail: "" }),
     ...o,

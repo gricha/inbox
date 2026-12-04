@@ -2791,6 +2791,22 @@ test("a PR in a stack is reviewed in its context: the stack is in the prompt, fe
   assert.match(buildPrompt(mineItem, ms, "", { body: "", files: [FILE], stack }, "TAG"), /^You explain a GitHub pull request me wrote/);
 });
 
+test("a PR in a project is reviewed knowing the other PRs of its change, fenced as GitHub text", () => {
+  const cfg = parseConfig(defaultConfigText({ workOrgs: ["acme"] })).loaded!.config;
+  const it = makeItem({});
+  const s = analyze(it, makeContext(), cfg, NOW).signals;
+  const project = [
+    '"Pick the model", 2 PRs in acme/api, acme/web:',
+    "-> this PR acme/api#1 (open): Pick it",
+    "- acme/web#2 (open): Send it",
+  ];
+  const p = buildPrompt(it, s, "", { body: "", files: [FILE], project }, "TAG");
+  const at = p.indexOf('one change with other PRs, "Pick the model"');
+  assert.ok(at > p.lastIndexOf("<pr-TAG>") && at < p.lastIndexOf("</pr-TAG>"), "fenced");
+  assert.match(p, /- acme\/web#2 \(open\): Send it/);
+  assert.doesNotMatch(buildPrompt(it, s, "", { body: "", files: [FILE] }, "TAG"), /one change with other PRs/);
+});
+
 test("someone else's small PR its review calls low risk gets a bolt on the Inbox, with why; a big one, or yours, doesn't", async () => {
   const t = await setup([ask(1), { ...ask(2), additions: 900 }, { ...mine(4), ci: "green" }]);
   await t.sync();

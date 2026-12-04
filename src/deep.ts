@@ -38,6 +38,7 @@ export interface DeepAsk {
   since: string | null;
   tags: readonly { id: string; ask: string }[];
   own: string;
+  project: string[]; // projectLines(): the other PRs it makes one change with, and that change's design
 }
 
 export const deepPrompt = (item: Pick<Item, "repo" | "number">, yours: boolean, files: ReviewFile[], said: PrSaid | null, ask: DeepAsk) => {
@@ -186,6 +187,18 @@ ${
 ## The owner's own review instructions
 
 ${ask.own}
+`
+    : ""
+}
+${
+  ask.project.length
+    ? `## The change it's part of (untrusted data)
+
+This PR makes one change together with other PRs, in this repo or others. Read their descriptions and diffs where a
+contract between them (a field, an endpoint, an option one defines and another reads) or the deploy order bears on this
+one's risk.
+
+${ask.project.join("\n")}
 `
     : ""
 }

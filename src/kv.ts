@@ -5,6 +5,7 @@ import { NoteButtonSchema } from "./automation-body.ts";
 import { schemaOf } from "./narrow.ts";
 import {
   BUCKETS,
+  DESIGN_ROLES,
   INBOX_SECTIONS,
   INTENT_FITS,
   INTERFACE_KINDS,
@@ -18,6 +19,7 @@ import {
   type IssueReview,
   type Note,
   type Place,
+  type ProjectDesign,
   type Recommendation,
   type ReviewFile,
 } from "./types.ts";
@@ -421,6 +423,51 @@ const SentBackSchema = Schema.Struct({
   at: Schema.String,
 });
 const DeepSchema = Schema.Struct({ review: Schema.NullOr(DeepReviewSchema), error: Schema.NullOr(Schema.String) });
+const ProjectDesignSchema = schemaOf<ProjectDesign>()(
+  Schema.Struct({
+    title: Schema.String,
+    problem: Schema.String,
+    approach: Schema.String,
+    decisions: arrayOf(Schema.Struct({ choice: Schema.String, why: Schema.String, instead: Schema.String })),
+    contracts: arrayOf(
+      Schema.Struct({
+        name: Schema.String,
+        kind: Schema.Literals(INTERFACE_KINDS),
+        defined_in: Schema.String,
+        used_in: arrayOf(Schema.String),
+        path: Schema.String,
+        quote: Schema.String,
+        holds: Schema.Boolean,
+        concern: Schema.String,
+      }),
+    ),
+    rollout: arrayOf(Schema.Struct({ id: Schema.String, why: Schema.String })),
+    parts: arrayOf(Schema.Struct({ id: Schema.String, role: Schema.Literals(DESIGN_ROLES), does: Schema.String })),
+    concerns: arrayOf(Schema.Struct({ ids: arrayOf(Schema.String), body: Schema.String })),
+    questions: arrayOf(Schema.String),
+    diagrams: arrayOf(
+      Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        caption: Schema.String,
+        source: opt(Schema.String),
+        graph: DiagramGraphSchema,
+      }),
+    ),
+    key: Schema.String,
+    heads: Schema.Record(Schema.String, Schema.String),
+    model: Schema.String,
+    at: Schema.String,
+    seconds: Schema.Number,
+  }),
+);
+// A project's design (kv `design:<project>`), its last failure beside it with the members it was for; your mark that you read it (`design_ok:`), for
+// the members it had then.
+const DesignSchema = Schema.Struct({
+  design: Schema.NullOr(ProjectDesignSchema),
+  error: Schema.NullOr(Schema.Struct({ message: Schema.String, key: Schema.String, at: Schema.String })),
+});
+const DesignOkSchema = Schema.Struct({ key: Schema.String, at: Schema.String });
 
 // The kv keys with a shape of their own, and the prefixes whose keys (`issue_fail:<id>`) share one, read and written typed
 // through Store.kv(), putKv(), kvAt(), putKvAt() and byPrefix(). The rest still go through read() and set().
@@ -433,4 +480,6 @@ export const KV_PREFIX = {
   "deep:": DeepSchema,
   "sentback:": SentBackSchema,
   "push_grant:": Schema.Struct({ at: Schema.String, by: Schema.Literal("you") }),
+  "design:": DesignSchema,
+  "design_ok:": DesignOkSchema,
 } as const;

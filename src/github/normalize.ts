@@ -2,6 +2,7 @@
 
 import { Schema } from "effect";
 import { requiresOf } from "../deps.ts";
+import { linksOf } from "../projects.ts";
 import { oneOf } from "../narrow.ts";
 import { requesterOf } from "./behalf.ts";
 import type { Check, Ci, Item, Mergeable, ReviewDecision, ReviewState } from "../types.ts";
@@ -276,6 +277,7 @@ export function normalize(n: RawNode, now = new Date().toISOString()): Item {
     ...(n.__typename === "PullRequest" && isBot(n.author) && { tail: plain.length > 600 ? plain.slice(-400) : "" }),
     ...(n.__typename === "PullRequest" && {
       requires: requiresOf(n.body ?? "", n.repository.nameWithOwner, n.number),
+      links: linksOf(n.body ?? "", n.repository.nameWithOwner, n.number),
       requester: requesterOf(n.body ?? ""),
     }),
     merged_by: n.mergedBy?.login ?? "",

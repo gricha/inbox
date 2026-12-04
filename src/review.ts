@@ -325,6 +325,7 @@ export interface PrText {
   head?: string; // the commit GitHub's files are at (their own contents_url), which may be newer than the desk's last sync
   since?: { base: string; files: ReviewFile[] }; // what changed since the commit you last reviewed
   stack?: string[]; // its stack, bottom first, when it's in one
+  project?: string[]; // the other PRs it makes one change with, in any repo, and that change's design when written
   own?: OwnSkill | null; // the owner's review.md, read
   skill?: string; // the hash of the instructions in effect, kept on the review
   said?: PrSaid; // what people (not bots) said on it so far, for the review to weigh
@@ -638,6 +639,7 @@ export function buildPrompt(
     `why it's on their desk: ${why || "unknown"}`,
     `labels: ${item.labels.join(", ") || "none"}`,
     ...(pr.stack?.length ? [`stack, ${pr.stack[0]}`, ...pr.stack.slice(1)] : []),
+    ...(pr.project?.length ? [`one change with other PRs, ${pr.project[0]}`, ...pr.project.slice(1)] : []),
     `description:`,
     body || "(none)",
     ``,
@@ -937,6 +939,10 @@ export const askAgent = (prompt: string, opts: { command?: string } & AskOpts): 
 // A deep review's run on your agent, in the PR's checkout: each harness's probe fence is in its ask function.
 export const askDeep = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
   askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs) });
+
+// A project's design on your agent: tool-less, as the judge is, since it reads only the PRs' text and diffs.
+export const askDesign = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
+  askAgent(prompt, { dir, schema, agent, ...runsOf(agent, runs) }).pipe(as("review"));
 
 // The owner's own codex, as claude is: DESK_CODEX points tests and QA at a fake.
 export const codexCommand = () => (process.env.DESK_CODEX?.trim() ? process.env.DESK_CODEX : "codex");
@@ -1973,7 +1979,7 @@ export function lineAt(files: ReviewFile[], n: Pick<ReviewNote, "path" | "side" 
 
 // Every line of the quote is code in the diff (a whole line, or part of one), and one of them says something: a quote of
 // "}" alone proves nothing. The model may copy a line's n12/o11 number or its +/- sign with it.
-function backed(quote: string, diff: string[]): boolean {
+export function backed(quote: string, diff: string[]): boolean {
   const qs = quote
     .split("\n")
     .map((q) => squash(q.replace(/^\s*[no]\d+\s+/, "")))

@@ -1,0 +1,151 @@
+import "./helpers/no-agent.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildProjects, linked, linksOf, oneLinePerProject, projectRef } from "../src/projects.ts";
+import { buildStacks } from "../src/stacks.ts";
+import type { Bucket, Card, Item } from "../src/types.ts";
+import { hoursAgo, makeItem } from "./helpers/items.ts";
+
+// A PR of `repo` whose description links `links`; `on` stacks it on another PR's branch.
+const pr = (repo: string, n: number, links: string[] = [], o: Partial<Item> = {}) =>
+  makeItem({ repo, number: n, head_ref: `${repo}-b${n}`, links, created_at: hoursAgo(1000 - n), ...o });
+const build = (items: Item[]) => buildProjects(items, buildStacks(items));
+const groups = (items: Item[]) => [...build(items).list.values()].map((p) => p.members).toSorted((a, b) => a[0]!.localeCompare(b[0]!));
+
+test("a description's links: PRs as owner/repo#N in the order written, a bare #N its own repo's, tracker keys only where named as one", () => {
+  const md = [
+    "Part of the model picker. Refs ENG-310",
+    "Needs https://github.com/getsentry/sentry/pull/133418 deployed first, then getsentry/getsentry#23747.",
+    "Follow-up to #10135, see also [Linear](https://linear.app/acme/issue/ENG-317/model-picker).",
+    "Mentions UTF-8 and ISO-8601, which are no tickets, and itself: #10150.",
+    "```",
+    "see acme/api#999 in a code block",
+    "```",
+    "and `acme/api#998` in code",
+    "<!-- acme/api#997 in a comment -->",
+    "> Deploy after getsentry/sentry-options-automator#10924",
+  ].join("\n");
+  assert.deepEqual(linksOf(md, "getsentry/seer", 10150), [
+    "ENG-310",
+    "getsentry/sentry#133418",
+    "getsentry/getsentry#23747",
+    "getsentry/seer#10135",
+    "ENG-317",
+    "getsentry/sentry-options-automator#10924",
+  ]);
+  assert.deepEqual(linksOf("Fixes ACME-12 and ACME-12 again; see https://github.com/acme/api/issues/7", "acme/api", 1), [
+    "ACME-12",
+    "acme/api#7",
+  ]);
+  assert.deepEqual(linksOf("", "acme/api", 1), []);
+  assert.equal(linksOf(Array.from({ length: 40 }, (_, i) => `#${i + 10}`).join(" "), "acme/api", 1).length, 30, "at most 30");
+});
+
+test("PRs that link each other, stack, or name one ticket are one project, across repos and authors", () => {
+  const items = [
+    // The model picker: a Seer PR that names the rest, a stack under it, a Sentry PR naming the ticket.
+    pr("getsentry/seer", 10135, ["getsentry/sentry#133418", "getsentry/getsentry#23747"]),
+    pr("getsentry/seer", 10150, [], { base: "getsentry/seer-b10135" }),
+    pr("getsentry/sentry", 133418, ["ENG-310"], { author: "dana" }),
+    pr("getsentry/sentry", 133420, ["ENG-310"]),
+    pr("getsentry/getsentry", 23747),
+    // On their own: one PR, and an issue the PR names, which is never a member.
+    pr("acme/api", 1),
+    pr("acme/api", 2, ["acme/api#3"]),
+    makeItem({ repo: "acme/api", number: 3, kind: "issue" }),
+  ];
+  const p = build(items);
+  assert.deepEqual(groups(items), [
+    ["getsentry/seer#10135", "getsentry/seer#10150", "getsentry/getsentry#23747", "getsentry/sentry#133418", "getsentry/sentry#133420"],
+  ]);
+  const seer = p.list.get("getsentry/seer#10135")!;
+  assert.equal(seer.id, "getsentry/seer#10135", "its oldest PR's id");
+  assert.equal(seer.lead, "getsentry/seer#10135", "the one naming the most others");
+  assert.deepEqual(seer.repos, ["getsentry/seer", "getsentry/getsentry", "getsentry/sentry"], "by each repo's oldest PR");
+  assert.equal(p.of.get("getsentry/sentry#133420"), seer.id);
+  assert.equal(p.of.get("acme/api#2"), undefined);
+});
+
+test("a ticket or PR more than 20 PRs name glues nothing, and a bot's PR's links count only when it was opened for someone", () => {
+  const hub = Array.from({ length: 21 }, (_, i) => pr("acme/api", i + 1, ["OPS-1"]));
+  assert.deepEqual(groups(hub), []);
+  const few = hub.slice(0, 20);
+  assert.equal(groups(few)[0]?.length, 20);
+
+  const bot = pr("acme/api", 50, ["acme/api#51"], { author: "renovate[bot]", author_bot: true });
+  assert.deepEqual(groups([bot, pr("acme/api", 51)]), [], "a changelog's links");
+  const forMe = { ...bot, via: "@me" };
+  assert.deepEqual(groups([forMe, pr("acme/api", 51)]), [["acme/api#50", "acme/api#51"]]);
+});
+
+test("a project's members: repo by repo from its oldest PR's, each stack bottom first, then by number", () => {
+  const items = [
+    pr("acme/web", 7, ["acme/api#20"]),
+    pr("acme/api", 30, [], { base: "acme/api-b20" }),
+    pr("acme/api", 20, []),
+    pr("acme/api", 25, ["acme/web#7"]),
+  ];
+  const p = [...build(items).list.values()][0]!;
+  assert.deepEqual(p.members, ["acme/web#7", "acme/api#20", "acme/api#30", "acme/api#25"]);
+  assert.equal(p.key, "acme/api#20,acme/api#25,acme/api#30,acme/web#7", "its membership, whatever the order");
+});
+
+test("a card's project counts its open PRs, and only an open PR in a project with two of them has one", () => {
+  const items = [pr("acme/api", 1, ["acme/web#2"]), pr("acme/web", 2), pr("acme/api", 3, ["acme/api#1"], { state: "merged" })];
+  const p = [...build(items).list.values()][0]!;
+  const at = (id: string) => items.find((i) => i.id === id);
+  assert.deepEqual(projectRef(p, at, "acme/api#1", "Picker"), { id: "acme/api#1", title: "Picker", open: 2, size: 3, repos: 2 });
+  assert.equal(projectRef(p, at, "acme/api#3", "Picker"), undefined, "merged");
+  const web = { ...at("acme/web#2")!, state: "closed" as const };
+  assert.equal(
+    projectRef(p, (id) => (id === web.id ? web : at(id)), "acme/api#1", "Picker"),
+    undefined,
+    "one open PR left",
+  );
+});
+
+test("a queue view lists a project once: its member in the most urgent section, first in its order on a tie", () => {
+  const items = [
+    pr("acme/api", 1, ["acme/web#5"]),
+    pr("acme/api", 2, [], { base: "acme/api-b1" }),
+    pr("acme/web", 5),
+    pr("acme/web", 6, ["acme/web#5"]),
+    pr("acme/web", 9),
+  ];
+  const stacks = buildStacks(items);
+  const p = buildProjects(items, stacks);
+  const card = (id: string, bucket: Bucket): Card => {
+    const project = p.list.get(p.of.get(id) ?? "");
+    const ref = project && projectRef(project, (x) => items.find((i) => i.id === x), id, "Picker");
+    const stack = id === "acme/api#1" || id === "acme/api#2" ? { id: "acme/api#1", pos: id === "acme/api#1" ? 1 : 2, size: 2 } : undefined;
+    return { id, bucket, ...(ref && { project: ref }), ...(stack && { stack }) } as Card;
+  };
+  const sections = {
+    now: [card("acme/web#9", "now"), card("acme/api#2", "now"), card("acme/web#6", "now")],
+    today: [card("acme/api#1", "today"), card("acme/web#5", "today")],
+  };
+  const leads = oneLinePerProject(sections, ["now", "today"], p, stacks);
+  assert.deepEqual([sections.now.map((c) => c.id), sections.today.map((c) => c.id)], [["acme/web#9", "acme/api#2"], []]);
+  assert.deepEqual(
+    leads.map((c) => [c.id, c.project?.folded, c.stack?.folded]),
+    [["acme/api#2", ["acme/api#1", "acme/web#5", "acme/web#6"], ["acme/api#1"]]],
+    "the rest of the project in its order; of its own stack, those below it",
+  );
+});
+
+test("a listed PR's links are followed through the PRs the desk holds, in its own org only, up to three hops", () => {
+  const items = [
+    pr("acme/api", 1, ["acme/web#2", "other/lib#9", "acme/api#404", "ACME-5"]),
+    pr("acme/web", 2, ["acme/web#3"]),
+    pr("acme/web", 3, ["acme/web#4"]),
+    pr("acme/web", 4, ["acme/web#8"]),
+    pr("acme/web", 5),
+  ];
+  const got = linked(items, new Set(["acme/api#1"]));
+  assert.deepEqual(
+    got.held.map((i) => i.id),
+    ["acme/web#2", "acme/web#3", "acme/web#4"],
+  );
+  assert.deepEqual(got.missing, ["acme/api#404"], "another org's ref and a ticket are never fetched; the fourth hop isn't followed");
+  assert.deepEqual(linked(items, new Set(["acme/web#5"])), { held: [], missing: [] });
+});

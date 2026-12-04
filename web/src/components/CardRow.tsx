@@ -1,4 +1,4 @@
-import type { Card, ItemDetail } from "../../../src/types.ts";
+import type { Card, ItemDetail, ProjectRef } from "../../../src/types.ts";
 import { age, byOf, clearedText, cls } from "../format.ts";
 import type { Guide, Variant } from "../groups.ts";
 import { Avatar } from "./Avatar.tsx";
@@ -34,7 +34,11 @@ const CTA = {
   reviewers: { label: "Add reviewers", title: "Nobody's asked to review it: opens its review to pick reviewers" },
   reply: { label: "Reply", title: "Someone waits on your answer: opens its review at their conversation" },
   handoff: { label: "Hand off for merge", title: "Approved, green and mergeable: your agent gets it merged (More merges it now)" },
+  design: { label: "Review the design", title: "It's one change with other PRs: read what they solve together before their code" },
 };
+
+const projectTip = (p: ProjectRef) =>
+  `One change with ${p.open - 1} more open ${p.open === 2 ? "PR" : "PRs"}${p.repos > 1 ? ` across ${p.repos} repos` : ""}: ${p.title}`;
 
 // What a row on Blocked or in the Archive says after its ref: why it's there. The Inbox's rows say their `reason`.
 function noteOf(card: Card, variant: Variant): string {
@@ -80,11 +84,17 @@ export function CardRow({
         {card.repo.split("/")[1]}
       </span>
       <span className="line-num">#{card.number}</span>
-      {/* One line stands for its stack: where it sits in what's still to land. */}
-      {card.stack && (
-        <span className="line-stack" data-tip={`${card.stack.pos} of ${card.stack.size} open PRs in its stack`}>
-          {card.stack.pos}/{card.stack.size}
+      {/* One line stands for its project: how many PRs land together; for a project that's one stack, where it sits in it. */}
+      {card.project && !(card.stack && card.project.open === card.stack.size) ? (
+        <span className="line-stack" data-tip={projectTip(card.project)}>
+          {card.project.open} PRs
         </span>
+      ) : (
+        card.stack && (
+          <span className="line-stack" data-tip={`${card.stack.pos} of ${card.stack.size} open PRs in its stack`}>
+            {card.stack.pos}/{card.stack.size}
+          </span>
+        )
       )}
     </>
   );
