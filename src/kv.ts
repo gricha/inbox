@@ -443,6 +443,7 @@ const ProjectDesignSchema = schemaOf<ProjectDesign>()(
     ),
     rollout: arrayOf(Schema.Struct({ id: Schema.String, why: Schema.String, group: opt(Schema.Number) })),
     parts: arrayOf(Schema.Struct({ id: Schema.String, role: Schema.Literals(DESIGN_ROLES), does: Schema.String })),
+    review: opt(arrayOf(Schema.String)),
     concerns: arrayOf(Schema.Struct({ ids: arrayOf(Schema.String), body: Schema.String })),
     questions: arrayOf(Schema.String),
     diagrams: arrayOf(

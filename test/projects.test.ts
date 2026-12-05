@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildProjects, linked, linksOf, oneLinePerProject, projectRef, rolloutSteps } from "../src/projects.ts";
+import { buildProjects, linked, linksOf, oneLinePerProject, projectRef, reviewSequence, rolloutSteps } from "../src/projects.ts";
 import { buildStacks } from "../src/stacks.ts";
 import type { Bucket, Card, Item } from "../src/types.ts";
 import { hoursAgo, makeItem } from "./helpers/items.ts";
@@ -264,4 +264,20 @@ test("a PR that needs another in its own repo may share its deploy, merged after
   );
   needs.set("a/api#1", ["a/api#2"]);
   assert.equal(rolloutSteps(ids, all(1), facts).length, 4, "a loop of needs in one deploy still ends");
+});
+
+test("a project's PRs in the order to review them: the design's for the open ones, then the rest as they go out", () => {
+  const out = [
+    { id: "a#1", state: "merged" as const },
+    { id: "a#2", state: "open" as const },
+    { id: "b#3", state: "open" as const },
+    { id: "b#4", state: "open" as const },
+    { id: "a#5", state: "closed" as const },
+  ];
+  assert.deepEqual(
+    reviewSequence(out, ["b#3", "a#2", "a#1", "x#9", "b#3"]),
+    ["b#3", "a#2", "b#4", "a#1", "a#5"],
+    "merged and closed after the open ones, unknowns and repeats left out",
+  );
+  assert.deepEqual(reviewSequence(out, []), ["a#2", "b#3", "b#4", "a#1", "a#5"], "with no design, the open ones as they go out");
 });

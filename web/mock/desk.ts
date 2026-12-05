@@ -32,7 +32,16 @@ import { renderDoc } from "../../src/render.ts";
 import { capText, floorOf, placedBy, queueOrder, quietText, weightOf } from "../../src/rules.ts";
 import { blockedOrder } from "../../src/deps.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "../../src/stacks.ts";
-import { buildProjects, linksOf, oneLinePerProject, projectRef, rolloutSteps, type Project, type Projects } from "../../src/projects.ts";
+import {
+  buildProjects,
+  linksOf,
+  oneLinePerProject,
+  projectRef,
+  reviewSequence,
+  rolloutSteps,
+  type Project,
+  type Projects,
+} from "../../src/projects.ts";
 import { CHUNK_FIELDS, FIELDS, plainWhy, waitable, weekdayHours } from "../../src/signals.ts";
 import { mergeLine, peopleOf, stage, standings } from "../../src/stage.ts";
 import { CLAUDE_MODELS, type AgentModels } from "../../src/models.ts";
@@ -2046,6 +2055,7 @@ const DESIGNS: Record<string, MockDesign> = {
       { id: "acme/api#4127", why: "The console reads a field only this adds", group: 1 },
       { id: "acme/console#618", why: "Harmless before it: no answer comes back partial", group: 2 },
     ],
+    review: ["acme/api#4127", "acme/console#618"],
     parts: [
       { id: "acme/api#4127", role: "core", does: "Stops the scan at a time budget and marks the rows partial" },
       { id: "acme/console#618", role: "core", does: "Marks a partial table and asks again with a larger budget" },
@@ -2137,11 +2147,23 @@ function projectSide(id: string): ProjectSide | null {
   return {
     id: p.id,
     title: projectTitle(p),
-    members: p.members.map((m) => projectMember(m, design)),
+    members: reviewSequence(
+      outOrder(p, design ?? null).flatMap((s) => (itemAt(s.id) ? [{ id: s.id, state: itemAt(s.id)!.state }] : [])),
+      design?.review ?? [],
+    ).map((m) => projectMember(m, design)),
     current: id,
     reviewed: reviewedAt(p),
     ...(part && { role: part.role, does: part.does }),
   };
+}
+
+// As Desk.rollout(): its PRs in the order they go out, each open one with its deploy group.
+function outOrder(p: Project, design: Pick<ProjectDesign, "rollout"> | null) {
+  return rolloutSteps(p.members, design?.rollout ?? [], {
+    state: (m) => itemAt(m)?.state,
+    below: (m) => stacks().nodes.get(m)?.parent,
+    needs: (m) => itemAt(m)?.requires ?? [],
+  });
 }
 
 // As Desk.projectView(): its PRs in the order they go out, the design, and what's been said on its lead PR.
@@ -2152,12 +2174,7 @@ function projectView(ref: string): ProjectView {
   const running = designRunning.get(p.id) ?? null;
   const design =
     kept && !running ? { ...kept, key: p.key, heads: Object.fromEntries(p.members.map((m) => [m, itemAt(m)!.head_oid])) } : null;
-  const steps = rolloutSteps(p.members, design?.rollout ?? [], {
-    state: (m) => itemAt(m)?.state,
-    below: (m) => stacks().nodes.get(m)?.parent,
-    needs: (m) => itemAt(m)?.requires ?? [],
-  });
-  const members = steps.map((s) => {
+  const members = outOrder(p, design).map((s) => {
     const m = projectMember(s.id, kept);
     if (design?.rollout.length && s.step !== null) m.step = s.step;
     return m;
@@ -2168,6 +2185,7 @@ function projectView(ref: string): ProjectView {
     lead: p.lead,
     repos: p.repos,
     members,
+    review: reviewSequence(members, design?.review ?? []),
     open: members.filter((m) => m.state === "open").length,
     design,
     design_stale: false,

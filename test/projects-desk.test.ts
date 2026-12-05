@@ -42,6 +42,7 @@ const DESIGN = {
   ],
   rollout: [{ refs: ["api#1", "web#2"], why: "both at once" }],
   parts: [{ ref: "api#1", role: "core", does: "Picks the model" }],
+  review_order: ["api#1", "web#2"],
   concerns: [],
   questions: ["Which default?"],
   diagrams: [],
@@ -108,6 +109,12 @@ test("a project across repos is one row, its view starts its design, and your ma
       [API, "core", 2],
     ],
     "in the order they go out: one deploy apart, as its description says it needs the other",
+  );
+  assert.deepEqual(v.review, [API, WEB], "to review: the order the design suggests, not the rollout's");
+  assert.deepEqual(
+    t.desk.projectSide(WEB, t.desk.snapshot())?.members.map((m) => m.id),
+    [API, WEB],
+    "a PR's review lists its project in that order too",
   );
   assert.deepEqual(
     v.design?.contracts.map((c) => [c.defined_in, c.used_in]),

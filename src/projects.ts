@@ -231,6 +231,15 @@ export function rolloutSteps(
   ];
 }
 
+// Its PRs in the order to review them: the open ones as the design suggests, any it left out as they go out, then the
+// merged and closed ones. `out` is the rollout order (rolloutSteps()).
+export function reviewSequence(out: { id: string; state: Item["state"] }[], suggested: string[]): string[] {
+  const open = new Set(out.filter((m) => m.state === "open").map((m) => m.id));
+  const first = new Set(suggested.filter((id) => open.has(id)));
+  const rest = (state: Item["state"]) => out.filter((m) => m.state === state && !first.has(m.id)).map((m) => m.id);
+  return [...first, ...rest("open"), ...rest("merged"), ...rest("closed")];
+}
+
 // The PRs of each deploy group, first first.
 export function deployGroups<T extends { id: string; step?: number | null }>(steps: T[]): T[][] {
   const by = new Map<number, T[]>();

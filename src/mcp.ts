@@ -191,6 +191,7 @@ function projectText(p: ProjectView): string {
         (m) =>
           `  ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.role ? `, ${m.role}` : ""}${m.bucket ? `, ${m.bucket}` : ""}  ${oneLine(m.title)}${m.does ? ` (${oneLine(m.does)})` : ""}`,
       ),
+      `Review them in this order: ${p.review.join(", ")}`,
       ...(d
         ? [
             `problem: ${oneLine(d.problem)}`,

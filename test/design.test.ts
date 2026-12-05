@@ -118,6 +118,7 @@ test("of the agent's answer, only what names members and quotes their diffs is k
         { ref: "other/repo#1", role: "core", does: "Not a member" },
       ],
       concerns: [{ refs: ["#133418", "getsentry/sentry#133418"], body: "No default" }],
+      review_order: ["sentry#133418", "getsentry/seer#10138", "seer#10135", "seer#10135", "other/repo#1"],
       questions: ["Why not a header?", ""],
       diagrams: [
         { id: "flow", title: "Who sends what", caption: "", source: 'flowchart LR\n  S["Sentry"] --> R["Seer"]\n  R --> M[("Model")]' },
@@ -151,6 +152,7 @@ test("of the agent's answer, only what names members and quotes their diffs is k
     "a closed PR is dropped from the change",
   );
   assert.deepEqual(d.concerns, [{ ids: ["getsentry/sentry#133418"], body: "No default" }]);
+  assert.deepEqual(d.review, ["getsentry/sentry#133418", "getsentry/seer#10135"], "open members, each once, as the agent ordered them");
   assert.deepEqual(d.questions, ["Why not a header?"]);
   assert.deepEqual(
     d.diagrams.map((x) => x.id),

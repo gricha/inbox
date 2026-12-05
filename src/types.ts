@@ -861,6 +861,7 @@ export interface ProjectDesign {
   }[];
   rollout: { id: string; why: string; group?: number }[]; // its deploy groups, first first: each open PR with its group's why (no group: a design from before groups, one each)
   parts: { id: string; role: DesignRole; does: string }[];
+  review?: string[]; // its open PRs in the order to review them, as the agent suggests (none: a design from before it did)
   concerns: { ids: string[]; body: string }[]; // its risks: where the change as a whole could go wrong, which one PR's review wouldn't weigh
   questions: string[]; // what to settle with the author before reading the code
   diagrams: ReviewDiagram[];
@@ -878,6 +879,7 @@ export interface ProjectView {
   lead: string; // the member a comment on the design goes to
   repos: string[];
   members: ProjectMember[]; // in the order they go out (rolloutSteps() in src/projects.ts)
+  review: string[]; // their ids in the order to review them (reviewSequence() in src/projects.ts)
   open: number;
   design: ProjectDesign | null;
   design_stale: boolean; // written for other members than it has now; a new one is on its way
@@ -892,7 +894,7 @@ export interface ProjectView {
 export interface ProjectSide {
   id: string;
   title: string;
-  members: ProjectMember[]; // in the project's order
+  members: ProjectMember[]; // in the order to review them (reviewSequence() in src/projects.ts)
   current: string;
   reviewed: string | null;
   role?: DesignRole;

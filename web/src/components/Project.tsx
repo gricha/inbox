@@ -82,6 +82,9 @@ export function DesignLink({ project }: { project: ProjectSide }) {
   );
 }
 
+// Its PRs in the order the desk suggests reviewing them.
+const reviewing = (v: ProjectView) => v.review.flatMap((id) => v.members.find((m) => m.id === id) ?? []);
+
 const ROOM = 960; // px of the page's column (styles.css's @container pane), as a review's: narrower, the sidebar opens over the page
 const roomy = () => (document.querySelector(".col")?.getBoundingClientRect().width ?? innerWidth) >= ROOM;
 
@@ -405,7 +408,7 @@ export function ProjectPage({
         <aside id="pj-side" className="rv-side" aria-label="Status and pull requests">
           <div className="rv-side-top" aria-hidden="true" />
           <ProjectStatus members={v.members} />
-          <ProjectList page project={{ id: v.id, title: v.title, members: v.members, current: "", reviewed: v.reviewed }} />
+          <ProjectList page project={{ id: v.id, title: v.title, members: reviewing(v), current: "", reviewed: v.reviewed }} />
         </aside>
       )}
     </div>

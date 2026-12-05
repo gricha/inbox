@@ -47,7 +47,16 @@ import { linkRef, permalink, placeOf } from "./links.ts";
 import { renderDoc, renderText } from "./render.ts";
 import { resolution, type Resolution } from "./resolve.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
-import { buildProjects, deployGroups, oneLinePerProject, projectRef, rolloutSteps, type Project, type Projects } from "./projects.ts";
+import {
+  buildProjects,
+  deployGroups,
+  oneLinePerProject,
+  projectRef,
+  reviewSequence,
+  rolloutSteps,
+  type Project,
+  type Projects,
+} from "./projects.ts";
 import { DESIGN_SCHEMA, designOf, designPrompt, rolloutAgain, rolloutBreaks, type DesignMember } from "./design.ts";
 import {
   adoptable,
@@ -2268,11 +2277,20 @@ export class Desk {
     return {
       id: p.id,
       title: this.projectTitle(p, snap),
-      members: p.members.map((m) => this.projectMember(m, snap, design)),
+      members: this.reviewing(p, snap, design).map((m) => this.projectMember(m, snap, design)),
       current: id,
       reviewed: this.designReviewed(p),
       ...(part && { role: part.role, does: part.does }),
     };
+  }
+
+  // Its PRs in the order to review them: its design's suggestion, else as they go out.
+  private reviewing(p: Project, snap: Snapshot, design: ProjectDesign | null): string[] {
+    const out = this.rollout(p, snap, design).flatMap((s) => {
+      const state = snap.entries.get(s.id)?.item.state;
+      return state ? [{ id: s.id, state }] : [];
+    });
+    return reviewSequence(out, design?.review ?? []);
   }
 
   // Its PRs in the order they go out, each open one with its deploy group once its design gives a rollout.
@@ -2316,6 +2334,7 @@ export class Desk {
         lead: p.lead,
         repos: p.repos,
         members,
+        review: reviewSequence(members, design?.review ?? []),
         open: members.filter((m) => m.state === "open").length,
         design,
         design_stale: !!design && design.key !== p.key,
