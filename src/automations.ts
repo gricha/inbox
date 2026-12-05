@@ -189,10 +189,10 @@ const TICK = 60_000;
 const HOLD = 30 * 60_000; // how long a question waits after its model couldn't answer, and an event's run after it failed
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const desks = (tools: string[], names: readonly string[]) => names.flatMap((s) => tools.map((t) => `mcp__${s}__inbox_${t}`));
-const READ_TOOLS = ["list", "item", "overview", "events", "brief", "merging"];
+const READ_TOOLS = ["list", "item", "project", "overview", "events", "brief", "merging"];
 // Codex's and OpenCode's run have only these: no shell, no web, no MCP server but the desk's.
 const CODEX_TOOLS =
-  "- On this run you have the desk's read tools (inbox_list, inbox_item, inbox_overview, inbox_events, inbox_brief, inbox_merging) and nothing else: no shell, no gh, no web.";
+  "- On this run you have the desk's read tools (inbox_list, inbox_item, inbox_project, inbox_overview, inbox_events, inbox_brief, inbox_merging) and nothing else: no shell, no gh, no web.";
 const CODEX_TOOLS_MCP = (mcp: readonly string[]) =>
   `- On this run you have the desk's read tools and the MCP servers ${mcp.join(", ")}, and nothing else: no shell, no gh, no web.`;
 // A Claude Code run's MCP: the servers of its --mcp-config, alone unless your login's connectors must load; the desk's server's name.

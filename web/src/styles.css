@@ -4825,6 +4825,207 @@ a.c-cta {
   align-items: center;
 }
 
+/* A project's page: its title and what it spans, your mark and Write again, then the design's parts as the AI review's
+   reads, its rollout and the lead PR's conversation. Its status and PRs are a review's sidebar: beside them where the page's
+   column has room (Project.tsx's ROOM), else over them from its toggle. Words 12px in, as a question's. */
+.col:has(.inquiry.project) {
+  --col-w: 1180px;
+
+  container: pane / inline-size;
+}
+
+.app:has(> .beside):has(.col .inquiry.project) {
+  --page-max: 1180px;
+}
+
+.inquiry.project {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+  max-width: none;
+}
+
+@container pane (width >= 960px) {
+  .inquiry.project.side-open {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+@container pane (width >= 1100px) {
+  .inquiry.project.side-open {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+.pj-main {
+  display: grid;
+  grid-row: 1;
+  grid-column: 1;
+  gap: 24px;
+  min-width: 0;
+}
+
+.pj-main > .pj-meta,
+.pj-main > .pj-acts,
+.pj-main > .pj-state,
+.pj-main > .pj-part {
+  padding: 0 12px;
+}
+
+.pj-meta {
+  margin: 0;
+  color: var(--pencil);
+  font-size: var(--text-read-sm);
+}
+
+.pj-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pj-state {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.pj-part {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pj-part .d-head {
+  margin: 0;
+}
+
+.pj-text,
+.pj-list {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-read-md);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.pj-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 20px;
+}
+
+.pj-list li::marker {
+  color: var(--pencil);
+}
+
+.pj-refs {
+  color: var(--pencil);
+  font-size: var(--text-sm);
+}
+
+/* Its PRs as a table: the deploy step, the ref, the title in ink, its news; what it does and why there under it. */
+.pj-prs {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--rule);
+  list-style: none;
+}
+
+.pj-prs > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+/* A deploy: its number (a merged PR's tick), why it goes there, then its PRs, each a link to its review. */
+.pj-deploy {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 4px 0;
+}
+
+.pj-deploy > :not(.pj-step) {
+  grid-column: 2;
+}
+
+.pj-why {
+  margin: 0;
+  padding: 4px 8px 2px 0;
+  font-size: var(--text-md);
+}
+
+.pj-pr {
+  display: grid;
+  gap: 2px;
+  padding: 4px 8px 4px 0;
+  color: var(--ink);
+  font-size: var(--text-md);
+}
+
+.pj-pr:hover {
+  background: var(--side-hover);
+  text-decoration: none;
+}
+
+.pj-pr.dim .pj-pr-title {
+  color: var(--pencil);
+}
+
+.pj-step {
+  grid-row: 1;
+  grid-column: 1;
+  padding-top: 4px;
+  color: var(--pencil);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pj-pr-top {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.pj-ref {
+  flex: none;
+  color: var(--pencil);
+}
+
+.pj-pr-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pj-role {
+  flex: none;
+  color: var(--pencil);
+  font-size: var(--text-sm);
+}
+
+.pj-does {
+  color: var(--pencil);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pj-talk .cv > .cv-compose:first-child {
+  border-top: 0;
+}
+
+/* From a PR's review to its project's design: a link under the project's PRs, in line with their numbers. */
+.rv-project-design {
+  display: block;
+  padding: 6px 8px 0 25px;
+  font-size: var(--text-sm);
+}
+
 /* Snooze and Move as tall as Done beside them. */
 .rv-actions .nt-pick {
   height: 30px;
@@ -9317,8 +9518,9 @@ p.rv-next {
   font-weight: 600;
 }
 
-/* In a step, on the step's words. */
-.rv-step .dg-head {
+/* In a step or on a project's page, on the words around it. */
+.rv-step .dg-head,
+.project .dg-head {
   padding: 0 12px;
 }
 
@@ -9339,7 +9541,8 @@ p.rv-next {
   cursor: pointer;
 }
 
-.rv-step .dg-enlarge {
+.rv-step .dg-enlarge,
+.project .dg-enlarge {
   margin-left: 12px;
 }
 

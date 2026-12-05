@@ -41,7 +41,7 @@ interface Call {
 
 // An opencode that prints `config` for `debug config` (fails while `configfail` exists), `auth` for `auth list`, records
 // every call with its stdin and OPENCODE_CONFIG_CONTENT, and for run names its session (--session's, else ses-<n>), says
-// `answer` as its last text, waits while `hold` exists, and fails with `fail` as an error event.
+// `answer-<n>` or `answer` as its last text, waits while `hold` exists, and fails with `fail` as an error event.
 function fakeOpencode(c: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-fake-opencode-"));
   const bin = path.join(dir, "opencode");
@@ -72,7 +72,8 @@ if ((args.includes("--session") || fs.existsSync(at("lostall"))) && fs.existsSyn
 while (fs.existsSync(at("hold"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (fs.existsSync(at("fail"))) { say({ type: "error", sessionID: s, error: JSON.parse(fs.readFileSync(at("fail"), "utf8")) }); process.exit(1); }
 say({ type: "text", sessionID: s, part: { type: "text", text: "Looking at it." } });
-if (fs.existsSync(at("answer"))) say({ type: "text", sessionID: s, part: { type: "text", text: fs.readFileSync(at("answer"), "utf8") } });
+const said = fs.existsSync(at("answer-" + n)) ? at("answer-" + n) : at("answer");
+if (fs.existsSync(said)) say({ type: "text", sessionID: s, part: { type: "text", text: fs.readFileSync(said, "utf8") } });
 say({ type: "step_finish", sessionID: s, part: { type: "step-finish", reason: "stop" } });
 `,
   );
@@ -109,6 +110,25 @@ const DENY_ALL = Object.fromEntries(
 );
 
 // ---------------------------------------------------------------- the tool-less call
+
+test("a follow-up on OpenCode goes on in the same session, then the session is deleted", posix, async (c) => {
+  const f = fakeOpencode(c);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-agent-"));
+  c.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  f.file("answer-1", '{"summary":"first"}');
+  f.file("answer-2", '{"summary":"fixed"}');
+  const schema = { type: "object", properties: { summary: { type: "string" } } };
+  const again = (a: unknown) => (JSON.stringify(a) === '{"summary":"first"}' ? "Fix it." : null);
+  const got = await run(askAgent("PROMPT", { model: "", agent: "opencode", dir, schema, again }));
+  assert.deepEqual([got.answer, got.again], [{ summary: "fixed" }, { said: "Fix it.", failed: null }]);
+  const [first, then] = f.runs();
+  assert.deepEqual(then!.args, [...RUN, "--session", "ses-1"]);
+  assert.ok(then!.stdin.startsWith("Fix it.\n\nAnswer with one JSON object"), "the schema again, as opencode run takes none");
+  assert.ok(first!.stdin.startsWith("PROMPT"));
+  assert.deepEqual(f.calls().at(-1)!.args, ["session", "delete", "ses-1"], "after the follow-up");
+});
 
 test(
   "on OpenCode the tool-less call is opencode run as the desk's agent: every permission denied, your MCP servers off, the session deleted",
@@ -282,7 +302,7 @@ test(
     assert.deepEqual(call!.args, [...RUN, "--title", "Inbox automation"]);
     assert.equal(fs.realpathSync(call!.cwd), fs.realpathSync(path.join(t.home, "automations")));
     assert.match(call!.stdin, /the desk's read tools .* and nothing else: no shell, no gh, no web\.\n/);
-    const read = ["list", "item", "overview", "events", "brief", "merging"].map((x) => [`inbox_desk_inbox_${x}`, "allow"]);
+    const read = ["list", "item", "overview", "events", "brief", "merging", "project"].map((x) => [`inbox_desk_inbox_${x}`, "allow"]);
     assert.deepEqual(config(call!), {
       share: "disabled",
       // Your inbox isn't the desk's: it's off, and the desk's comes in as inbox_desk.

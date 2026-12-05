@@ -442,7 +442,7 @@ Every commit keeps `npm run check` green and changes nothing you see. `test/plug
 8. **Blocking:** `blocked`. The holds, `blockedOrder` and Merging's blocked rows read the lens. `Desk.seat` gains `demoted`, `listed`, `status`, `merging`. `trackBlocked` moves into github.ts.
 9. **Your agent's hooks:** `yours`, `needs`, `handoff`, `LookAt.merging`. New test: a hand-back of a PR no board lists and nobody pinned comes back on top of Now. The hoist, hand-back, hold and rebase tests pass unchanged.
 10. **Order:** first pin the order and cap tests, then add `part`, `weight`, `capped`, `arrive` (read by `byPart`, the caps, `top()`, `notifyNew()`). `shown:` becomes generic.
-11. **`row()`:** `card()` fills its basics from it and gains `ref`. `Row.rank` carries `queueOrder`'s terms; `oneLinePerStack` reads `fold`.
+11. **`row()`:** `card()` fills its basics from it and gains `ref`. `Row.rank` carries `queueOrder`'s terms; `oneLinePerProject` reads `fold`.
 12. **The tray:** `cardLabel` (`electron/lib.ts`) reads `Card.ref`. Lands alone: it needs a rebuilt app (`npm run dist:mac`).
 13. **`row.extra`:** with every reader: CardRow, Review, Inflight, `Desk.handsOff()` in `src/desk.ts` (it sets `Card.hands_off`), Detail.tsx, RowMenu.tsx, mcp.ts, cli.ts. Run `npm run shots` (queue, review, merging, row menu) in every theme.
 14. **Events:** `ActivityKind` becomes `string` in the core (GitHub keeps its union); `wake()` replaces `wakeFor`.

@@ -309,7 +309,7 @@ export function Conversation({
 }
 
 // What you just said, as the conversation will show it once GitHub gives it back.
-function Mine({ me, s }: { me: string; s: Said }) {
+export function Mine({ me, s }: { me: string; s: Said }) {
   return (
     <li className="cv-mine">
       <p className="cv-who">

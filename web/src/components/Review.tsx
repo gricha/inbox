@@ -26,6 +26,7 @@ import {
   type ReviewNote,
   type NoteKind,
   type Reviewer,
+  type ProjectSide,
   type ReviewView,
   type Stack,
   type StackMember,
@@ -36,6 +37,7 @@ import { useKeyed } from "../keyed.ts";
 import { TEXT_BOX } from "../keys.ts";
 import { RISK_BARS } from "../risk.ts";
 import { Signal } from "./RowIcons.tsx";
+import { changesWord, StatusRow } from "./Status.tsx";
 import { age, byOf, cls, handoffLabel, MOD, modelName, sinceText, shortRef, when } from "../format.ts";
 import { inline, unlinked, urlPlace } from "../../../src/prose.ts";
 import { reviewOf } from "../reviews.ts";
@@ -88,6 +90,7 @@ import { Composer, Conversation, threadOf, type Said } from "./Conversation.tsx"
 import { AiSection, type AiShown } from "./AiSection.tsx";
 import { DeepSection } from "./DeepSection.tsx";
 import { Diagram } from "./Diagram.tsx";
+import { DesignLink, Mark, ProjectList } from "./Project.tsx";
 import { MoreButton, MoreMenu, WriteBox } from "./More.tsx";
 import { SaidText, spans, Words } from "./Prose.tsx";
 import { focusReviewers, Reviewers } from "./Reviewers.tsx";
@@ -1360,7 +1363,7 @@ export function Review({
           />
         )}
         {showSide && (
-          <aside id="rv-side" className="rv-side" aria-label="Status, stack, reviewers and files">
+          <aside id="rv-side" className="rv-side" aria-label="Status, project, reviewers and files">
             <div className="rv-side-top" aria-hidden="true" />
             <StatusPart
               ai={ai}
@@ -1369,9 +1372,14 @@ export function Review({
               size={size && { ...size, files: item.changed_files }}
               tone={calm(card)}
             />
-            {/* Only while it's stacked: another open PR in its stack (the list shows the open ones and this one). */}
-            {view.stack && [...view.stack.line, ...view.stack.forks].some((m) => m.state === "open" && !m.current) && (
-              <StackList stack={view.stack} />
+            {/* Its project when it reaches past its stack; else its stack, while another open PR is in it. */}
+            {view.project && !stackOnly(view.project, view.stack) ? (
+              <ProjectList project={view.project} />
+            ) : (
+              view.stack &&
+              [...view.stack.line, ...view.stack.forks].some((m) => m.state === "open" && !m.current) && (
+                <StackList stack={view.stack} project={view.project} />
+              )
             )}
             <SidePart
               id="reviewers"
@@ -1897,50 +1905,6 @@ function Shell({
   );
 }
 
-// How big it is, in a word: by its lines changed and its files.
-function changesWord(add: number, del: number, files: number | null): string {
-  const lines = add + del;
-  const n = files ?? 0; // unknown while it loads: its lines alone
-  if (lines <= 100 && n <= 5) return "Small changes";
-  if (lines <= 600 && n <= 20) return "Moderate changes";
-  return "Lots of changes";
-}
-
-// One row of Status: what it says on the left, on the right a mark in its colour or what stands in for one (the checks'
-// count, the diff); a click shows or hides what's behind it.
-function StatusRow({
-  id,
-  said,
-  end,
-  children,
-  open,
-  setOpen,
-}: {
-  id: string;
-  said: string; // "High risk", "Some checks failing", "Lots of changes"
-  end: ReactNode;
-  children: ReactNode;
-  open: boolean;
-  setOpen: (open: boolean) => void;
-}) {
-  return (
-    <li className="rv-status" data-status={id}>
-      <button
-        type="button"
-        className="rv-status-row"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        <span className="rv-status-said">{said}</span>
-        {end}
-      </button>
-      {open && <div className="rv-status-more">{children}</div>}
-    </li>
-  );
-}
-
 // Status, at the top of the sidebar: the AI review's risk, the checks and how big the change is, a row each; a click on one
 // shows its reasons, its list of checks or its counts.
 function StatusPart({
@@ -2178,17 +2142,10 @@ function CheckRows({ checks }: { checks: Checks }) {
   );
 }
 
-// A stack member's news as a mark: CI failing a red cross, approved a green tick.
-const Mark = ({ d, tone }: { d: string; tone: string }) => (
-  <svg className={cls("i rv-mark", tone)} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-    <path d={d} />
-  </svg>
-);
-
 // The stack's open PRs bottom first, as the guide's timeline: a node each on one line, the PR on screen's in the accent and
 // its title in ink; each member's news as a mark, words in its tooltip. A long one shows the PRs around this one, and the
 // rest behind one line.
-function StackList({ stack }: { stack: Stack }) {
+function StackList({ stack, project }: { stack: Stack; project: ProjectSide | null }) {
   const [all, setAll] = useState(false);
   const live = (ms: StackMember[]) => ms.filter((m) => m.state === "open" || m.current);
   const line = live(stack.line);
@@ -2251,9 +2208,13 @@ function StackList({ stack }: { stack: Stack }) {
           <ol>{forks.map(member)}</ol>
         </>
       )}
+      {project && <DesignLink project={project} />}
     </section>
   );
 }
+
+// A project that's its stack and nothing more: the stack's own list says it best.
+const stackOnly = (p: ProjectSide, s: Stack | null) => !!s && p.members.every((m) => [...s.line, ...s.forks].some((x) => x.id === m.id));
 
 // A long directory gives way from its start, so the file's own name stays whole and every name sits right after its folder.
 function Dir({ path }: { path: string }) {

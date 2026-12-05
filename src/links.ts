@@ -1,5 +1,6 @@
 // The desk's permalinks: inbox://item/<owner>/<repo>/<number> for a PR or an issue, inbox://question/<id> for an agent's
-// question, inbox://doc/<id> for a review document (src/doc.ts), and inbox://inbox, inbox://blocked, inbox://fyi, inbox://merging and inbox://archive for the pages. Copy link
+// question, inbox://doc/<id> for a review document (src/doc.ts), inbox://project/<owner>/<repo>/<number> for a project (src/projects.ts,
+// by its id), and inbox://inbox, inbox://blocked, inbox://fyi, inbox://merging and inbox://archive for the pages. Copy link
 // copies them, the desktop app opens them, and every ref reads an item's, as it does the desk's own http links
 // (http://localhost:47823/#/review/<id>); inbox_inquiry reads a question's.
 import { Result } from "effect";
@@ -13,7 +14,7 @@ const PAGES = {
   archive: { name: "Archive", hash: "#/archive" },
 } as const;
 type Page = keyof typeof PAGES;
-export type Place = { page: Page } | { item: string } | { question: string } | { doc: string };
+export type Place = { page: Page } | { item: string } | { question: string } | { doc: string } | { project: string };
 
 const isPage = (s: string): s is Page => Object.hasOwn(PAGES, s);
 const GITHUB_ID = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
@@ -29,14 +30,16 @@ export function permalink(p: Place): string {
   if ("page" in p) return `inbox://${p.page}`;
   if ("question" in p) return `inbox://question/${p.question}`;
   if ("doc" in p) return `inbox://doc/${p.doc}`;
-  const m = GITHUB_ID.exec(p.item);
-  return m ? `inbox://item/${m[1]!}/${m[2]!}/${m[3]!}` : `inbox://item/${encodeURIComponent(p.item)}`;
+  const [kind, id] = "project" in p ? ["project", p.project] : ["item", p.item];
+  const m = GITHUB_ID.exec(id);
+  return m ? `inbox://${kind}/${m[1]!}/${m[2]!}/${m[3]!}` : `inbox://${kind}/${encodeURIComponent(id)}`;
 }
 
 // The window's route to it: an item's opens a PR's review, or an issue in place on its page; a question's, its page.
 export function hashOf(p: Place): string {
   if ("page" in p) return PAGES[p.page].hash;
   if ("doc" in p) return `#/doc/${p.doc}`;
+  if ("project" in p) return `#/project/${encodeURIComponent(p.project)}`;
   return "question" in p ? `#/inquiry/${p.question}` : `#/item/${encodeURIComponent(p.item)}`;
 }
 
@@ -54,6 +57,8 @@ export function placeOf(link: string): Place | null {
     if (asked) return { question: asked[1]! };
     const doc = /^doc\/([0-9a-f]{16})$/i.exec(path);
     if (doc) return { doc: doc[1]!.toLowerCase() };
+    const project = /^project\/([\w.-]+)\/([\w.-]+)\/(\d+)$/i.exec(path);
+    if (project) return { project: `${project[1]!}/${project[2]!}#${project[3]!}` };
     // Another source's id has its "source:" (a bare id is GitHub's), in one piece.
     const other = /^item\/([^/]+)$/i.exec(path)?.[1];
     const id = other ? decode(other) : null;
@@ -71,6 +76,9 @@ export function placeOf(link: string): Place | null {
   if (asked) return { question: asked[1]! };
   const doc = /^\/doc\/([0-9a-f]{16})$/.exec(route);
   if (doc) return { doc: doc[1]! };
+  const project = /^\/project\/(.+)$/.exec(route)?.[1];
+  const pid = project ? decode(project) : null;
+  if (pid) return { project: pid };
   const item = /^\/(?:review|item)\/(.+)$/.exec(route)?.[1];
   const id = item ? decode(item) : null;
   return id ? { item: id } : null;
@@ -84,6 +92,7 @@ export function linkRef(ref: string): { id: string } | { refused: string } | nul
   const p = placeOf(s);
   if (p && "item" in p) return { id: p.item };
   if (p && "question" in p) return { refused: `"${s}" is a question's link, not an item's: inbox_inquiry reads it` };
+  if (p && "project" in p) return { refused: `"${s}" is a project's link, not an item's: inbox_project reads it` };
   if (p && "doc" in p) return { refused: `"${s}" is a review document's link, not an item's: GET /api/docs/${p.doc} reads it` };
   if (p) return { refused: `"${s}" is the ${PAGES[p.page].name} page's link, not an item's: give a PR's or an issue's` };
   return { refused: `can't read "${s}"; an item's link is inbox://item/owner/repo/123` };
