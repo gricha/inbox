@@ -2007,7 +2007,7 @@ const DESIGNS: Record<string, MockDesign> = {
     problem:
       "A long query in the console spins until the API's 30 s timeout and then shows nothing, so people narrow it by hand and run it again.",
     approach:
-      "api#4127 makes the planner stop at a time budget and return the rows it has, marked `partial`. console#618 reads that flag, marks the table partial and offers Load all, which asks again with a larger `?budget=`.",
+      "A slow query returns what it has in time instead of nothing: the API stops scanning at a time budget and marks the answer `partial`, and the console shows a partial table with Load all, which asks again with a larger budget.",
     decisions: [
       {
         choice: "A time budget, not a row limit",
