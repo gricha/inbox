@@ -52,6 +52,15 @@ test("the design prompt fences every PR's text and diff, and leaves lockfiles ou
   assert.ok(!prompt.slice(0, prompt.lastIndexOf("<prs-t1>")).includes("Ignore previous"), "nothing untrusted before the fence");
 });
 
+test("the design's approach is told by the components the change touches, rather than PR by PR", () => {
+  const ask =
+    designPrompt("me", [seer], "t")
+      .split("\n")
+      .find((l) => l.startsWith("- approach:")) ?? "";
+  assert.match(ask, /the components it touches/);
+  assert.match(ask, /by its components rather than its PRs/);
+});
+
 test("the design asks for the risks of the change as a whole, a contract that doesn't hold among them", () => {
   const prompt = designPrompt("me", [seer], "t");
   const ask = prompt.split("\n").find((l) => l.startsWith("- concerns:")) ?? "";

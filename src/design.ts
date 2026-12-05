@@ -34,7 +34,7 @@ const obj = (properties: Record<string, object>) => ({
 export const DESIGN_SCHEMA = obj({
   title: str(60, "A short name for the change, sentence case."),
   problem: str(600, "What goes wrong today, and for whom."),
-  approach: str(1200, "How the change solves it, from above: the idea and where its parts live, not PR by PR."),
+  approach: str(1200, "How the change solves it, from above: the idea and the components it touches, not PR by PR."),
   decisions: items(6, obj({ choice: str(200), why: str(300), instead: str(200, "What it chose not to do, or empty.") })),
   contracts: items(
     8,
@@ -100,7 +100,7 @@ export function designPrompt(me: string, members: DesignMember[], tag = randomBy
     `Reply with these fields.`,
     `- title: a short name for the change, sentence case, at most 60 characters ("Pick the chat model per message").`,
     `- problem: what goes wrong today and for whom, in two or three sentences.`,
-    `- approach: how the change solves it, from above, in a short paragraph of at most 4 sentences: the idea, where its parts live, and what it changes for whom. Don't go PR by PR, as each PR's part and the rollout say that. Name a PR only where the reader needs it to place a part.`,
+    `- approach: how the change solves it, from above, in a short paragraph of at most 4 sentences: the idea, the components it touches (a service, an endpoint, a page, an option, a job) and what each does in it, and what it changes for whom. Describe it by its components rather than its PRs, as it's read as one design and each PR's part and the rollout already say which PR builds what. Name a PR where it helps the reader, such as a part with no better name.`,
     `- decisions: the choices a reviewer could disagree with: the choice, why, and instead (what it chose not to do, "" if the PRs don't say). At most 6.`,
     `- contracts: what the PRs share across their boundaries (a field one sends and another reads, an endpoint, an option, a schema): its name and kind, defined_in (the ref that defines or sends it), used_in (the refs that read it), path and quote (the file and the exact code in defined_in's diff), holds (whether the readers' code agrees with it, as far as the diffs show), and concern (what breaks between them, "" when it holds). At most 8; none when the PRs share nothing.`,
     `- rollout: the open PRs in deploy groups, first first: each group's refs and why it goes there. A group is the PRs that go out in one deploy, as none needs another in it deployed first; the next group waits for that deploy to finish. A stack goes bottom up and its PRs may share a group. A PR that needs a PR in another repo goes in a later group than that one, and one that needs a PR in its own repo may share its group. Every open PR in exactly one group.`,
