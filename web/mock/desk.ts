@@ -2053,7 +2053,11 @@ const DESIGNS: Record<string, MockDesign> = {
     concerns: [
       {
         ids: ["acme/api#4127", "acme/console#618"],
-        body: "The budget's unit differs between them: milliseconds in the API, seconds in the console.",
+        body: "Load all asks for a 10 ms budget: the API reads `?budget=` in milliseconds and the console sends seconds, so the larger answer never comes.",
+      },
+      {
+        ids: ["acme/console#618"],
+        body: "Nothing caps the budget Load all sends, so a user who keeps pressing it gets back the unbounded scan this change set out to stop.",
       },
     ],
     questions: ["Should a partial table say how many rows it stopped at?"],

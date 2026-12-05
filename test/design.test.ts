@@ -52,6 +52,14 @@ test("the design prompt fences every PR's text and diff, and leaves lockfiles ou
   assert.ok(!prompt.slice(0, prompt.lastIndexOf("<prs-t1>")).includes("Ignore previous"), "nothing untrusted before the fence");
 });
 
+test("the design asks for the risks of the change as a whole, a contract that doesn't hold among them", () => {
+  const prompt = designPrompt("me", [seer], "t");
+  const ask = prompt.split("\n").find((l) => l.startsWith("- concerns:")) ?? "";
+  assert.match(ask, /the risks of the change as a whole/);
+  assert.match(ask, /a contract that doesn't hold is one/);
+  assert.match(ask, /rollback/);
+});
+
 test("a long diff is cut to its share of the budget, and a small PR's unused share goes to the rest", () => {
   const big = (n: number) => member({ repo: "acme/api", number: n }, [file(`f${n}.ts`, `@@\n+${"x".repeat(70_000)}`)]);
   const prompt = designPrompt("me", [big(1), big(2), member({ repo: "acme/api", number: 3 }, [file("s.ts", "@@\n+small")])], "t");

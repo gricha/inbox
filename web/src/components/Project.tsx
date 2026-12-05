@@ -412,8 +412,8 @@ export function ProjectPage({
   );
 }
 
-// Your agent's read, top to bottom in the order you'd settle it: what goes wrong, how the PRs fix it, the choices, what has
-// to hold between them, what's wrong across them, and what to ask.
+// Your agent's read, top to bottom in the order you'd settle it: what goes wrong, how the PRs fix it, where it could go
+// wrong, the choices, and what to ask. Its contracts are context for the PRs' reviews; one that doesn't hold is a risk.
 function Design({ d }: { d: ProjectDesign }) {
   return (
     <>
@@ -429,27 +429,13 @@ function Design({ d }: { d: ProjectDesign }) {
         <Diagram key={g.id} graph={g.graph} title={g.title} caption={g.caption} />
       ))}
       {d.concerns.length > 0 && (
-        <section className="pj-part" aria-label="Across the PRs">
-          <h2 className="d-head">What's wrong across them</h2>
+        <section className="pj-part" aria-label="Risks">
+          <h2 className="d-head">Risks</h2>
           <ul className="pj-list">
             {d.concerns.map((c) => (
               <li key={c.body}>
                 {withCode(c.body)}
                 {c.ids.length > 0 && <span className="pj-refs"> {c.ids.map(refOf).join(", ")}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {d.contracts.length > 0 && (
-        <section className="pj-part" aria-label="Between the PRs">
-          <h2 className="d-head">What they share</h2>
-          <ul className="pj-list">
-            {d.contracts.map((c) => (
-              <li key={`${c.defined_in} ${c.name}`}>
-                <code>{c.name}</code> <span className="quiet">{c.kind}</span>, from {refOf(c.defined_in)}
-                {c.used_in.length > 0 && ` to ${c.used_in.map(refOf).join(", ")}`}
-                {!c.holds && <span className="pj-break t-warn"> · {withCode(c.concern || "doesn't hold")}</span>}
               </li>
             ))}
           </ul>

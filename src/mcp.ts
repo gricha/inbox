@@ -206,7 +206,7 @@ function projectText(p: ProjectView): string {
               const why = [...new Set(g.flatMap((x) => d.rollout.find((r) => r.id === x.id)?.why ?? []))].filter(Boolean).join(" · ");
               return `- deploy ${i + 1}: ${g.map((x) => x.id).join(", ")}${why ? `, ${oneLine(why)}` : ""}`;
             }),
-            ...d.concerns.map((c) => `- concern (${c.ids.join(", ")}): ${oneLine(c.body)}`),
+            ...d.concerns.map((c) => `- risk (${c.ids.join(", ")}): ${oneLine(c.body)}`),
             ...d.questions.map((q) => `- question: ${oneLine(q)}`),
           ]
         : []),
@@ -632,7 +632,7 @@ export function createMcpServer(
     "inbox_project",
     {
       description:
-        "A project: PRs that make one change together, in any repos (a stack, PRs whose descriptions link each other, or name the same ticket). Its PRs in rollout order, and the design your agent wrote from their descriptions and diffs: the problem, the approach, decisions, contracts between the PRs, rollout order, concerns across PRs and questions for the author. Read it before reviewing a member's code. An item's inbox_item names its project.",
+        "A project: PRs that make one change together, in any repos (a stack, PRs whose descriptions link each other, or name the same ticket). Its PRs in rollout order, and the design your agent wrote from their descriptions and diffs: the problem, the approach, decisions, contracts between the PRs, rollout order, its risks and questions for the author. Read it before reviewing a member's code. An item's inbox_item names its project.",
       inputSchema: { ref: z.string().describe(`The project's id or any of its PRs: ${REF}`) },
       annotations: readOnly,
     },

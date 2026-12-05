@@ -861,7 +861,7 @@ export interface ProjectDesign {
   }[];
   rollout: { id: string; why: string; group?: number }[]; // its deploy groups, first first: each open PR with its group's why (no group: a design from before groups, one each)
   parts: { id: string; role: DesignRole; does: string }[];
-  concerns: { ids: string[]; body: string }[]; // what's wrong across PRs, which one PR's review wouldn't see
+  concerns: { ids: string[]; body: string }[]; // its risks: where the change as a whole could go wrong, which one PR's review wouldn't weigh
   questions: string[]; // what to settle with the author before reading the code
   diagrams: ReviewDiagram[];
   key: string; // the membership it was written for (Project.key)

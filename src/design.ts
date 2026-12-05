@@ -51,7 +51,10 @@ export const DESIGN_SCHEMA = obj({
   ),
   rollout: items(20, obj({ refs: items(20, str(80)), why: str(200, "Why they go here, and what to wait for before the next group.") })),
   parts: items(40, obj({ ref: str(80), role: { enum: [...DESIGN_ROLES] }, does: str(200) })),
-  concerns: items(4, obj({ refs: items(10, str(80)), body: str(500) })),
+  concerns: items(
+    4,
+    obj({ refs: items(10, str(80)), body: str(500, "What could go wrong with the change as a whole, and what follows.") }),
+  ),
   questions: items(4, str(300)),
   diagrams: items(2, obj({ id: str(16), title: str(60), caption: str(200), source: str(2048) })),
 });
@@ -102,7 +105,7 @@ export function designPrompt(me: string, members: DesignMember[], tag = randomBy
     `- contracts: what the PRs share across their boundaries (a field one sends and another reads, an endpoint, an option, a schema): its name and kind, defined_in (the ref that defines or sends it), used_in (the refs that read it), path and quote (the file and the exact code in defined_in's diff), holds (whether the readers' code agrees with it, as far as the diffs show), and concern (what breaks between them, "" when it holds). At most 8; none when the PRs share nothing.`,
     `- rollout: the open PRs in deploy groups, first first: each group's refs and why it goes there. A group is the PRs that go out in one deploy, as none needs another in it deployed first; the next group waits for that deploy to finish. A stack goes bottom up and its PRs may share a group. A PR that needs a PR in another repo goes in a later group than that one, and one that needs a PR in its own repo may share its group. Every open PR in exactly one group.`,
     `- parts: every PR's ref with its role (core: the change itself; supporting: a fix, test or tool the change needed; dropped: closed or superseded) and what it does, in one sentence.`,
-    `- concerns: what's wrong across PRs that reviewing any one alone wouldn't catch (a mismatch, a missing piece, a rollout order that breaks), each with the refs it's about. At most 4; none is fine.`,
+    `- concerns: the risks of the change as a whole, which a review of any one PR wouldn't weigh: a case the approach doesn't cover, a part that doesn't hold up against another (a contract that doesn't hold is one), a rollout or rollback that breaks something, a failure nothing handles. Each says what could go wrong and what follows, in one or two sentences, with the refs it's about. At most 4, the worst first; none is fine.`,
     `- questions: what to settle with the author before reading the code. At most 4.`,
     `- diagrams: at most 2, only when a picture shows how the parts talk better than words. Grammar, strict (anything else drops the diagram):`,
     `  - \`flowchart LR\` or \`TB\`: nodes \`id["label"]\`, \`id[("store")]\`; edges \`a --> b\`, \`a -->|"label"| b\`; one level of \`subgraph id ["label"]\` … \`end\`; mark nodes \`:::new\` or \`:::changed\`.`,
