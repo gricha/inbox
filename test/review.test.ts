@@ -60,6 +60,7 @@ import type { AiReview, Item, ReviewFile } from "../src/types.ts";
 import { FakeGitHub, hoursAgo, makeContext, makeItem, NOW } from "./helpers/items.ts";
 import { failure, failureSync, run, runSync } from "./helpers/run.ts";
 import { posix } from "./helpers/platform.ts";
+import { isRecord } from "../src/narrow.ts";
 import { refuseWrites } from "./helpers/writer.ts";
 
 const PATCH = [
@@ -471,6 +472,91 @@ test(
       usage: [],
     });
     assert.deepEqual(fs.readdirSync(dir), [], "a failed run leaves no files either");
+    fs.rmSync(dir, { recursive: true });
+  },
+);
+
+// A fake that numbers its calls, keeps each one's arguments and stdin, and answers `first` on call 1 and `then` after.
+const twice = (first: string, then: string) => `n=$(( $(cat "$(dirname "$0")/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$(dirname "$0")/n"
+cp "$(dirname "$0")/args" "$(dirname "$0")/args-$n"; cp "$(dirname "$0")/stdin" "$(dirname "$0")/stdin-$n"
+if [ $n = 1 ]; then ${first}; else ${then}; fi`;
+const callLines = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf8").split("\n");
+const fixIt = (a: unknown) => (isRecord(a) && a.summary === "first" ? "Fix it." : null);
+// Claude Code's config dir for the test, where a kept session's transcript goes.
+function claudeHome(c: { after(fn: () => unknown): void }): string {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), "desk-claude-config-"));
+  process.env.CLAUDE_CONFIG_DIR = config;
+  c.after(() => {
+    process.env.CLAUDE_CONFIG_DIR = "";
+    fs.rmSync(config, { recursive: true, force: true });
+  });
+  return config;
+}
+
+test(
+  "a follow-up on Claude Code resumes the same session, so its prompt cache serves the first turn, then deletes it",
+  posix,
+  async (c) => {
+    const config = claudeHome(c);
+    // As Claude Code does: the transcript by session, in a folder named for where it ran, and one of its own beside it.
+    const keep = `id=$(sed -n '/^--session-id$/{n;p;}' "$(dirname "$0")/args"); [ -z "$id" ] && id=$(sed -n '/^--resume$/{n;p;}' "$(dirname "$0")/args")
+t="$CLAUDE_CONFIG_DIR/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$t/$id"; echo '{}' >> "$t/$id.jsonl"`;
+    const f = fakeAgent(
+      "claude",
+      `${keep}\n${twice(`echo '{"structured_output":{"summary":"first"}}'`, `echo '{"structured_output":{"summary":"fixed"}}'`)}`,
+    );
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-agent-"));
+    const got = await run(askClaude("PROMPT", { model: "", command: f.bin, dir, again: fixIt }));
+    assert.deepEqual([got.answer, got.again], [{ summary: "fixed" }, { said: "Fix it.", failed: null }]);
+    const [one, two] = [callLines(f.dir, "args-1"), callLines(f.dir, "args-2")];
+    const id = one[one.indexOf("--session-id") + 1]!;
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.ok(!one.includes("--no-session-persistence"), "the session is kept for the follow-up");
+    assert.equal(two[two.indexOf("--resume") + 1], id);
+    assert.deepEqual(
+      one.filter((a) => a !== "--session-id" && a !== id),
+      two.filter((a) => a !== "--resume" && a !== id),
+      "the same tools and schema, as a cache hit needs",
+    );
+    assert.deepEqual([callLines(f.dir, "stdin-1").join("\n"), callLines(f.dir, "stdin-2").join("\n")], ["PROMPT", "Fix it."]);
+    const [folder, ...more] = fs.readdirSync(path.join(config, "projects"));
+    assert.deepEqual([more, fs.readdirSync(path.join(config, "projects", folder!))], [[], []], "its transcript and folder are gone");
+    fs.rmSync(f.dir, { recursive: true });
+    fs.rmSync(dir, { recursive: true });
+  },
+);
+
+test("a Claude Code answer that holds asks nothing more", posix, async (c) => {
+  claudeHome(c);
+  const f = fakeAgent("claude", twice(`echo '{"structured_output":{"summary":"ok"}}'`, "exit 9"));
+  const got = await run(askClaude("PROMPT", { model: "", command: f.bin, dir: os.tmpdir(), again: fixIt }));
+  assert.deepEqual([got.answer, got.again], [{ summary: "ok" }, undefined]);
+  assert.equal(fs.readFileSync(path.join(f.dir, "n"), "utf8").trim(), "1");
+  fs.rmSync(f.dir, { recursive: true });
+});
+
+test("a follow-up that fails leaves the first answer, saying why", posix, async (c) => {
+  claudeHome(c);
+  const f = fakeAgent("claude", twice(`echo '{"structured_output":{"summary":"first"}}'`, "echo 'boom' >&2; exit 2"));
+  const got = await run(askClaude("PROMPT", { model: "", command: f.bin, dir: os.tmpdir(), again: fixIt }));
+  assert.deepEqual(got.answer, { summary: "first" });
+  assert.match(got.again?.failed ?? "", /boom/);
+  fs.rmSync(f.dir, { recursive: true });
+});
+
+test(
+  "a follow-up on Codex is a second ephemeral run: the same prompt first, as OpenAI caches by prefix, then the answer and what to fix",
+  posix,
+  async () => {
+    const answer = (summary: string) =>
+      `printf '%s' '{"summary":"${summary}"}' > "$out"; echo '{"type":"thread.started","thread_id":"t1"}'`;
+    const f = fakeCodex(twice(answer("first"), answer("fixed")));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-agent-"));
+    const got = await run(askAgent("PROMPT", { model: "", agent: "codex", command: f.bin, dir, again: fixIt }));
+    assert.deepEqual([got.answer, got.again], [{ summary: "fixed" }, { said: "Fix it.", failed: null }]);
+    assert.equal(callLines(f.dir, "stdin-2").join("\n"), 'PROMPT\n\nYour answer was:\n{"summary":"first"}\n\nFix it.');
+    assert.ok(callLines(f.dir, "args-2").includes("--ephemeral"));
+    assert.deepEqual(fs.readdirSync(dir), [], "nothing left behind");
     fs.rmSync(dir, { recursive: true });
   },
 );

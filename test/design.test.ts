@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { designOf, designPrompt, type DesignMember } from "../src/design.ts";
+import { designOf, designPrompt, rolloutAgain, rolloutBreaks, type DesignMember } from "../src/design.ts";
 import type { Item, ReviewFile } from "../src/types.ts";
 import { makeItem } from "./helpers/items.ts";
 
@@ -155,4 +155,65 @@ test("of the agent's answer, only what names members and quotes their diffs is k
 test("an answer with no title or approach is no design", () => {
   assert.deepEqual(designOf({ title: "x" }, members), { error: "the agent returned no title or approach" });
   assert.deepEqual(designOf("not json", members), { error: "the agent returned no title or approach" });
+});
+
+test("a rollout that sends a PR out before its stack's base or what it needs is sent back once, saying what breaks", () => {
+  const api = member({ repo: "acme/api", number: 1 }, []);
+  const above: DesignMember = { ...member({ repo: "acme/api", number: 2 }, []), below: "api#1" };
+  const web = member({ repo: "acme/web", number: 3 }, [], "", ["acme/api#1"]);
+  const after = member({ repo: "acme/web", number: 4 }, [], "", ["acme/web#3", "acme/api#5"]);
+  const done = member({ repo: "acme/api", number: 5, state: "merged" }, []);
+  const all = [api, above, web, after, done];
+  const answer = (groups: string[][]) => ({ rollout: groups.map((refs) => ({ refs, why: "" })) });
+  assert.equal(
+    rolloutAgain(
+      answer([
+        ["api#1", "api#2"],
+        ["web#3", "acme/web#4"],
+      ]),
+      all,
+    ),
+    null,
+    "a stack and a same-repo need may share a group",
+  );
+  assert.equal(
+    rolloutAgain(
+      answer([
+        ["api#1", "api#2", "api#5"],
+        ["web#3", "web#4"],
+      ]),
+      all,
+    ),
+    null,
+    "a merged PR is no matter",
+  );
+  assert.deepEqual(rolloutBreaks(answer([["api#2", "web#3", "web#4"], ["api#1"]]), all), [
+    "api#2 is stacked on api#1, so it can't go out before it: api#2 is in group 1 and api#1 in group 2.",
+    "web#3 needs api#1, in another repo, deployed first, so it goes in a later group than it: web#3 is in group 1 and api#1 in group 2.",
+  ]);
+  assert.deepEqual(rolloutBreaks(answer([["api#1", "api#2", "web#3"], ["web#4"]]), all), [
+    "web#3 needs api#1, in another repo, deployed first, so it goes in a later group than it: both are in group 1.",
+  ]);
+  assert.deepEqual(
+    rolloutBreaks(
+      answer([
+        ["api#1", "api#2", "web#4"],
+        ["web#3", "web#4"],
+      ]),
+      all,
+    ),
+    ["web#4 needs web#3 first, so it can't go out before it: web#4 is in group 1 and web#3 in group 2."],
+    "a PR is in its first group",
+  );
+  assert.equal(
+    rolloutAgain(answer([["api#1", "web#3"]]), all),
+    [
+      "Your rollout breaks what the stacks and the PRs' descriptions allow:",
+      "- api#2 is open but in no group.",
+      "- web#3 needs api#1, in another repo, deployed first, so it goes in a later group than it: both are in group 1.",
+      "- web#4 is open but in no group.",
+      "",
+      "Reply with your whole answer again: the same, but with a rollout that keeps to these.",
+    ].join("\n"),
+  );
 });

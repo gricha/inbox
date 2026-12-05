@@ -141,6 +141,67 @@ const list = (v: unknown): Record<string, unknown>[] => elements(v).map((x) => (
 
 type Kept = Omit<ProjectDesign, "key" | "heads" | "model" | "at" | "seconds">;
 
+// A ref as the agent writes it (web#12 or acme/web#12), as the member it names.
+function lookup(members: DesignMember[]): (ref: unknown) => DesignMember | undefined {
+  const byRef = new Map<string, DesignMember>();
+  for (const m of members) {
+    byRef.set(shortRef(m.item).toLowerCase(), m);
+    byRef.set(m.item.id.toLowerCase(), m);
+  }
+  return (ref) => byRef.get(text(ref).replace(/^#/, "").toLowerCase());
+}
+
+// Where the answer's rollout breaks what the stacks and the PRs' descriptions allow, as rolloutSteps() in projects.ts holds
+// it: each in words, to send back to the agent.
+export function rolloutBreaks(answer: unknown, members: DesignMember[]): string[] {
+  const member = lookup(members);
+  const group = new Map<DesignMember, number>();
+  list(isRecord(answer) ? answer.rollout : []).forEach((g, i) => {
+    for (const ref of elements(g.refs)) {
+      const m = member(ref);
+      if (m?.item.state === "open" && !group.has(m)) group.set(m, i + 1);
+    }
+  });
+  const out: string[] = [];
+  for (const m of members.filter((x) => x.item.state === "open")) {
+    const ref = shortRef(m.item);
+    const at = group.get(m);
+    if (at === undefined) {
+      out.push(`${ref} is open but in no group.`);
+      continue;
+    }
+    const where = (o: DesignMember, g: number) =>
+      g === at ? `both are in group ${at}` : `${ref} is in group ${at} and ${shortRef(o.item)} in group ${g}`;
+    const base = m.below === null ? undefined : member(m.below);
+    const b = base && group.get(base);
+    if (base && b !== undefined && b > at)
+      out.push(`${ref} is stacked on ${shortRef(base.item)}, so it can't go out before it: ${where(base, b)}.`);
+    for (const id of m.needs) {
+      const o = member(id);
+      const g = o && group.get(o);
+      if (!o || g === undefined) continue;
+      if (o.item.repo.toLowerCase() === m.item.repo.toLowerCase()) {
+        if (g > at) out.push(`${ref} needs ${shortRef(o.item)} first, so it can't go out before it: ${where(o, g)}.`);
+      } else if (g >= at) {
+        out.push(`${ref} needs ${shortRef(o.item)}, in another repo, deployed first, so it goes in a later group than it: ${where(o, g)}.`);
+      }
+    }
+  }
+  return out;
+}
+
+// What sends the answer back once, in the same conversation, when its rollout breaks a stack or a need; null when it holds.
+export function rolloutAgain(answer: unknown, members: DesignMember[]): string | null {
+  const breaks = rolloutBreaks(answer, members);
+  if (!breaks.length) return null;
+  return [
+    "Your rollout breaks what the stacks and the PRs' descriptions allow:",
+    ...breaks.map((b) => `- ${b}`),
+    "",
+    "Reply with your whole answer again: the same, but with a rollout that keeps to these.",
+  ].join("\n");
+}
+
 // What holds of the agent's answer: refs that name members (as item ids), contracts whose quote is in the defining PR's
 // diff, diagrams the grammar reads. `dropped` says what was left out, for the log.
 export function designOf(answer: unknown, members: DesignMember[]): { design: Kept; dropped: string[] } | { error: string } {
@@ -149,12 +210,7 @@ export function designOf(answer: unknown, members: DesignMember[]): { design: Ke
   const approach = text(raw.approach).slice(0, 1200);
   if (!title || !approach) return { error: "the agent returned no title or approach" };
   const dropped: string[] = [];
-  const byRef = new Map<string, DesignMember>();
-  for (const m of members) {
-    byRef.set(shortRef(m.item).toLowerCase(), m);
-    byRef.set(m.item.id.toLowerCase(), m);
-  }
-  const member = (ref: unknown) => byRef.get(text(ref).replace(/^#/, "").toLowerCase());
+  const member = lookup(members);
   const ids = (v: unknown) => [...new Set(elements(v).flatMap((r) => member(r)?.item.id ?? []))];
   const contracts = list(raw.contracts).flatMap((c) => {
     const name = text(c.name).slice(0, 80);

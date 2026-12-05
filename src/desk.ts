@@ -48,7 +48,7 @@ import { renderDoc, renderText } from "./render.ts";
 import { resolution, type Resolution } from "./resolve.ts";
 import { buildStacks, grouped, stackRef, stackView, type Seat, type Stacks } from "./stacks.ts";
 import { buildProjects, deployGroups, oneLinePerProject, projectRef, rolloutSteps, type Project, type Projects } from "./projects.ts";
-import { DESIGN_SCHEMA, designOf, designPrompt, type DesignMember } from "./design.ts";
+import { DESIGN_SCHEMA, designOf, designPrompt, rolloutAgain, rolloutBreaks, type DesignMember } from "./design.ts";
 import {
   adoptable,
   andMore,
@@ -497,6 +497,7 @@ export interface ReviewDeps {
     schema: object,
     agent: agents.DriverId,
     runs: AgentRuns,
+    again?: (answer: unknown) => string | null, // a follow-up in the same conversation, once: its rollout sent back
   ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a project's design, tool-less, on your agent
   loggedIn?(agent: agents.DriverId): Effect.Effect<boolean>; // the CLI's own status command; absent: nothing checks it
   installed?(agent: agents.DriverId): boolean; // its CLI is on PATH; absent: none is
@@ -2401,8 +2402,16 @@ export class Desk {
       );
       const review = this.review;
       const out = yield* review?.design
-        ? review.design(designPrompt(this.me(), members), this.agentDir(), DESIGN_SCHEMA, this.agent(), this.agentRuns())
+        ? review.design(designPrompt(this.me(), members), this.agentDir(), DESIGN_SCHEMA, this.agent(), this.agentRuns(), (a) =>
+            rolloutAgain(a, members),
+          )
         : Effect.fail(new Conflict({ message: "Designs need your agent, which this desk doesn't run" }));
+      if (out.again) {
+        const left = rolloutBreaks(out.answer, members).length;
+        this.log(
+          `design of ${p.id}: its rollout broke what stacks or needs allow, so it was asked again: ${out.again.failed === null ? (left ? `${left} still broken, which the page moves later` : "fixed") : `that failed (${out.again.failed}), so the first answer stands`}`,
+        );
+      }
       const read = designOf(out.answer, members);
       const got = "error" in read ? yield* new ClaudeBadOutput({ message: read.error }) : read;
       for (const d of got.dropped) this.log(`design of ${p.id}: ${d}: dropped`);

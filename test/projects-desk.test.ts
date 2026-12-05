@@ -47,16 +47,21 @@ const DESIGN = {
   diagrams: [],
 };
 
-async function projectDesk(design: () => Effect.Effect<unknown>, more: Item[] = []) {
+// `fixed`: what the agent answers when the desk sends its first answer back (`said`), as the same conversation would.
+async function projectDesk(design: () => Effect.Effect<unknown>, more: Item[] = [], fixed?: unknown) {
   const asked: string[] = [];
+  const said: string[] = [];
   const review: ReviewDeps = {
     fetchPr: (item) => Effect.succeed({ body: item.body ?? "", files: FILES[item.id] ?? [] }),
     generate: () => Effect.die("no AI review in these tests"),
-    design: (prompt) =>
+    design: (prompt, _dir, _schema, _agent, _runs, again) =>
       design().pipe(
         Effect.map((answer) => {
           asked.push(prompt);
-          return { answer, model: "claude-opus-5-5", usage: [] };
+          const back = fixed === undefined ? null : (again?.(answer) ?? null);
+          if (back === null) return { answer, model: "claude-opus-5-5", usage: [] };
+          said.push(back);
+          return { answer: fixed, model: "claude-opus-5-5", usage: [], again: { said: back, failed: null } };
         }),
       ),
   };
@@ -69,7 +74,7 @@ async function projectDesk(design: () => Effect.Effect<unknown>, more: Item[] = 
     { settings: QUIET, desk: { review } },
   );
   await run(t.desk.sync());
-  return { ...t, asked };
+  return { ...t, asked, said };
 }
 const cards = (t: Awaited<ReturnType<typeof projectDesk>>): Card[] => Object.values(runSync(t.desk.queue()).sections).flat();
 
@@ -124,6 +129,33 @@ test("a project across repos is one row, its view starts its design, and your ma
   assert.equal(grown.members.length, 3);
   await until(async () => Object.keys((await run(t.desk.projectView(API))).design?.heads ?? {}).length === 3);
   assert.equal(t.asked.length, 2, "written again for the three");
+});
+
+test("a rollout that breaks what a PR needs goes back to the agent once, and its fixed answer is the design", async (tc) => {
+  const fixed = {
+    ...DESIGN,
+    rollout: [
+      { refs: ["web#2"], why: "The field first" },
+      { refs: ["api#1"], why: "Then what reads it" },
+    ],
+  };
+  const t = await projectDesk(() => Effect.succeed(DESIGN), [], fixed);
+  tc.after(t.cleanup);
+  await run(t.desk.projectView(API));
+  await until(async () => (await run(t.desk.projectView(API))).design !== null);
+  const v = await run(t.desk.projectView(API));
+  assert.equal(t.said.length, 1);
+  assert.match(
+    t.said[0]!,
+    /\n- api#1 needs web#2, in another repo, deployed first, so it goes in a later group than it: both are in group 1\.\n/,
+  );
+  assert.deepEqual(
+    v.design?.rollout.map((r) => [r.id, r.group, r.why]),
+    [
+      [WEB, 1, "The field first"],
+      [API, 2, "Then what reads it"],
+    ],
+  );
 });
 
 test("a design that fails says why on its view, for these PRs, and isn't tried again until you ask", async (tc) => {
