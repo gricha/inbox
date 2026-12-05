@@ -891,6 +891,12 @@ const withProbeGuard = <A, E, R>(run: (env: Record<string, string>) => Effect.Ef
       }),
   );
 
+// Where Claude Code keeps a session's transcript: its projects folder, by its folder with every other character a dash.
+export function transcriptPath(s: { sessionId: string; cwd: string }): string {
+  const home = process.env.CLAUDE_CONFIG_DIR?.trim() ? process.env.CLAUDE_CONFIG_DIR : path.join(os.homedir(), ".claude");
+  return path.join(home, "projects", s.cwd.replaceAll(/[^A-Za-z0-9]/g, "-"), `${s.sessionId}.jsonl`);
+}
+
 export const askClaude = Effect.fn("askClaude")(function* (
   prompt: string,
   opts: { command?: string } & AskOpts,
