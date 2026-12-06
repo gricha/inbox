@@ -111,11 +111,11 @@ export class Store {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 3000;
-      CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, node_id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, detail_at TEXT NOT NULL, last_hit_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS hits (query TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (query, item_id));
+      CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, node_id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, detail_at TEXT NOT NULL, last_hit_at TEXT NOT NULL, said TEXT);
+      CREATE TABLE IF NOT EXISTS hits (query TEXT NOT NULL, item_id TEXT NOT NULL, kept INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (query, item_id));
       CREATE TABLE IF NOT EXISTS queries (query TEXT PRIMARY KEY, fetched_at TEXT NOT NULL, total INTEGER NOT NULL, error TEXT);
-      CREATE TABLE IF NOT EXISTS state (id TEXT PRIMARY KEY, done_at TEXT, snooze_until TEXT, snooze_on_activity INTEGER NOT NULL DEFAULT 0, snoozed_at TEXT, muted INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, seen_at TEXT);
-      CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, item_id TEXT NOT NULL, action TEXT NOT NULL, before TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS state (id TEXT PRIMARY KEY, done_at TEXT, snooze_until TEXT, snooze_on_activity INTEGER NOT NULL DEFAULT 0, snoozed_at TEXT, muted INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, seen_at TEXT, acked_at TEXT, inflight_at TEXT, snooze_when TEXT);
+      CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, item_id TEXT NOT NULL, action TEXT NOT NULL, before TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0, agent TEXT);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs (kind TEXT NOT NULL, key TEXT NOT NULL, item TEXT, head TEXT, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, queued_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, retry_at TEXT, error TEXT, PRIMARY KEY (kind, key));
       CREATE TABLE IF NOT EXISTS activity (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, source TEXT NOT NULL, item_id TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, data TEXT NOT NULL);
@@ -129,8 +129,6 @@ export class Store {
       CREATE TABLE IF NOT EXISTS usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, call TEXT NOT NULL, work TEXT NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cost REAL);
       CREATE INDEX IF NOT EXISTS usage_at ON usage (at);
       CREATE UNIQUE INDEX IF NOT EXISTS usage_call ON usage (call, model);
-      -- The desk-run coordinator's log, no longer written; the events.agent migration below still reads it.
-      CREATE TABLE IF NOT EXISTS coordinator_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, run INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, item_id TEXT, action TEXT, bucket TEXT, undo_seq INTEGER);
     `);
     const columns = (table: string) =>
       this.db
@@ -138,22 +136,10 @@ export class Store {
         .all()
         .map((c) => c.name);
     const cols = new Set(columns("state"));
-    if (!cols.has("acked_at")) this.db.exec("ALTER TABLE state ADD COLUMN acked_at TEXT");
-    if (!cols.has("inflight_at")) this.db.exec("ALTER TABLE state ADD COLUMN inflight_at TEXT");
-    if (!cols.has("snooze_when")) this.db.exec("ALTER TABLE state ADD COLUMN snooze_when TEXT");
     if (!cols.has("section")) this.db.exec("ALTER TABLE state ADD COLUMN section TEXT");
     if (!cols.has("place")) this.db.exec("ALTER TABLE state ADD COLUMN place TEXT");
-    if (!columns("hits").includes("kept")) this.db.exec("ALTER TABLE hits ADD COLUMN kept INTEGER NOT NULL DEFAULT 0");
     // kept() runs once per board a recompute places: this reads only the few kept rows.
     this.db.exec("CREATE INDEX IF NOT EXISTS hits_kept ON hits (item_id) WHERE kept = 1");
-    // The snapshot an item's events were last logged against, while it's stored quietly since ('null': never); else NULL.
-    if (!columns("items").includes("said")) this.db.exec("ALTER TABLE items ADD COLUMN said TEXT");
-    if (!columns("events").includes("agent")) {
-      this.db.exec("ALTER TABLE events ADD COLUMN agent TEXT");
-      this.db.exec(
-        "UPDATE events SET agent = 'coordinator' WHERE seq IN (SELECT undo_seq FROM coordinator_log WHERE undo_seq IS NOT NULL)",
-      );
-    }
   }
 
   close(): void {
