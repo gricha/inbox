@@ -216,7 +216,7 @@ final class GuideTests: XCTestCase {
 
   func testTheRunningLineSaysHowLongAndWhichTry() throws {
     let now = try XCTUnwrap(Words.date("2026-11-15T09:00:00.000Z"))
-    let soon = "Claude is reviewing it. The notes land in the code below in a minute or two."
+    let soon = "Claude is reviewing it. You can review it now; its notes land in the code below when it's done."
     XCTAssertEqual(Words.reviewing(agent: "Claude", job: nil, now: now), soon)
     XCTAssertEqual(Words.reviewing(agent: "Claude", job: try job(#"{"state":"running","attempts":1,"started_at":"2026-11-15T08:59:00.000Z"}"#), now: now), soon)
     XCTAssertEqual(
