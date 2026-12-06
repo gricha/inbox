@@ -91,7 +91,6 @@ final class FormatTests: XCTestCase {
     XCTAssertEqual(try card().shortRef, "seer#9085")
     XCTAssertEqual(Words.fromName("Inbox coordinator"), "Your agent")
     XCTAssertEqual(Words.fromName("Inbox coordinator", start: false), "your agent")
-    XCTAssertEqual(Words.fromName("Review Desk coordinator"), "Your agent", "its name before the rename to Inbox")
     XCTAssertEqual(Words.fromName("sentry: rollout"), "sentry: rollout")
     // Your agent, the session asks go to, is the desk's own too (types.ts's AGENT_NAME).
     XCTAssertTrue(Words.isCoordinator("Inbox agent"))

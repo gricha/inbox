@@ -66,7 +66,7 @@ enum Words {
 
   // Either of the desk's own sessions, the coordinator or your agent, under any name it has gone by (types.ts's isCoordinator).
   static func isCoordinator(_ from: String?) -> Bool {
-    from == "Inbox coordinator" || from == "Review Desk coordinator" || from == "Inbox agent"
+    from == "Inbox coordinator" || from == "Inbox agent"
   }
 
   // Who asks: the coordinator is "your agent"; every other session goes by the name it gave itself.

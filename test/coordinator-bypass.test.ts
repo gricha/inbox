@@ -141,37 +141,6 @@ test("bypass turned on: a busy coordinator is left to work; one waiting on a per
   assert.deepEqual(t.said().slice(1), [nudge], "the copy picks its cut-off work back up");
 });
 
-test("a coordinator started before the rename to Inbox goes on as one copy under the new name, at its next wake", posix, async (c) => {
-  const t = await coordinated(c);
-  runSync(t.desk.act("web#3", "inflight"));
-  await until(() => t.said().length === 1 && runSync(t.desk.inflight()).coordinator.url !== null);
-  await t.desk.coordinator.flushing;
-  t.fake.name("c0ffee01", "Review Desk coordinator");
-  t.event(3, "commented");
-  await until(() => t.said().length === 2);
-  const news = "In Merging: acme/web#3 (https://github.com/acme/web/pull/3): new comment.";
-  assert.deepEqual(resumes(t.fake.calls()), [[...copying("c0ffee01"), "default", news]]);
-  assert.deepEqual(
-    t.fake.sessions().map((s) => [s.id, s.name]),
-    [
-      ["c0ffee01", "Review Desk coordinator"],
-      ["c0ffee02", NAME],
-    ],
-  );
-  await until(() => t.desk.coordinator.saved()?.id === "c0ffee02");
-  // A name of the owner's own choosing stays: only the old name is the desk's to change.
-  t.fake.name("c0ffee02", "my merger");
-  t.event(3, "reviewed");
-  await until(() => t.said().length === 3);
-  assert.deepEqual(resumes(t.fake.calls()).at(-1), [
-    "--resume",
-    "c0ffee02-1111-2222",
-    "--bg",
-    "In Merging: acme/web#3 (https://github.com/acme/web/pull/3): new review.",
-  ]);
-  assert.equal(t.fake.sessions().length, 2);
-});
-
 test("claude rm of the coordinator after bypass changes starts a fresh one, not a copy a change left stopped", posix, async (c) => {
   const t = await coordinated(c);
   runSync(t.desk.act("web#3", "inflight"));

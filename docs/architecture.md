@@ -296,7 +296,7 @@ What the pages do: [ui.md](ui.md). How they look: [visual.md](visual.md).
 
 Pure logic is in `electron/lib.ts` (tested in `test/electron.test.ts`). `electron/preload.cjs` exposes `window.desktop` (`DesktopBridge` in `src/types.ts`). A desk the app didn't start sends notifications to the app through `/api/events?notify=1`.
 
-The app keeps `window.json` and `theme.json` in Electron's userData (`~/Library/Application Support/Inbox`, `~/.config/Inbox`, `%APPDATA%\Inbox`; `<home>/app` with `DESK_HOME` set). On first start it copies them from Review Desk's folder if it has none (`carryOver`). "Open at login" lives in settings.json (`app.open_at_login`).
+The app keeps `window.json` and `theme.json` in Electron's userData (`~/Library/Application Support/Inbox`, `~/.config/Inbox`, `%APPDATA%\Inbox`; `<home>/app` with `DESK_HOME` set). "Open at login" lives in settings.json (`app.open_at_login`).
 
 Packaging: electron-builder, config in `package.json`, output in `release/`. App id `dev.inbox.app`.
 

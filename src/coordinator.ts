@@ -53,7 +53,6 @@ import {
 import {
   AGENT_NAME,
   COORDINATOR_NAME,
-  isCoordinator,
   isNoteRef,
   type ActivityEvent,
   type AgentOptions,
@@ -846,9 +845,7 @@ export class Coordinator {
       // history, so only to change it.
       const changing = !!a && ((this.saved()?.mode ?? "default") !== mode || (this.saved()?.runs ?? "|") !== runsKey(runs));
       const NAME = this.seat.name;
-      // One started under its name from before the rename to Inbox goes on as a copy under the new one, as a switch does.
-      const switching =
-        changing || (this.seat === MERGING && !!a?.name && a.name !== NAME && isCoordinator(a.name) && !a.name.startsWith(AGENT_NAME));
+      const switching = changing;
       // A copy may not keep its original's name and Remote Control, so the switch passes them again.
       const resume = a ? ["--resume", a.sessionId, "--bg", ...(switching ? ["--name", NAME, "--remote-control", NAME, ...flags] : [])] : [];
       // Stuck on a permission prompt is why bypass gets turned on: it switches now, and the copy gets a turn to carry on.

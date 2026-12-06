@@ -16,9 +16,7 @@ import {
   appVariant,
   appRunner,
   backoff,
-  APP_FILES,
   cardLabel,
-  carryOver,
   commandOutput,
   DESK_ARGS,
   echoTo,
@@ -47,7 +45,6 @@ import {
   menuLabel,
   mergePath,
   NoFreePort,
-  OLD_APP_NAME,
   parseJson,
   parseNotice,
   toHost,
@@ -473,36 +470,6 @@ test("saveBounds writes where the window is, and nothing for one destroyed befor
     saveBounds(destroyed, file);
     assert.equal(fs.existsSync(file), false);
     saveBounds({ isDestroyed: () => false, getNormalBounds: () => bounds }, path.join(dir, "no-such-dir", "window.json"));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("carryOver: Inbox's first start copies the window's place and the theme from Review Desk's folder, never over its own", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-carry-"));
-  try {
-    const old = path.join(dir, "Review Desk");
-    const mine = path.join(dir, "Inbox");
-    fs.mkdirSync(path.join(old, "Local Storage"), { recursive: true });
-    fs.writeFileSync(path.join(old, "window.json"), '{"width":900}');
-    fs.writeFileSync(path.join(old, "theme.json"), '{"theme":"slate"}');
-    fs.writeFileSync(path.join(old, "Local Storage", "000003.log"), "chromium's");
-    assert.deepEqual(APP_FILES, ["window.json", "theme.json"]);
-    assert.equal(OLD_APP_NAME, "Review Desk");
-    assert.deepEqual(await run(carryOver(old, mine)), ["window.json", "theme.json"]);
-    assert.equal(fs.readFileSync(path.join(mine, "theme.json"), "utf8"), '{"theme":"slate"}');
-    assert.deepEqual(fs.readdirSync(mine).toSorted(), ["theme.json", "window.json"], "Chromium's own files stay behind");
-    assert.ok(fs.existsSync(path.join(old, "window.json")), "copied, not moved");
-    fs.writeFileSync(path.join(mine, "theme.json"), '{"theme":"dark"}');
-    fs.rmSync(path.join(mine, "window.json"));
-    assert.deepEqual(await run(carryOver(old, mine)), ["window.json"], "only what it lacks");
-    assert.equal(fs.readFileSync(path.join(mine, "theme.json"), "utf8"), '{"theme":"dark"}', "the new app's own choice stays");
-    assert.deepEqual(await run(carryOver(path.join(dir, "never"), path.join(dir, "fresh"))), []);
-    assert.equal(fs.existsSync(path.join(dir, "fresh")), false, "nothing to carry: nothing made");
-    fs.rmSync(mine, { recursive: true });
-    fs.writeFileSync(mine, "a file where the folder goes");
-    const e = await failure(carryOver(old, mine));
-    assert.deepEqual([e._tag, e.op], ["FsError", "mkdir"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

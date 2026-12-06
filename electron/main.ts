@@ -36,7 +36,6 @@ import {
   appRunner,
   backoff,
   cardLabel,
-  carryOver,
   commandOutput,
   DeskFailed,
   deskPlan,
@@ -64,7 +63,6 @@ import {
   makeDir,
   menuLabel,
   mergePath,
-  OLD_APP_NAME,
   parseNotice,
   probeHealth,
   PROTOCOL,
@@ -200,7 +198,6 @@ function main(): Effect.Effect<void> {
     const pathReady = yield* Effect.forkChild(fixPath());
     yield* Effect.promise(() => app.whenReady());
     log(`Inbox ${app.getVersion()} (Electron ${process.versions.electron}), desk ${deskUrl}, home ${home}`);
-    if (!process.env.DESK_HOME) yield* carryOverFiles();
     // Only the packaged app on the owner's home takes inbox:// links: from the repo they'd start a bare Electron.
     if (app.isPackaged && !process.env.DESK_HOME && !app.isDefaultProtocolClient(PROTOCOL))
       log(app.setAsDefaultProtocolClient(PROTOCOL) ? `opening ${PROTOCOL}:// links` : `couldn't take ${PROTOCOL}:// links`);
@@ -658,8 +655,7 @@ function registerHotkey(accelerator: string): void {
   log(hotkey.ok ? `hotkey ${accelerator}` : `hotkey ${accelerator} failed: ${hotkey.error}`);
 }
 
-const autostartFile = (name = "inbox") =>
-  path.join(envVar("XDG_CONFIG_HOME") ?? path.join(os.homedir(), ".config"), "autostart", `${name}.desktop`);
+const autostartFile = () => path.join(envVar("XDG_CONFIG_HOME") ?? path.join(os.homedir(), ".config"), "autostart", "inbox.desktop");
 
 // Only the packaged app registers itself; from the repo the login item would launch a bare Electron.
 function loginItemEnabled(): boolean {
@@ -688,7 +684,6 @@ function setLoginItem(on: boolean): Effect.Effect<void, FsError | ElectronRefuse
     }
     yield* makeDir(path.dirname(file));
     yield* writeFile(file, desktopEntry(envVar("APPIMAGE") ?? process.execPath, ["--hidden"]));
-    yield* removeFile(autostartFile("review-desk")); // the app's own entry from before the rename, which starts the old one
   });
 }
 
@@ -696,21 +691,6 @@ function setLoginItem(on: boolean): Effect.Effect<void, FsError | ElectronRefuse
 
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const themeFile = () => path.join(app.getPath("userData"), "theme.json");
-
-// Inbox's first start: the window's place and the theme from the app's folder before the rename, as the user left them.
-function carryOverFiles(): Effect.Effect<void> {
-  const from = path.join(app.getPath("appData"), OLD_APP_NAME);
-  return carryOver(from, app.getPath("userData")).pipe(
-    Effect.match({
-      onSuccess: (copied) => {
-        if (copied.length) log(`carried ${copied.join(" and ")} over from ${from}`);
-      },
-      onFailure: (e) => {
-        log(`carrying the window and theme over from ${from}: ${e.message}`);
-      },
-    }),
-  );
-}
 
 function readTheme(): string | null {
   const t = field(readJson(themeFile()), "theme");

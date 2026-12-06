@@ -1442,10 +1442,8 @@ export interface Work extends Job {
 // The window calls each "your agent".
 export const COORDINATOR_NAME = "Inbox coordinator";
 export const AGENT_NAME = "Inbox agent";
-// The coordinator's name before the rename to Inbox, which its questions from then, and a session that follows the old skill, still give.
-const OLD_COORDINATOR_NAME = "Review Desk coordinator";
 export const isCoordinator = (from: string): boolean =>
-  from === COORDINATOR_NAME || from === OLD_COORDINATOR_NAME || from === AGENT_NAME || from.startsWith(`${AGENT_NAME} \u00b7 `);
+  from === COORDINATOR_NAME || from === AGENT_NAME || from.startsWith(`${AGENT_NAME} \u00b7 `);
 
 // The background Claude Code session the desk starts and wakes (README → Coordinator).
 export interface CoordinatorView {

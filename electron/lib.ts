@@ -134,32 +134,6 @@ export const makeDir = (dir: string): Effect.Effect<void, FsError> =>
     catch: fsError("mkdir", dir),
   });
 
-// ---------------------------------------------------------------- the app's own files from before the rename to Inbox
-
-// Electron keeps userData in a folder named for the app; this is the one it had.
-export const OLD_APP_NAME = "Review Desk";
-// What the app keeps there itself: the window's place and size, and this device's theme. The rest is Chromium's.
-export const APP_FILES = ["window.json", "theme.json"];
-
-// Copies each file `from` has and `to` lacks, and says which it copied; one already in `to` is the new app's own.
-export const carryOver = (from: string, to: string, files: readonly string[] = APP_FILES): Effect.Effect<string[], FsError> =>
-  Effect.gen(function* () {
-    const copied: string[] = [];
-    for (const f of files) {
-      const [src, dst] = [path.join(from, f), path.join(to, f)];
-      if (fs.existsSync(dst) || !fs.existsSync(src)) continue;
-      yield* makeDir(to);
-      yield* Effect.try({
-        try: () => {
-          fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
-        },
-        catch: fsError("copy", src),
-      });
-      copied.push(f);
-    }
-    return copied;
-  });
-
 // ---------------------------------------------------------------- PATH
 
 const MARK = "__DESK_PATH__";

@@ -194,13 +194,6 @@ if (args[0] !== "agents" && args[0] !== "logs") {
       if (on) fs.writeFileSync(path.join(dir, "nobypass"), "");
       else fs.rmSync(path.join(dir, "nobypass"), { force: true });
     },
-    // A session started under another name (the coordinator's before the rename to Inbox).
-    name: (id: string, name: string) => {
-      const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")) as { sessions: Session[] };
-      st.sessions.find((x) => x.id === id)!.name = name;
-      fs.writeFileSync(path.join(dir, "state.tmp"), JSON.stringify(st));
-      fs.renameSync(path.join(dir, "state.tmp"), path.join(dir, "state.json"));
-    },
     // Where a session says it is, as when it works in a worktree.
     cwd: (id: string, cwd: string) => {
       const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")) as { sessions: Session[] };
