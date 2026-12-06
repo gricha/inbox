@@ -24,12 +24,10 @@ import type { AgentStatus, McpAdd, McpServer, McpView } from "./types.ts";
 
 const SKILL = fileURLToPath(new URL("../skills/inbox", import.meta.url));
 export const SKILL_MD = path.join(SKILL, "SKILL.md");
-const NAME = "inbox"; // the MCP server's name, and the skill's folder, unless something else of yours has it
+export const DESK_NAME = "inbox";
+const NAME = DESK_NAME; // the MCP server's name, and the skill's folder, unless something else of yours has it
 const ALT = "inbox-desk"; // the skill's folder, and a server's name, beside another of yours named inbox
 export const TOKEN_VAR = "INBOX_TOKEN"; // where Codex and OpenCode read a desk's token on another machine
-const OLD = "review-desk"; // both, before the rename to Inbox
-// The desk's MCP server's own names: an agent connected before the rename keeps the old one until the desk renames it.
-export const DESK_NAMES: readonly string[] = [NAME, OLD];
 
 // Claude Code's own config: in CLAUDE_CONFIG_DIR when that's set, as Claude Code keeps it, else the home folder.
 export const claudeJson = (home = os.homedir()): string =>
@@ -180,12 +178,6 @@ function listed(d: Driver, home: string): Record<string, unknown> {
   return isRecord(servers) ? servers : {};
 }
 
-function server(d: Driver, home: string, name: string, url: string): "none" | "desk" | "other" {
-  const servers = listed(d, home);
-  if (!(name in servers)) return "none";
-  return desks(servers[name], url) ? "desk" : "other";
-}
-
 // Where another server points or what it runs, so a desk's on another port reads as that.
 function shown(entry: unknown): string {
   const url = field(entry, "url");
@@ -200,10 +192,10 @@ function shown(entry: unknown): string {
 // Your Claude Code's user-level MCP servers, by name, as its config has them: what an automation names is copied from here.
 export const claudeServers = (): Record<string, unknown> => listed(DRIVERS["claude-code"], os.homedir());
 
-// This desk's entry under any name: inbox, review-desk from before the rename, or the name Connect gave it beside another.
+// This desk's entry under any name: inbox, or the name Connect gave it beside another.
 export function serverName(driver: DriverId, url: string): string | null {
   const servers = listed(DRIVERS[driver], os.homedir());
-  return [...DESK_NAMES, ...Object.keys(servers)].find((n) => Object.hasOwn(servers, n) && desks(servers[n], url)) ?? null;
+  return [NAME, ...Object.keys(servers)].find((n) => Object.hasOwn(servers, n) && desks(servers[n], url)) ?? null;
 }
 
 // A desk answers its /health; nothing there, or something else, means its entry was left by a desk that's gone.
@@ -308,7 +300,7 @@ const look = Effect.fnUntraced(function* (driver: DriverId, url: string): Effect
   const { dir, state } = yield* skillDir(d.skills(home));
   const skill = { state, path: path.join(dir, "SKILL.md"), command: copyCommand(dir) };
   const notes = [
-    ...(DESK_NAMES.includes(at.name)
+    ...(at.name === NAME
       ? []
       : [`${as ? "Connected" : "Connects"} as ${at.name}${Object.hasOwn(servers, NAME) ? `: ${keeper(servers[NAME])}` : ""}`]),
     ...(at.replaces ? [`Connect replaces inbox${shown(servers[NAME])}, left by a desk that isn't running`] : []),
@@ -370,58 +362,9 @@ const copySkill = Effect.fnUntraced(function* (dir: string): Effect.fn.Return<vo
   }
 });
 
-// The copy Connect made before the rename: the skill's own files alone, named review-desk. Anything else there is the owner's.
-const oldCopy = Effect.fnUntraced(function* (parent: string): Effect.fn.Return<string | null> {
-  const dir = path.join(parent, OLD);
-  const files = Result.getOrNull(Result.try({ try: () => fs.readdirSync(dir), catch: () => null }));
-  const shipped = yield* bundled;
-  // What Finder, Explorer or an editor leaves beside the desk's files doesn't make the folder the owner's.
-  const junk = (f: string) => f.startsWith(".") || f.endsWith("~") || f === "Thumbs.db" || f === "desktop.ini";
-  if (!files?.includes("SKILL.md") || files.some((f) => !junk(f) && !shipped.includes(f))) return null;
-  const text = Result.getOrElse(Result.try({ try: () => fs.readFileSync(path.join(dir, "SKILL.md"), "utf8"), catch: () => "" }), () => "");
-  return desksSkill(text, OLD) ? dir : null;
-});
-
-// What the desk installed before the rename, under the new names: the skill's copy in its folder and the MCP server as
-// inbox at `url`, the old ones gone. Each thing it did is said as it's done; nothing for an agent it never connected.
-const migrate = Effect.fnUntraced(function* (
-  d: Driver,
-  url: string,
-  timeout: number,
-  said: (line: string) => void,
-): Effect.fn.Return<void, FsError | RunError> {
-  const home = os.homedir();
-  const parent = d.skills(home);
-  const old = yield* oldCopy(parent);
-  if (old) {
-    const { dir, state } = yield* skillDir(parent);
-    if (state !== "installed") yield* copySkill(dir);
-    yield* Effect.try({
-      try: () => {
-        fs.rmSync(old, { recursive: true, force: true });
-      },
-      catch: fsError("remove", old),
-    });
-    said(`moved the Inbox skill from ${old} to ${dir}`);
-  }
-  // Only this desk's own: another tool's review-desk stays, and one at another desk's port is that desk's to rename (a
-  // scratch desk on the owner's home would point inbox at itself). The new name may be another server's, and then the old one stays.
-  if (server(d, home, OLD, url) !== "desk") return;
-  const now = server(d, home, NAME, url);
-  if (now === "other") {
-    said(`kept ${d.bin}'s MCP server ${OLD}: ${NAME} is another server's name there`);
-    return;
-  }
-  if (now === "none") yield* run(d.bin, d.add(NAME, url), commandOf(d, d.add(NAME, url)), timeout);
-  if (!d.remove) return;
-  yield* run(d.bin, d.remove(OLD), commandOf(d, d.remove(OLD)), timeout);
-  said(`renamed ${d.bin}'s MCP server ${OLD} to ${NAME}`);
-});
-
-// Connect's copy goes stale whenever the skill changes, and what Connect did before the rename is renamed. Only on the
-// owner's own desk, whatever its home is called yet: a scratch or test desk never writes to ~/.claude. What it did, in
-// words, and what one agent's CLI or files failed, which never holds up the other agent.
-export const refreshSkills = Effect.fn("agents.refreshSkills")(function* (deskHome: string, url: string): Effect.fn.Return<string[]> {
+// Connect's copy goes stale whenever the skill changes. Only on the owner's own desk: a scratch or test desk never writes
+// to ~/.claude. What it did, in words, and what one agent's files failed, which never holds up the other agent.
+export const refreshSkills = Effect.fn("agents.refreshSkills")(function* (deskHome: string): Effect.fn.Return<string[]> {
   const home = os.homedir();
   if (!ownersHome(deskHome, home)) return [];
   const done: string[] = [];
@@ -430,7 +373,6 @@ export const refreshSkills = Effect.fn("agents.refreshSkills")(function* (deskHo
   };
   for (const d of Object.values(DRIVERS)) {
     const one = Effect.gen(function* () {
-      yield* migrate(d, url, TIMEOUT, said);
       const { dir, state } = yield* skillDir(d.skills(home));
       if (state !== "outdated") return; // missing: an agent you didn't connect
       yield* copySkill(dir);
@@ -439,7 +381,7 @@ export const refreshSkills = Effect.fn("agents.refreshSkills")(function* (deskHo
     yield* one.pipe(
       Effect.catch((e) =>
         Effect.sync(() => {
-          said(`couldn't bring ${d.bin}'s Inbox skill and MCP server up to date: ${e.message}`);
+          said(`couldn't bring ${d.bin}'s Inbox skill up to date: ${e.message}`);
         }),
       ),
     );
@@ -502,8 +444,8 @@ export const connectRemote = Effect.fn("agents.connectRemote")(function* (
   return yield* run(d.bin, d.addRemote(url, token), commandOf(d, d.addRemote(url, "<token>")), timeout);
 });
 
-// Installs or refreshes the skill, registers the MCP server if it isn't yet (in place of a gone desk's inbox, or beside what
-// keeps inbox), then lets go of the names from before the rename, saying each in `log`.
+// Installs or refreshes the skill and registers the MCP server if it isn't yet (in place of a gone desk's inbox, or beside
+// what keeps inbox), saying each in `log`.
 export const connect = Effect.fn("agents.connect")(function* (
   driver: DriverId,
   url: string,
@@ -519,7 +461,6 @@ export const connect = Effect.fn("agents.connect")(function* (
     if (replaces) log(`replaced ${d.bin}'s MCP server ${NAME}${shown(held)}, left by a desk that isn't running`);
     else if (s.mcp.name !== NAME) log(`connected ${d.bin} as ${s.mcp.name}: ${keeper(held)}`);
   }
-  yield* migrate(d, url, timeout, log);
   return yield* status(driver, url);
 });
 
@@ -818,7 +759,7 @@ function elsewhere(driver: DriverId): McpView["elsewhere"] {
   const seen = new Set<string>();
   return DRIVER_IDS.filter((d) => d !== driver).flatMap((d) =>
     Object.entries(listed(DRIVERS[d], home)).flatMap(([name, e]) => {
-      if (Object.hasOwn(mine, name) || seen.has(name) || DESK_NAMES.includes(name) || deskOf(e)) return [];
+      if (Object.hasOwn(mine, name) || seen.has(name) || name === NAME || deskOf(e)) return [];
       seen.add(name);
       const b = borrowedOf(name, d, e);
       return [{ name, agent: AGENT_NAME[d], target: b.url ?? [b.command ?? "", ...b.args].join(" ") }];

@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { as, meter } from "./usage.ts";
 import path from "node:path";
 import { Effect, Result, Schema, type Fiber } from "effect";
-import { borrow, claudeEntry, claudeServers, DESK_NAMES, serverName, type DriverId } from "./agents.ts";
+import { borrow, claudeEntry, claudeServers, DESK_NAME, serverName, type DriverId } from "./agents.ts";
 
 import { DENY as COORDINATOR_DENY, denyDir, wakeFor } from "./coordinator.ts";
 import type { Core, Desk } from "./desk.ts";
@@ -223,7 +223,7 @@ const allow = (name: string | null) => [
     "release view",
     "repo view",
   ].map((c) => `Bash(gh ${c}:*)`),
-  ...desks(READ_TOOLS, name ? [name] : DESK_NAMES),
+  ...desks(READ_TOOLS, [name ?? DESK_NAME]),
 ];
 // Even where your settings allow more: nothing that writes as you, pushes, merges or edits files, and none of the desk's writes.
 const deny = (name: string | null) => [
@@ -275,7 +275,7 @@ const deny = (name: string | null) => [
       "automations",
       "criteria",
     ],
-    [...new Set([...DESK_NAMES, ...(name ? [name] : [])])],
+    [...new Set([DESK_NAME, ...(name ? [name] : [])])],
   ),
 ];
 // The secrets file is the desk's: no tool of a run reads it. A rule's absolute path starts with //.

@@ -1507,10 +1507,10 @@ function onLan(app: Hono, desk: Desk, port: number) {
   };
 }
 
-// What the desk installed in your agents, kept current and renamed from before Inbox, on every start of the owner's desk
-// (inbox serve, the app's own): what it did, in the log.
-export const refreshAgents = (desk: Desk, url: string): Effect.Effect<void> =>
-  Effect.flatMap(refreshSkills(desk.home, `${url}/mcp`), (done) =>
+// The skill the desk installed in your agents, kept current on every start of the owner's desk (inbox serve, the app's
+// own): what it did, in the log.
+export const refreshAgents = (desk: Desk): Effect.Effect<void> =>
+  Effect.flatMap(refreshSkills(desk.home), (done) =>
     Effect.sync(() => {
       for (const line of done) desk.log(line);
     }),
@@ -1575,7 +1575,7 @@ export const startDesk = Effect.fnUntraced(function* (
     ),
   );
   desk.start();
-  desk.runner.fork("skill refresh", refreshAgents(desk, url));
+  desk.runner.fork("skill refresh", refreshAgents(desk));
   const tailscale = overTailnet(app, remote, desk, () => !!opts.tailscale || desk.settings["app.tailscale"]);
   desk.onChange(tailscale.check);
   tailscale.check();

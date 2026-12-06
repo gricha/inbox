@@ -28,7 +28,7 @@ import {
   type CommandError,
   type FsError,
 } from "./errors.ts";
-import { borrow, codexConfig, DESK_NAMES, type Borrowed, type DriverId } from "./agents.ts";
+import { borrow, codexConfig, DESK_NAME, type Borrowed, type DriverId } from "./agents.ts";
 
 import { BUDGETS, skillText, type OwnSkill } from "./connectors/github-review.ts";
 import { parseDiagram } from "./diagram.ts";
@@ -739,7 +739,7 @@ export const withMcpConfig = <A, E, R>(
 
 // The desk's own entry in a Codex or OpenCode list: its name, or a loopback address at its port.
 const deskOwn = (s: { name: string; url: string | null }, desk: string | null) => {
-  if (DESK_NAMES.includes(s.name)) return true;
+  if (s.name === DESK_NAME) return true;
   const at = URL.parse(s.url ?? "");
   const its = URL.parse(desk ?? "");
   return !!at && !!its && at.port === its.port && ["localhost", "127.0.0.1", "[::1]"].includes(at.hostname);

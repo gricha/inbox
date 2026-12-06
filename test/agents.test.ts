@@ -150,7 +150,7 @@ test("connect copies the skill, and refreshes it when it's out of date", async (
   // One from before the tools were inbox_*, when they were desk_*, is the desk's too.
   writeFileSync(claudeSkill(), SKILL.replaceAll("inbox_", "desk_"));
   assert.equal(runSync(status("claude-code", MCP)).skill?.state, "outdated");
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`]);
+  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"))), [`refreshed the Inbox skill at ${claudeSkill()}`]);
   assert.equal(readFileSync(claudeSkill(), "utf8"), SKILL);
 });
 
@@ -224,15 +224,15 @@ test("the owner's desk refreshes an installed skill that's out of date, never in
   write(join(".claude", "skills", "inbox", "SKILL.md"), old);
   const codexSkill = join(home, ".agents", "skills", "inbox", "SKILL.md");
 
-  assert.deepEqual(runSync(refreshSkills(join(home, "scratch-desk"), MCP)), []);
-  assert.deepEqual(runSync(refreshSkills(join(tmpdir(), ".inbox"), MCP)), [], "a .inbox outside HOME isn't the owner's");
-  assert.deepEqual(runSync(refreshSkills(join(home, ".review-desk"), MCP)), [], "nor is a folder that isn't the home");
+  assert.deepEqual(runSync(refreshSkills(join(home, "scratch-desk"))), []);
+  assert.deepEqual(runSync(refreshSkills(join(tmpdir(), ".inbox"))), [], "a .inbox outside HOME isn't the owner's");
+  assert.deepEqual(runSync(refreshSkills(join(home, ".review-desk"))), [], "nor is a folder that isn't the home");
   assert.equal(readFileSync(claudeSkill(), "utf8"), old, "a scratch or test desk leaves it alone");
 
-  assert.deepEqual(runSync(refreshSkills(join(home, ".inbox"), MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`]);
+  assert.deepEqual(runSync(refreshSkills(join(home, ".inbox"))), [`refreshed the Inbox skill at ${claudeSkill()}`]);
   assert.equal(readFileSync(claudeSkill(), "utf8"), SKILL);
   assert.equal(existsSync(codexSkill), false, "a missing one is Connect's to install");
-  assert.deepEqual(runSync(refreshSkills(join(home, ".inbox") + "/", MCP)), [], "current: nothing to do");
+  assert.deepEqual(runSync(refreshSkills(join(home, ".inbox") + "/")), [], "current: nothing to do");
 });
 
 test("the owner's desk is its home, or a link to it", () => {
@@ -241,98 +241,10 @@ test("the owner's desk is its home, or a link to it", () => {
   mkdirSync(join(home, ".inbox"));
   const link = join(home, "desk-link");
   symlinkSync(join(home, ".inbox"), link, "junction");
-  assert.deepEqual(runSync(refreshSkills(link, MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`], "a desk through the link is");
+  assert.deepEqual(runSync(refreshSkills(link)), [`refreshed the Inbox skill at ${claudeSkill()}`], "a desk through the link is");
 });
 
-// What Connect installed before the rename to Inbox: the skill as review-desk, and the MCP server named review-desk.
-const OLD_SKILL = SKILL.replace(/^---\nname: inbox\n/, "---\nname: review-desk\n").replaceAll("Inbox", "Review Desk");
-const DESK = { type: "http", url: MCP };
-const before = (old: object = DESK) => {
-  write(join(".claude", "skills", "review-desk", "SKILL.md"), OLD_SKILL);
-  write(".claude.json", JSON.stringify({ mcpServers: { "review-desk": old, other: {} } }));
-  // A Claude Code whose ~/.claude.json gains inbox on `mcp add` and loses review-desk on `mcp remove`; it says what it was asked.
-  const after = (add: boolean) =>
-    JSON.stringify({ mcpServers: { ...(add && { "review-desk": old }), other: {}, inbox: { type: "http", url: MCP } } });
-  fake(
-    "claude",
-    `printf '%s\\n' "$*" >> "$HOME/claude-calls"
-case "$2" in add) printf '%s' '${after(true)}' > "$HOME/.claude.json" ;; remove) printf '%s' '${after(false)}' > "$HOME/.claude.json" ;; esac`,
-  );
-};
 const calls = () => readFileSync(join(home, "claude-calls"), "utf8").trim().split("\n");
-const servers = () => Object.keys((JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")) as { mcpServers: object }).mcpServers);
-
-test(
-  "the owner's desk moves what Connect installed before the rename: the skill's copy to inbox, the review-desk server to inbox",
-  { skip: process.platform === "win32" },
-  async () => {
-    before();
-    // A review-desk skill folder with a file the desk never ships is the owner's own: it stays.
-    write(join(".agents", "skills", "review-desk", "SKILL.md"), OLD_SKILL);
-    write(join(".agents", "skills", "review-desk", "notes.md"), "mine");
-    const old = join(home, ".claude", "skills", "review-desk");
-    write(join(".claude", "skills", "review-desk", ".DS_Store"), ""); // Finder's, from opening the folder: still the desk's copy
-    assert.deepEqual(await run(refreshSkills(join(home, "scratch-desk"), MCP)), [], "a scratch desk leaves them alone");
-    assert.ok(existsSync(old));
-    assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [
-      `moved the Inbox skill from ${old} to ${join(home, ".claude", "skills", "inbox")}`,
-      "renamed claude's MCP server review-desk to inbox",
-    ]);
-    assert.equal(existsSync(old), false);
-    assert.equal(readFileSync(claudeSkill(), "utf8"), SKILL);
-    assert.deepEqual(calls(), [`mcp add --transport http --scope user inbox ${MCP}`, "mcp remove --scope user review-desk"]);
-    assert.deepEqual(servers(), ["other", "inbox"]);
-    assert.equal(readFileSync(join(home, ".agents", "skills", "review-desk", "notes.md"), "utf8"), "mine");
-    assert.equal(existsSync(join(home, ".agents", "skills", "inbox")), false, "Codex was never connected here");
-    assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [], "done once");
-    assert.equal(calls().length, 2);
-  },
-);
-
-test("Connect does the same: it installs the new names, then removes the old", { skip: process.platform === "win32" }, async () => {
-  before();
-  const was = runSync(status("claude-code", MCP));
-  assert.deepEqual([was.mcp.connected, was.skill.state], [true, "missing"], "its tools work under the old name until it's renamed");
-  const said: string[] = [];
-  const s = await run(
-    connect("claude-code", MCP, {
-      log: (line) => {
-        said.push(line);
-      },
-    }),
-  );
-  assert.deepEqual([s.mcp.connected, s.skill.state, s.needs], [true, "installed", null]);
-  assert.deepEqual(said, [
-    `moved the Inbox skill from ${join(home, ".claude", "skills", "review-desk")} to ${join(home, ".claude", "skills", "inbox")}`,
-    "renamed claude's MCP server review-desk to inbox",
-  ]);
-  assert.deepEqual(calls(), [`mcp add --transport http --scope user inbox ${MCP}`, "mcp remove --scope user review-desk"]);
-  assert.deepEqual(servers(), ["other", "inbox"]);
-  assert.equal(existsSync(join(home, ".claude", "skills", "review-desk")), false);
-  fake("claude", "exit 1");
-  assert.equal((await run(connect("claude-code", MCP))).mcp.connected, true, "nothing left to do: nothing runs");
-});
-
-test(
-  "a review-desk that isn't this desk's, another tool's or a desk's on another port, is never renamed: not by the refresh, nor by Connect",
-  { skip: process.platform === "win32" },
-  async () => {
-    for (const old of [
-      { type: "stdio", command: "npx", args: ["-y", "@acme/review-desk-mcp"] },
-      { type: "http", url: "http://localhost:47905/mcp" }, // a desk started on another port against this home renames its own
-    ]) {
-      before(old);
-      rmSync(join(home, "claude-calls"), { force: true });
-      const said = await run(refreshSkills(join(home, ".inbox"), MCP));
-      assert.ok(!said.some((l) => l.includes("MCP server")), JSON.stringify(said));
-      assert.equal(existsSync(join(home, "claude-calls")), false, JSON.stringify(old));
-      assert.equal(runSync(status("claude-code", MCP)).mcp.connected, false);
-      await run(connect("claude-code", MCP));
-      assert.deepEqual(calls(), [`mcp add --transport http --scope user inbox ${MCP}`], "only the add");
-      assert.deepEqual(servers(), ["review-desk", "other", "inbox"]);
-    }
-  },
-);
 
 // An email skill of the owner's, say: inbox is a common name, and the desk never writes over a skill that isn't its own.
 const MAIL = "---\nname: inbox\ndescription: Triage my email inbox with the gmail MCP\n---\nArchive newsletters.\n";
@@ -348,14 +260,14 @@ test("another skill named inbox is the owner's: the desk's goes in inbox-desk, n
   const s = runSync(status("claude-code", MCP));
   assert.deepEqual([s.skill.state, s.skill.path, s.needs], ["missing", altSkill(), "connect"]);
   assert.equal(s.note, "The skill is inbox-desk: your skill named inbox keeps its name");
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [], "the refresh never installs one");
+  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"))), [], "the refresh never installs one");
   const c = await run(connect("claude-code", MCP));
   assert.deepEqual([c.mcp.connected, c.skill.state, c.needs], [true, "installed", null]);
   assert.equal(readFileSync(altSkill(), "utf8"), ALT_SKILL);
   assert.equal(readFileSync(claudeSkill(), "utf8"), SUPPORT);
   // Out of date there, it's refreshed there.
   writeFileSync(altSkill(), ALT_SKILL.replace("Inbox", "Old Desk"));
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [`refreshed the Inbox skill at ${altSkill()}`]);
+  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"))), [`refreshed the Inbox skill at ${altSkill()}`]);
   assert.equal(readFileSync(altSkill(), "utf8"), ALT_SKILL);
   // inbox-desk taken too: inbox-desk-2.
   write(join(".claude", "skills", "inbox", "SKILL.md"), MAIL);
@@ -363,13 +275,6 @@ test("another skill named inbox is the owner's: the desk's goes in inbox-desk, n
   assert.equal(runSync(status("claude-code", MCP)).skill.path, join(home, ".claude", "skills", "inbox-desk-2", "SKILL.md"));
   // The copy from before the rename moves beside the owner's, so the agent keeps the desk's skill.
   rmSync(join(home, ".claude", "skills", "inbox-desk"), { recursive: true });
-  write(join(".claude", "skills", "review-desk", "SKILL.md"), OLD_SKILL);
-  const old = join(home, ".claude", "skills", "review-desk");
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [
-    `moved the Inbox skill from ${old} to ${join(home, ".claude", "skills", "inbox-desk")}`,
-  ]);
-  assert.equal(readFileSync(claudeSkill(), "utf8"), MAIL);
-  assert.equal(readFileSync(altSkill(), "utf8"), ALT_SKILL);
 });
 
 // A desk answering /health, as another desk does, on a port of its own; and a port nobody's on, as a gone desk's.
@@ -468,7 +373,7 @@ test("another desk that's running keeps inbox: this one is added as inbox-<port>
   assert.deepEqual(said, ["connected claude as inbox-47961: your other desk keeps inbox"]);
   // A second press, or a restart: nothing runs again.
   assert.deepEqual((await run(connect("claude-code", MCP))).mcp, c.mcp);
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), []);
+  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"))), []);
   assert.equal(calls().length, 1);
   // inbox-47961 someone else's too: the next free name.
   write(".claude.json", JSON.stringify({ mcpServers: { inbox: { type: "http", url: live }, "inbox-47961": { command: "x" } } }));
@@ -512,78 +417,32 @@ test("Codex beside another running desk, and OpenCode over a gone desk's inbox",
   assert.deepEqual([o.mcp.connected, o.mcp.name, o.note], [true, "inbox", null]);
 });
 
-test(
-  "another MCP server named inbox: the desk's stays review-desk, and the rename leaves theirs alone",
-  { skip: process.platform === "win32" },
-  async () => {
-    before();
-    const mail = { type: "stdio", command: "npx", args: ["-y", "gmail-mcp"] };
-    write(".claude.json", JSON.stringify({ mcpServers: { "review-desk": { type: "http", url: MCP }, inbox: mail } }));
-    assert.equal(runSync(status("claude-code", MCP)).mcp.connected, true, "its tools are there as review-desk");
-    assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [
-      `moved the Inbox skill from ${join(home, ".claude", "skills", "review-desk")} to ${join(home, ".claude", "skills", "inbox")}`,
-      "kept claude's MCP server review-desk: inbox is another server's name there",
-    ]);
-    assert.equal(existsSync(join(home, "claude-calls")), false, "nothing was added or removed");
-    assert.deepEqual(servers(), ["review-desk", "inbox"]);
-    // A command that only ends in inbox mcp isn't the desk's: the desk's review-desk isn't removed for it.
-    const helpdesk = { type: "stdio", command: "npx", args: ["-y", "@acme/helpdesk", "mcp"] };
-    write(".claude.json", JSON.stringify({ mcpServers: { "review-desk": { type: "http", url: MCP }, inbox: helpdesk } }));
-    assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [
-      "kept claude's MCP server review-desk: inbox is another server's name there",
-    ]);
-    assert.equal(existsSync(join(home, "claude-calls")), false);
-    assert.deepEqual(servers(), ["review-desk", "inbox"]);
-
-    // The desk's own, by its URL on any loopback name, or as `inbox mcp` over stdio (bin/inbox, bin/inbox.cmd, or node on this
-    // desk's src/cli.ts) aimed at its port; another port, or another program's mcp, isn't this desk.
-    const cli = join(import.meta.dirname, "..", "src", "cli.ts");
-    const at = { DESK_PORT: "47961" };
-    const connected = (inbox: object) => {
-      write(".claude.json", JSON.stringify({ mcpServers: { inbox } }));
-      return serverName("claude-code", MCP) === "inbox";
-    };
-    for (const inbox of [
-      { type: "http", url: "http://127.0.0.1:47961/mcp" },
-      { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"], env: at },
-      { type: "stdio", command: String.raw`C:\Users\me\code\review-desk\bin\inbox.cmd`, args: ["mcp"], env: at },
-      { type: "stdio", command: "/opt/homebrew/bin/node", args: ["--disable-warning=ExperimentalWarning", cli, "mcp"], env: at },
-    ])
-      assert.equal(connected(inbox), true, JSON.stringify(inbox));
-    for (const inbox of [
-      { type: "http", url: "http://localhost:47962/mcp" },
-      { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"], env: { DESK_PORT: "47962" } },
-      { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"] },
-      { type: "stdio", command: "npx", args: ["-y", "@acme/helpdesk", "mcp"], env: at },
-      { type: "stdio", command: "node", args: ["/elsewhere/src/cli.ts", "mcp"], env: at },
-    ])
-      assert.equal(connected(inbox), false, JSON.stringify(inbox));
-    process.env.DESK_PORT = "47961";
-    assert.equal(connected({ type: "stdio", command: "desk", args: ["mcp"] }), true, "no DESK_PORT of its own: the desk's");
-  },
-);
-
-test("one agent's CLI failing doesn't hold up the other's renaming", { skip: process.platform === "win32" }, async () => {
-  before();
-  rmSync(join(bin, "claude"));
-  write(join(".agents", "skills", "review-desk", "SKILL.md"), OLD_SKILL);
-  write(join(".codex", "config.toml"), `[mcp_servers.review-desk]\nurl = "${MCP}"\n`);
-  // A Codex whose config gains inbox on `mcp add` and loses review-desk on `mcp remove`.
-  const toml = (...names: string[]) => names.map((n) => `[mcp_servers.${n}]\nurl = "${MCP}"\n`).join("");
-  write("codex-add.toml", toml("review-desk", "inbox"));
-  write("codex-remove.toml", toml("inbox"));
-  fake("codex", `/bin/cp "$HOME/codex-$2.toml" "$HOME/.codex/config.toml"`);
-  const skills = (agent: string) => join(home, agent, "skills");
-  assert.deepEqual(await run(refreshSkills(join(home, ".inbox"), MCP)), [
-    `moved the Inbox skill from ${join(skills(".claude"), "review-desk")} to ${join(skills(".claude"), "inbox")}`,
-    `couldn't bring claude's Inbox skill and MCP server up to date: claude isn't on PATH. Run it yourself: claude mcp add --transport http --scope user inbox ${MCP}`,
-    `moved the Inbox skill from ${join(skills(".agents"), "review-desk")} to ${join(skills(".agents"), "inbox")}`,
-    "renamed codex's MCP server review-desk to inbox",
-  ]);
-  const codex = runSync(status("codex", MCP));
-  assert.deepEqual([codex.mcp.connected, codex.skill.state], [true, "installed"]);
-  assert.equal(readFileSync(join(home, ".codex", "config.toml"), "utf8"), toml("inbox"));
-  assert.equal(runSync(status("claude-code", MCP)).mcp.connected, true, "claude keeps the old name's tools until the next try");
+test("the desk's own server is told by where it points, never by its name alone", { skip: process.platform === "win32" }, () => {
+  // The desk's own, by its URL on any loopback name, or as `inbox mcp` over stdio (bin/inbox, bin/inbox.cmd, or node on this
+  // desk's src/cli.ts) aimed at its port; another port, or another program's mcp, isn't this desk.
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const at = { DESK_PORT: "47961" };
+  const connected = (inbox: object) => {
+    write(".claude.json", JSON.stringify({ mcpServers: { inbox } }));
+    return serverName("claude-code", MCP) === "inbox";
+  };
+  for (const inbox of [
+    { type: "http", url: "http://127.0.0.1:47961/mcp" },
+    { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"], env: at },
+    { type: "stdio", command: String.raw`C:\Users\me\code\review-desk\bin\inbox.cmd`, args: ["mcp"], env: at },
+    { type: "stdio", command: "/opt/homebrew/bin/node", args: ["--disable-warning=ExperimentalWarning", cli, "mcp"], env: at },
+  ])
+    assert.equal(connected(inbox), true, JSON.stringify(inbox));
+  for (const inbox of [
+    { type: "http", url: "http://localhost:47962/mcp" },
+    { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"], env: { DESK_PORT: "47962" } },
+    { type: "stdio", command: "/usr/local/bin/inbox", args: ["mcp"] },
+    { type: "stdio", command: "npx", args: ["-y", "@acme/helpdesk", "mcp"], env: at },
+    { type: "stdio", command: "node", args: ["/elsewhere/src/cli.ts", "mcp"], env: at },
+  ])
+    assert.equal(connected(inbox), false, JSON.stringify(inbox));
+  process.env.DESK_PORT = "47961";
+  assert.equal(connected({ type: "stdio", command: "desk", args: ["mcp"] }), true, "no DESK_PORT of its own: the desk's");
 });
 
 test(

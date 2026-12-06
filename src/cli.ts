@@ -640,7 +640,7 @@ const serve = Effect.fnUntraced(function* (x: Ctx) {
   const desk = srv.desk;
   // The checkout's desk restarts on src/ changes only, so a skill-only merge would wait for an unrelated one.
   watchFile(agents.SKILL_MD, { interval: 5000, persistent: false }, () => {
-    desk.runner.fork("skill refresh", refreshAgents(desk, srv.url));
+    desk.runner.fork("skill refresh", refreshAgents(desk));
   });
   yield* Effect.callback<void>((resume) => {
     const stop = () => {

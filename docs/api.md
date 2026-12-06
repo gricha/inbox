@@ -60,9 +60,8 @@ inbox connect opencode          # or OpenCode
 
 1. Copies the skill, or refreshes a copy that differs from the repo's.
 2. Registers the MCP server if it isn't registered.
-3. Removes the old `review-desk` install: the `review-desk` MCP server when it's this desk's (`claude mcp remove --scope user review-desk`, `codex mcp remove review-desk`), and `skills/review-desk/` when it holds only the skill's own `SKILL.md`. Anything else there is yours and stays. A `review-desk` server at another desk's port is left for that desk.
 
-**Keeping it current.** The owner's desk (home `~/.inbox`, or a link to it) refreshes each agent's installed skill when it starts and whenever the repo's `SKILL.md` changes, and does the same `review-desk` cleanup. It never installs a missing one. One agent's CLI failing (say, not on the desk's PATH) is logged, retried on the next start, and doesn't hold up the others. A desk on any other `DESK_HOME` (a scratch desk, tests) leaves agents alone.
+**Keeping it current.** The owner's desk (home `~/.inbox`, or a link to it) refreshes each agent's installed skill when it starts and whenever the repo's `SKILL.md` changes. It never installs a missing one. One agent's files failing is logged, retried on the next start, and doesn't hold up the others. A desk on any other `DESK_HOME` (a scratch desk, tests) leaves agents alone.
 
 **What counts as the desk's entry:** its `/mcp` on the desk's port (`localhost`, `127.0.0.1` or `[::1]`), or a stdio `inbox mcp` (`bin/inbox`, `bin/inbox.cmd`, or node on the desk's `src/cli.ts`) aimed at the desk's port (its `DESK_PORT`, else the desk's, else 47823). A stdio `inbox` you added already counts; to switch it to HTTP, run `claude mcp remove inbox -s user` and Connect again.
 
