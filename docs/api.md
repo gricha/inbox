@@ -61,7 +61,7 @@ inbox connect opencode          # or OpenCode
 1. Copies the skill, or refreshes a copy that differs from the repo's.
 2. Registers the MCP server if it isn't registered.
 
-**Keeping it current.** The owner's desk (home `~/.inbox`, or a link to it) refreshes each agent's installed skill when it starts and whenever the repo's `SKILL.md` changes. It never installs a missing one. One agent's files failing is logged, retried on the next start, and doesn't hold up the others. A desk on any other `DESK_HOME` (a scratch desk, tests) leaves agents alone.
+**Keeping it current.** The owner's desk (home `~/.inbox`, `~/.review-desk` until that moves, or a link to either) refreshes each agent's installed skill when it starts and whenever the repo's `SKILL.md` changes. It never installs a missing one. One agent's files failing is logged, retried on the next start, and doesn't hold up the others. A desk on any other `DESK_HOME` (a scratch desk, tests) leaves agents alone.
 
 **What counts as the desk's entry:** its `/mcp` on the desk's port (`localhost`, `127.0.0.1` or `[::1]`), or a stdio `inbox mcp` (`bin/inbox`, `bin/inbox.cmd`, or node on the desk's `src/cli.ts`) aimed at the desk's port (its `DESK_PORT`, else the desk's, else 47823). A stdio `inbox` you added already counts; to switch it to HTTP, run `claude mcp remove inbox -s user` and Connect again.
 
@@ -1423,7 +1423,7 @@ News is queued one entry per PR. A minute after the first, the desk delivers it 
 
 - Bypass for `--bg` until it's been accepted once (`claude --dangerously-skip-permissions`), or under a managed `disableBypassPermissionsMode`. Turning the setting off resumes the old session as it was.
 - A folder Claude Code hasn't trusted (nor one above it): ``<folder> is not a trusted directory. Run `claude` there once and accept the trust dialog, then retry.`` The desk marks one folder trusted, its own: before it starts the coordinator, your own desk sets `hasTrustDialogAccepted` for `<home>/coordinator` in `~/.claude.json` (`trustClaude()`), so this shows only where it couldn't (no config yet, or one it can't read). A scratch desk (`DESK_HOME`) never writes there.
-- A session from another folder can't be resumed (claude resumes only from a session's own folder), for instance one started through a link to the home. `find()` stops and forgets it, and the next wake starts a fresh one.
+- A session from another folder can't be resumed (claude resumes only from a session's own folder), for instance the old home's after `~/.review-desk` moved to `~/.inbox`. `find()` stops and forgets it, and the next wake starts a fresh one.
 
 #### On Codex
 

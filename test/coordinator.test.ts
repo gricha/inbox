@@ -247,52 +247,82 @@ test("a coordinator listed in a worktree that's since been removed is kept too: 
   assert.equal(desk.coordinator.saved()?.id, "c0ffee01");
 });
 
-test("a session started through a link to the desk's home is stopped and the next wake starts a fresh one", posix, async (c) => {
+test("a coordinator from the old home's folder, gone when the move left no link, is let go", posix, async (c) => {
   const t = await coordinated(c);
   t.desk.start();
   runSync(t.desk.act("web#3", "inflight"));
   await until(() => t.said().length === 1 && runSync(t.desk.inflight()).coordinator.url !== null);
   await settle();
+  const was = process.env.HOME;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-owner-"));
+  process.env.HOME = home;
+  c.after(() => {
+    if (was === undefined) delete process.env.HOME;
+    else process.env.HOME = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  t.fake.cwd("c0ffee01", path.join(home, ".review-desk", "coordinator"));
   await run(t.desk.close());
-  const moved = `${t.home}-moved`;
-  fs.renameSync(t.home, moved);
-  fs.symlinkSync(moved, t.home, "junction"); // as the move leaves it: the old folder still opens
-  c.after(() => {
-    fs.rmSync(moved, { recursive: true, force: true });
-  });
   const before = t.fake.calls().length;
-  const lines: string[] = [];
-  const desk = new Desk({
-    home: moved,
-    github: t.gh,
-    now: () => NOW,
-    notify: () => {},
-    log: (m) => {
-      lines.push(m);
-    },
-  });
-  c.after(() => {
-    desk.stop();
-  });
-  desk.coordinator.batch = 30;
-  await run(desk.init());
-  desk.start();
+  const desk = await t.restart();
   await until(() => !t.fake.sessions()[0]!.running);
   await desk.coordinator.flushing;
   assert.deepEqual(t.fake.calls().slice(before), [
     ["agents", "--json", "--all"],
     ["stop", "c0ffee01"],
   ]);
-  assert.equal(desk.coordinator.saved(), null, "forgotten: claude couldn't resume it from the new folder");
-  assert.ok(lines.some((l) => /^coordinator: c0ffee01 ran in \S+, not \S+, so the next wake starts a fresh one here$/.test(l)));
-  desk.record("github", [{ at: NOW.toISOString(), item_id: "acme/web#3", kind: "commented", actor: "dana", data: {} }]);
-  await until(() => t.fake.sessions().length === 2);
-  const fresh = t.fake.sessions()[1]!;
-  assert.equal(fs.realpathSync(fresh.cwd), fs.realpathSync(path.join(moved, "coordinator")));
-  assert.deepEqual(fresh.said, [`${ROLE} In Merging: acme/web#3 (https://github.com/acme/web/pull/3): new comment.`], "as a first start");
-  assert.deepEqual(resumes(t.fake.calls()), []);
-  await until(() => desk.coordinator.saved()?.id === "c0ffee02");
 });
+
+test(
+  "after the desk's home moves (~/.review-desk to ~/.inbox), the session from the old folder is stopped and the next wake starts a fresh one",
+  posix,
+  async (c) => {
+    const t = await coordinated(c);
+    t.desk.start();
+    runSync(t.desk.act("web#3", "inflight"));
+    await until(() => t.said().length === 1 && runSync(t.desk.inflight()).coordinator.url !== null);
+    await settle();
+    await run(t.desk.close());
+    const moved = `${t.home}-moved`;
+    fs.renameSync(t.home, moved);
+    fs.symlinkSync(moved, t.home, "junction"); // as the move leaves it: the old folder still opens
+    c.after(() => {
+      fs.rmSync(moved, { recursive: true, force: true });
+    });
+    const before = t.fake.calls().length;
+    const lines: string[] = [];
+    const desk = new Desk({
+      home: moved,
+      github: t.gh,
+      now: () => NOW,
+      notify: () => {},
+      log: (m) => {
+        lines.push(m);
+      },
+    });
+    c.after(() => {
+      desk.stop();
+    });
+    desk.coordinator.batch = 30;
+    await run(desk.init());
+    desk.start();
+    await until(() => !t.fake.sessions()[0]!.running);
+    await desk.coordinator.flushing;
+    assert.deepEqual(t.fake.calls().slice(before), [
+      ["agents", "--json", "--all"],
+      ["stop", "c0ffee01"],
+    ]);
+    assert.equal(desk.coordinator.saved(), null, "forgotten: claude couldn't resume it from the new folder");
+    assert.ok(lines.some((l) => /^coordinator: c0ffee01 ran in \S+, not \S+, so the next wake starts a fresh one here$/.test(l)));
+    desk.record("github", [{ at: NOW.toISOString(), item_id: "acme/web#3", kind: "commented", actor: "dana", data: {} }]);
+    await until(() => t.fake.sessions().length === 2);
+    const fresh = t.fake.sessions()[1]!;
+    assert.equal(fs.realpathSync(fresh.cwd), fs.realpathSync(path.join(moved, "coordinator")));
+    assert.deepEqual(fresh.said, [`${ROLE} In Merging: acme/web#3 (https://github.com/acme/web/pull/3): new comment.`], "as a first start");
+    assert.deepEqual(resumes(t.fake.calls()), []);
+    await until(() => desk.coordinator.saved()?.id === "c0ffee02");
+  },
+);
 
 test("a coordinator that crashed or was stopped comes back at the desk's next check, with no turn", posix, async (c) => {
   const t = await coordinated(c);

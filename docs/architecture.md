@@ -30,7 +30,7 @@ criteria ──> src/urgency.ts (Urgent / Standard / FYI) ───────�
 - **Node** 22.18 or newer runs the TypeScript directly, in the packaged app too (Electron 45 bundles Node 24). Type stripping means no enums, namespaces or parameter properties; relative imports end in `.ts`; type-only imports use `import type`.
 - **Tests**: `node --test` in `test/` and `web/test/`. No native modules.
 - **Port**: `47823` (`DESK_PORT`).
-- **Home**: `~/.inbox/` (`DESK_HOME`). `deskHome()` in `src/home.ts`.
+- **Home**: `~/.inbox/` (`DESK_HOME`). `deskHome()` and `settleHome()` in `src/home.ts`. A desk that finds the old `~/.review-desk/` moves it there once and leaves a link behind.
 
 What the home holds:
 
@@ -269,7 +269,7 @@ Tool results mark PR titles and bodies as untrusted; the config comes fenced. To
 
 `bin/inbox` runs `node src/cli.ts`. Most commands talk to the running desk (`render` and `config` work without one); with none running they say `desk is not running — start it with: inbox serve`. `inbox help` prints every command (`USAGE`); [README → The CLI](../README.md#the-cli) shows the common ones.
 
-`inbox install` writes `~/Library/LaunchAgents/dev.inbox.desk.plist`, logging to `~/.inbox/desk.log`.
+`inbox install` writes `~/Library/LaunchAgents/dev.inbox.desk.plist`, logging to `~/.inbox/desk.log`. It also removes the old `dev.review-desk.desk` job and settles the home first (`settleHome()`).
 
 ## Sentry (`src/sentry.ts`)
 

@@ -1,7 +1,7 @@
 import "./helpers/no-agent.ts";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -639,7 +639,7 @@ function instantSleeps() {
 }
 
 test(
-  "install boots out the job, retries launchctl bootstrap 5 times, 500 ms apart, then says its words; uninstall removes the plist",
+  "install boots out the job from before the rename, moves ~/.review-desk to ~/.inbox, retries launchctl bootstrap 5 times, 500 ms apart, then says its words; uninstall removes the plists",
   { skip: process.platform !== "darwin" },
   async (c) => {
     const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
@@ -663,23 +663,94 @@ test(
     process.env.HOME = home;
     process.env.PATH = bin;
     const agents = join(home, "Library", "LaunchAgents");
+    const old = join(agents, "dev.review-desk.desk.plist");
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(old, "<plist/>");
+    mkdirSync(join(home, ".review-desk"));
+    writeFileSync(join(home, ".review-desk", "config.toml"), "# mine\n");
+    const said: string[] = [];
     const { slept, instant } = instantSleeps();
-    const e = await failure(install("/x/cli.ts", await unusedPort()).pipe(instant));
+    const e = await failure(
+      install("/x/cli.ts", await unusedPort(), (m) => {
+        said.push(m);
+      }).pipe(instant),
+    );
     assert.deepEqual([e._tag, e.message], ["CommandFailed", "launchctl bootstrap failed: Bootstrap failed: 5: Input/output error"]);
     assert.deepEqual(slept, [500, 500, 500, 500]);
     const uid = process.getuid!();
     const plist = join(agents, "dev.inbox.desk.plist");
     const calls = () => readFileSync(join(home, "calls"), "utf8").trim().split("\n");
-    assert.deepEqual(calls(), [`bootout gui/${uid}/dev.inbox.desk`, ...Array.from({ length: 5 }, () => `bootstrap gui/${uid} ${plist}`)]);
+    assert.deepEqual(calls(), [
+      `bootout gui/${uid}/dev.review-desk.desk`,
+      `bootout gui/${uid}/dev.inbox.desk`,
+      ...Array.from({ length: 5 }, () => `bootstrap gui/${uid} ${plist}`),
+    ]);
+    assert.ok(!existsSync(old), "the old label's plist is gone");
     assert.ok(existsSync(plist));
+    assert.equal(
+      readFileSync(join(home, ".inbox", "config.toml"), "utf8"),
+      "# mine\n",
+      "the home moved before ~/.inbox was made for the log",
+    );
+    assert.ok(lstatSync(join(home, ".review-desk")).isSymbolicLink(), "left as a link to the home");
+    assert.deepEqual(said, [
+      `moved the desk's home from ${join(home, ".review-desk")} to ${join(home, ".inbox")}, and left ${join(home, ".review-desk")} as a link to it`,
+    ]);
     assert.match(
       readFileSync(plist, "utf8"),
       new RegExp(`<key>StandardOutPath</key>\\s*<string>${join(home, ".inbox", "desk.log")}</string>`),
     );
-    assert.deepEqual(await runFx(uninstall()), [plist]);
-    assert.ok(!existsSync(plist));
-    assert.deepEqual(calls().at(-1), `bootout gui/${uid}/dev.inbox.desk`);
+    writeFileSync(old, "<plist/>");
+    assert.deepEqual(await runFx(uninstall()), [old, plist]);
+    assert.ok(!existsSync(plist) && !existsSync(old));
+    assert.deepEqual(calls().slice(-2), [`bootout gui/${uid}/dev.review-desk.desk`, `bootout gui/${uid}/dev.inbox.desk`]);
     assert.deepEqual(await runFx(uninstall()), [], "nothing left to remove");
+  },
+);
+
+test(
+  "install with a desk still running from ~/.review-desk installs nothing: its job's desk would move the folder its log is in",
+  { skip: process.platform !== "darwin" },
+  async (c) => {
+    const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+    const bin = mkdtempSync(join(tmpdir(), "desk-launchctl-"));
+    const home = mkdtempSync(join(tmpdir(), "desk-launchd-home-"));
+    // A desk from the old home (Review Desk.app, say) that booting out the jobs doesn't stop.
+    const desk = createServer(() => {});
+    await new Promise<void>((r) => {
+      desk.listen(0, "127.0.0.1", r);
+    });
+    c.after(() => {
+      desk.close();
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      for (const dir of [bin, home]) rmSync(dir, { recursive: true, force: true });
+    });
+    writeFileSync(join(bin, "launchctl"), `#!/bin/sh\necho "$*" >> "$HOME/calls"\nexit 0\n`);
+    chmodSync(join(bin, "launchctl"), 0o755);
+    process.env.HOME = home;
+    process.env.PATH = bin;
+    const old = join(home, ".review-desk");
+    mkdirSync(old);
+    const { slept, instant } = instantSleeps();
+    const e = await failure(install("/x/cli.ts", (desk.address() as AddressInfo).port).pipe(instant));
+    assert.deepEqual(
+      [e._tag, e.message],
+      [
+        "Conflict",
+        `inbox install needs the port free: quit the desk running from ${old} (Review Desk.app, or that inbox serve), then run it again`,
+      ],
+    );
+    assert.ok(!existsSync(join(home, "Library", "LaunchAgents", "dev.inbox.desk.plist")), "no plist naming a log in the old folder");
+    assert.ok(!readFileSync(join(home, "calls"), "utf8").includes("bootstrap"));
+    assert.ok(lstatSync(old).isDirectory() && !existsSync(join(home, ".inbox")));
+    assert.equal(
+      slept.reduce((a, b) => a + b, 0),
+      5000,
+      "it gave the port 5 s to come free",
+    );
   },
 );
 
