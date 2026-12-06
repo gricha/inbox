@@ -235,19 +235,13 @@ test("the owner's desk refreshes an installed skill that's out of date, never in
   assert.deepEqual(runSync(refreshSkills(join(home, ".inbox") + "/", MCP)), [], "current: nothing to do");
 });
 
-test("the owner's desk is its home as it is now: ~/.review-desk until it moves, and a link to it", () => {
+test("the owner's desk is its home, or a link to it", () => {
   const old = SKILL.replace("Inbox", "Old Desk");
   write(join(".claude", "skills", "inbox", "SKILL.md"), old);
-  const before = join(home, ".review-desk");
-  mkdirSync(before);
-  assert.deepEqual(runSync(refreshSkills(join(home, ".inbox"), MCP)), [], "not yet the home");
-  assert.deepEqual(runSync(refreshSkills(before, MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`]);
   mkdirSync(join(home, ".inbox"));
-  writeFileSync(claudeSkill(), old);
-  assert.deepEqual(runSync(refreshSkills(before, MCP)), [], "moved, a folder left beside it isn't the home");
-  rmSync(before, { recursive: true });
-  symlinkSync(join(home, ".inbox"), before, "junction");
-  assert.deepEqual(runSync(refreshSkills(before, MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`], "a desk through the link is");
+  const link = join(home, "desk-link");
+  symlinkSync(join(home, ".inbox"), link, "junction");
+  assert.deepEqual(runSync(refreshSkills(link, MCP)), [`refreshed the Inbox skill at ${claudeSkill()}`], "a desk through the link is");
 });
 
 // What Connect installed before the rename to Inbox: the skill as review-desk, and the MCP server named review-desk.

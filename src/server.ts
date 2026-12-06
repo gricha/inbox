@@ -35,7 +35,7 @@ import {
   type Upstream,
 } from "./errors.ts";
 import { brandIcon } from "./icons.ts";
-import { settleHome } from "./home.ts";
+import { deskHome } from "./home.ts";
 import { createMcpServer } from "./mcp.ts";
 import { instrument, logLine } from "./sentry.ts";
 import { openUrl } from "./notify.ts";
@@ -1531,7 +1531,7 @@ export const startDesk = Effect.fnUntraced(function* (
   const dropped = dropHostSession(process.env);
   if (dropped.length)
     log(`started inside a Claude Code session: dropped its ${dropped.length} variables so your agent uses your own login`);
-  const home = opts.home ?? (yield* settleHome(port, log));
+  const home = opts.home ?? deskHome();
   const desk = new Desk({
     home,
     github: createGitHub({ log }),

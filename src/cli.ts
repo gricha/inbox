@@ -753,9 +753,7 @@ const COMMANDS: Record<string, Command> = {
     }),
   install: Effect.fnUntraced(function* (x: Ctx) {
     yield* macOnly("install");
-    const { file, log } = yield* install(yield* cliPath(), undefined, (m) => {
-      x.out(m);
-    });
+    const { file, log } = yield* install(yield* cliPath());
     x.out(`${x.c.green("✓")} installed ${file}\n  inbox serve now runs at login; log: ${log}`);
     return 0;
   }),

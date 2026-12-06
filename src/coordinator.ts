@@ -28,7 +28,7 @@ import {
   type UnsafeArgument,
 } from "./errors.ts";
 import type { DriverId } from "./agents.ts";
-import { oldHome, ownersHome } from "./home.ts";
+import { ownersHome } from "./home.ts";
 import { answerOf, askOf } from "./jobs.ts";
 import { decode, field, isRecord, jsonOf, num, oneOf, str, strings } from "./narrow.ts";
 import { checkSetting } from "./settings.ts";
@@ -1030,11 +1030,10 @@ export class Coordinator {
           .sort((x, y) => (x.startedAt ?? 0) - (y.startedAt ?? 0))
           .at(-1) ??
         null;
-      // claude resumes a session only from its own folder: one from the old home's (before it moved to ~/.inbox, by its
-      // name, or the link the move left, which opens this one) is let go; one working in another folder, a worktree, isn't,
-      // even once that's removed.
+      // claude resumes a session only from its own folder: one started through another path to this one (a link to the
+      // home) is let go; one working in another folder, a worktree, isn't, even once that's removed.
       const its = (cwd: string) => Result.getOrElse(Result.try({ try: () => fs.realpathSync(cwd), catch: () => null }), () => null);
-      if (a?.cwd && !here.has(a.cwd) && (a.cwd === path.join(oldHome(), this.seat.dir) || its(a.cwd) === real)) {
+      if (a?.cwd && !here.has(a.cwd) && its(a.cwd) === real) {
         this.desk.log(`coordinator: ${a.id} ran in ${a.cwd}, not ${dir}, so the next wake starts a fresh one here`);
         yield* this.halt(a);
         a = null;

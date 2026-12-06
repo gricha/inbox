@@ -25,7 +25,7 @@ import readline from "node:readline";
 import { Cause, Effect, Exit, Fiber, Result, Schema } from "effect";
 import { BadRequest, Forbidden, messageOf, Upstream, type FsError } from "../src/errors.ts";
 import { readToken } from "../src/github/client.ts";
-import { deskHome, ownersHome, settleHome } from "../src/home.ts";
+import { deskHome, ownersHome } from "../src/home.ts";
 import { field } from "../src/narrow.ts";
 import { report } from "../src/sentry.ts";
 import { DEFAULT_PORT } from "../src/server.ts";
@@ -94,7 +94,7 @@ import { reap, startSource, type Source } from "./source.ts";
 const mac = process.platform === "darwin";
 const linux = process.platform === "linux";
 const port = Number(envVar("DESK_PORT") ?? DEFAULT_PORT);
-let home = deskHome(); // where it is now; connect() moves ~/.review-desk to ~/.inbox before the first desk starts
+const home = deskHome();
 const api = `http://127.0.0.1:${port}`; // the main process's own calls; no IPv6 guess for "localhost"
 const deskUrl = `http://localhost:${port}`;
 let uiUrl = deskUrl;
@@ -357,12 +357,6 @@ function waitText(p: Extract<DeskPlan, { run: "wait" }>): string {
 function connect(): Effect.Effect<boolean> {
   return Effect.gen(function* () {
     let waitingOn = "";
-    // This loop comes round every 15 seconds while it waits: a line the move said last time isn't said again.
-    let settleSaid = "";
-    const settleLog = (m: string) => {
-      if (m !== settleSaid) log(m);
-      settleSaid = m;
-    };
     for (;;) {
       const probe = yield* probeHealth(api);
       if (probe.kind === "desk") {
@@ -377,8 +371,6 @@ function connect(): Effect.Effect<boolean> {
         app.quit();
         return false;
       }
-      const settled = yield* settleHome(port, settleLog);
-      home = settled;
       // A desk from source that fails, or can't start yet, shows that in the window and waits for a fix; never the app's own desk in its place.
       if (plan.run === "wait") {
         if (plan.problem !== waitingOn) {
@@ -417,7 +409,7 @@ function connect(): Effect.Effect<boolean> {
         return true;
       }
       log(`starting a desk on ${deskUrl}`);
-      const started = yield* Effect.result(startHost(settled));
+      const started = yield* Effect.result(startHost(home));
       if (Result.isSuccess(started)) {
         server = started.success;
         return true;
