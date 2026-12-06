@@ -133,28 +133,15 @@ test("writeSettings fails with FsError when settings.json can't be written", () 
   assert.match(e.message, /^ENOENT: no such file or directory, open /);
 });
 
-test("settings that no longer exist (the Claude model and command) load without errors and stay in the file", () => {
+test("a setting that no longer exists (the queue's fold) loads without errors, is ignored and stays in the file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-settings-"));
   const file = path.join(dir, "settings.json");
-  fs.writeFileSync(file, JSON.stringify({ "analyze.model": "opus", "analyze.command": "/opt/bin/claude", "notify.enabled": false }));
-  const { overrides, errors, raw } = readSettings(file);
-  assert.deepEqual(errors, []);
-  assert.deepEqual(overrides, { "notify.enabled": false });
-  assert.deepEqual(raw, { "analyze.model": "opus", "analyze.command": "/opt/bin/claude", "notify.enabled": false });
-  assert.equal(checkSetting("analyze.model", "opus"), 'unknown setting "analyze.model"', "and can't be set again");
-  assert.equal(checkSetting("analyze.command", "/opt/bin/claude"), 'unknown setting "analyze.command"');
-});
-
-test("the queue's folds are gone: their old keys load without errors and are ignored", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-settings-"));
-  const file = path.join(dir, "settings.json");
-  fs.writeFileSync(file, JSON.stringify({ "queue.now_cards": 3, "queue.today_cards": 8, "queue.cards": 10, "queue.quiet_days": 7 }));
+  fs.writeFileSync(file, JSON.stringify({ "queue.cards": 10, "queue.quiet_days": 7 }));
   const { overrides, errors, raw } = readSettings(file);
   assert.deepEqual(errors, []);
   assert.deepEqual(overrides, { "queue.quiet_days": 7 });
-  assert.deepEqual(raw, { "queue.now_cards": 3, "queue.today_cards": 8, "queue.cards": 10, "queue.quiet_days": 7 });
-  assert.match(checkSetting("queue.now_cards", 3)!, /unknown/);
-  assert.match(checkSetting("queue.cards", 10)!, /unknown/);
+  assert.deepEqual(raw, { "queue.cards": 10, "queue.quiet_days": 7 });
+  assert.match(checkSetting("queue.cards", 10)!, /unknown/, "and can't be set again");
 });
 
 test("writeSettings writes through a symlinked settings.json", () => {

@@ -541,21 +541,7 @@ export function checkSetting(key: string, value: unknown): string | null {
 }
 
 // Settings that no longer exist: ignored when read, but kept in the file, so an older desk still sees the owner's choice.
-const REMOVED = new Set([
-  "analyze.model",
-  "analyze.command",
-  "agent.driver",
-  "queue.now_cards",
-  "queue.cards",
-  "queue.today_cards",
-  "coordinator.enabled",
-  "inflight.babysit",
-  "inflight.auto_merge",
-  "inflight.max_agents",
-  "inflight.trusted_bots",
-  "inflight.repos",
-  "inflight.clone_roots",
-]);
+const REMOVED = new Set(["queue.cards"]);
 
 // What settings.json holds. Bad entries fall back to their defaults; `raw` keeps them (null if unusable) so a save doesn't drop them.
 // `text` is what was read, so a watcher can tell a change: "" for no file, null for one that couldn't be read.

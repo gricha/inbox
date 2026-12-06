@@ -597,7 +597,7 @@ test("settings: saving changes the live config; bad values write nothing", async
 });
 
 test("a removed setting is ignored: no settings problem, and a save keeps it for an older desk", async () => {
-  const old = { "analyze.model": "sonnet", "inflight.babysit": false, "inflight.auto_merge": false, "notify.enabled": false };
+  const old = { "queue.cards": 10, "notify.enabled": false };
   const t = await setup([reviewAsk(1)], { settings: old });
   assert.deepEqual(t.desk.getSettings().errors, []);
   assert.equal(t.desk.settings["notify.enabled"], false);
