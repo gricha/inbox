@@ -43,7 +43,7 @@ const VITE = Number(process.env.SHOTS_VITE_PORT ?? 5190);
 const kids: ChildProcess[] = [];
 const failures: string[] = [];
 // One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
-const SHOT_MS = 60_000;
+const SHOT_MS = 30_000;
 let running: Browser | undefined; // the run's browser, for quit
 // Playwright's own headless Chromium, not your Chrome: while a run drives Chrome, macOS sends a click on Chrome's icon to
 // the run's hidden window. Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
