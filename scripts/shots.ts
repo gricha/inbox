@@ -1,10 +1,11 @@
-// npm run shots [-- --url http://localhost:47823] [--out .shots] [--only queue,review] [--jobs 4] [--pass light-wide,dark-mid]
+// npm run shots [-- --url http://localhost:47823] [--out .shots] [--only queue,review] [--jobs 2] [--pass light-wide,dark-mid]
 // [--no-icons]: visual QA. Screenshots every key state in light and dark at its window sizes (SIZES, and a browser at 200 %
 // zoom), and each theme, and fails on sideways scrolling and console errors. docs/visual.md → Checking a design change says
 // what to look at. Without --url it starts the mock API and Vite, so the data is the same on every run. A pass (a theme at a
 // size) runs in one of --jobs processes, each with its own mock and Vite on SHOTS_MOCK_PORT + n and SHOTS_VITE_PORT + n.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Locator, type Page, type Request as Sent, type Route } from "playwright-core";
 import { siGmail } from "simple-icons";
@@ -59,6 +60,9 @@ process.on("SIGHUP", quit(129));
 // A job hears its run go through the channel it was started with, which mustn't keep it alive once its passes are done.
 process.channel?.unref();
 process.on("disconnect", quit(1));
+// A run is background work, so it yields the processor to what you're doing; its jobs, mocks, Vites and browsers inherit
+// this.
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 // The mock's clock: each shot starts at the mock's start, t0 (POST /api/mock/clock, and the page's clock with it), so ages
 // read the same however long the run has gone. What a shot makes up is dated by it. Real time against a desk at --url.
 const clock = { t0: 0, from: 0 };
@@ -7795,7 +7799,8 @@ for (const p of picked ?? [])
   if (!PASSES.some((x) => x.name === p)) throw new Error(`--pass ${p}: no such pass; they are ${PASSES.map((x) => x.name).join(", ")}`);
 const passes = PASSES.filter((p) => p.these.length && (!picked || picked.includes(p.name)));
 const job = arg("--job");
-const asked = Number(arg("--jobs") ?? (real || picked ? 1 : 4));
+// Each job takes 2 to 3 GB: more than two can make the rest of the machine swap.
+const asked = Number(arg("--jobs") ?? (real || picked ? 1 : 2));
 if (!(asked >= 1)) throw new Error(`--jobs ${arg("--jobs")}: give a count, 1 or more`);
 if (real && asked > 1) throw new Error("--jobs runs a mock per job: drop it with --url");
 const jobs = Math.min(asked, passes.length);

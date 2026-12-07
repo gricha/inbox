@@ -321,14 +321,15 @@ colours), `-light` (a live switch to Nord, then Lupine) and `-settings`.
 While iterating, `npm run shots -- --only queue,beside` runs the shots whose names contain one of those words.
 
 Each theme at each size is a pass, in one page, on a fresh mock: what one pass's shots leave in the mock never reaches
-the next, and every mock starts at the run's one start time. `--jobs 4` (the default) splits the passes over four
+the next, and every mock starts at the run's one start time. `--jobs 2` (the default) splits the passes over two
 processes, the biggest first onto the one with the fewest shots so far; each runs its own mock and Vite, and the first
-also draws the icons, so a pass shoots the same in any job. A full run takes about 17 minutes; `--jobs 1` runs the
-passes one after another (about 65). `--pass light-wide,dark-mid` runs only those passes and keeps what's already in
-`--out`. Against a desk at `--url` it's one process. Job n uses `SHOTS_MOCK_PORT + n` and `SHOTS_VITE_PORT + n` (47830
-and 5190 by default), so keep two checkouts' bases at least `--jobs` apart. A run stops early if something already
-answers on its ports. Stopping a run (Ctrl-C, a kill, even of only the first process) takes its jobs, mocks, Vites and
-browsers with it.
+also draws the icons, so a pass shoots the same in any job. A full run takes about 26 minutes. Each job takes 2 to 3 GB,
+so `--jobs 4` suits only an otherwise idle machine, and `--jobs 1` runs the passes one after another. A run lowers its
+own priority, which all it starts inherit, to leave the processor to what you're doing. `--pass light-wide,dark-mid`
+runs only those passes and keeps what's already in `--out`. Against a desk at `--url` it's one process. Job n uses
+`SHOTS_MOCK_PORT + n` and `SHOTS_VITE_PORT + n` (47830 and 5190 by default), so keep two checkouts' bases at least
+`--jobs` apart. A run stops early if something already answers on its ports. Stopping a run (Ctrl-C, a kill, even of
+only the first process) takes its jobs, mocks, Vites and browsers with it.
 
 ### What to look at
 
