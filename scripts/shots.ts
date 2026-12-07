@@ -44,6 +44,13 @@ const failures: string[] = [];
 // One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
 const SHOT_MS = 60_000;
 let running: Browser | undefined; // the run's browser, for quit
+// Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
+const launch = () => chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+// The run's browser, started again if it went away (a crash, or quit by hand), so the run goes on.
+async function liveBrowser(): Promise<Browser> {
+  if (!running?.isConnected()) running = await launch();
+  return running;
+}
 // Stopped from outside (Ctrl-C, a kill, the run that started this job gone), the run takes its jobs, mocks, Vites and
 // browser with it rather than leave them running.
 const quit = (code: number) => () => {
@@ -8008,15 +8015,12 @@ async function stopped(work: Promise<void>): Promise<string | null> {
 async function shoot(): Promise<void> {
   const url = real ?? (await start());
   if (!real) clock.t0 = Number(field(await (await fetch(`http://127.0.0.1:${MOCK}/api/mock/clock`)).json(), "t0"));
-  // Ours, not Playwright's: stopped from outside, the run closes its browser and then exits (quit).
-  const chrome = await chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
-  running = chrome;
   for (const [i, pass] of passes.entries()) {
     const { name, theme, size, these } = pass;
     if (!real && i) await freshMock();
     // A full run takes a while and says nothing until it ends: this line tells slow from stuck.
     console.log(`${name}: ${these.length} shots${job === undefined ? "" : ` in job ${job}`}, from ${new Date().toLocaleTimeString()}`);
-    let page = await openPage(chrome, url, pass);
+    let page = await openPage(await liveBrowser(), url, pass);
     for (const shot of these) {
       const file = `${theme}-${size.name}-${shot.name}.png`;
       const why = await stopped(shootOne(page, shot, pass, file));
@@ -8037,10 +8041,10 @@ async function shoot(): Promise<void> {
       refusing.clear();
       await page.close().catch(() => {});
       if (!real) await freshMock();
-      page = await openPage(chrome, url, pass);
+      page = await openPage(await liveBrowser(), url, pass);
     }
     await page.close();
   }
-  if (icons) files.push(...(await iconSheets(chrome, url)));
-  await chrome.close();
+  if (icons) files.push(...(await iconSheets(await liveBrowser(), url)));
+  await running?.close();
 }
