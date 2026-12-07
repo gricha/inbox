@@ -4189,7 +4189,8 @@ const SHOTS: Shot[] = [
     name: "handoff-sent",
     go: async (page) => {
       await page.route("**/api/act", async (route) => {
-        if (field(route.request().postDataJSON(), "action") !== "inflight") await route.continue();
+        if (field(route.request().postDataJSON(), "action") === "inflight") stall(route);
+        else await route.continue();
       });
       await review("acme/worker#875")(page);
       await page.getByRole("button", { name: "Hand off for merge" }).click();
@@ -7420,7 +7421,8 @@ const SHOTS: Shot[] = [
     name: "row-done-next",
     go: async (page) => {
       await page.route("**/api/act", async (route) => {
-        if (field(route.request().postDataJSON(), "action") !== "done") await route.continue();
+        if (field(route.request().postDataJSON(), "action") === "done") stall(route);
+        else await route.continue();
       });
       await at("#/")(page);
       const row = ".queue .line:not(.inq, .session, .memo) >> nth=1";
@@ -8052,6 +8054,13 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
   asking.clear();
   page.on("request", (r) => {
     if (r.resourceType() === "fetch" || r.resourceType() === "xhr") asking.add(r);
+  });
+  // A new document (a load or reload, not a hash change): what the old one asked never reports its end.
+  let shown = "";
+  page.on("framenavigated", (f) => {
+    if (f !== page.mainFrame()) return;
+    if (f.url() === shown || f.url().split("#")[0] !== shown.split("#")[0]) asking.clear();
+    shown = f.url();
   });
   page.on("requestfinished", (r) => asking.delete(r));
   page.on("requestfailed", (r) => asking.delete(r));
