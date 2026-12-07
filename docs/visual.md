@@ -309,13 +309,14 @@ on every run: it syncs only when a shot asks, never on a timer, and each shot st
 | wide | 1280×820                                                                                                            | all                                                                      |
 | mid  | 900×700                                                                                                             | all                                                                      |
 | min  | 780×600                                                                                                             | all                                                                      |
-| mac  | 1280×820, the macOS app's shell with traffic lights (a stand-in bridge; only `status()` is faked)                   | all                                                                      |
+| mac  | 1280×820, the macOS app's shell with traffic lights (a stand-in bridge; only `status()` is faked)                   | those that ask for it: `setup`, `queue`, the `beside-*` ones, …          |
 | xl   | 1440×900                                                                                                            | `queue`, `settings-github`, the `beside-*` ones                          |
 | zoom | 1280×820 at 200 % (640×410 at 2x); `zoom-512` is the Inbox at 250 % (512×328), its sidebar row scrolled to Settings | `zoom-queue`, `zoom-review`, `zoom-inquiry`, `zoom-settings`, `zoom-512` |
 
-Each runs in light and dark. Each theme has `theme-<id>`, `-review`, `-ask` and `-inflight` at the four main sizes and
-`-settings` at wide. Omarchy has `theme-omarchy` and `-review` (Hackerman, a theme the desk makes from its colours),
-`-light` (a live switch to Nord, then Lupine) and `-settings`.
+Each runs in light and dark, but a shot that picks its own theme (the `theme-*` ones, `review-verdict`) looks the same
+over either, so it runs in light only. Each theme has `theme-<id>`, `-review`, `-ask` and `-inflight` at wide, mid and
+min, and `-settings` at wide. Omarchy has `theme-omarchy` and `-review` (Hackerman, a theme the desk makes from its
+colours), `-light` (a live switch to Nord, then Lupine) and `-settings`.
 
 While iterating, `npm run shots -- --only queue,beside` runs the shots whose names contain one of those words.
 

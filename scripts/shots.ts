@@ -163,6 +163,7 @@ interface Shot {
   after?: (page: Page) => Promise<void>; // puts back what `go` changed in the mock
   writes?: true; // changes the desk's settings or state: only against the mock, never a real desk at --url
   sizes?: string[]; // only at these of SIZES; without it, at every size but the ones a shot must ask for
+  themed?: true; // picks its own theme, so it looks the same over the system's light or dark: shot in the light pass only
   held?: true; // shot with the pointer where `go` left it: a drag in progress
 }
 // The chat's asks, for every item or one (?item=).
@@ -890,7 +891,8 @@ const firstPassShot = (name: string, pass: FirstPass, viewport?: { width: number
 const SYNCING: FirstPass = { step: "sync", done: 4, total: 12, found: 63, line: "Getting your PRs from GitHub… 63 found so far" };
 const SORTING: FirstPass = { step: "sort", done: 40, total: 120, found: 120, line: "Sorting 120 PRs… 40 done" };
 const SHOTS: Shot[] = [
-  setupShot("setup", {}),
+  // No sidebar here: the traffic lights sit over the page itself.
+  { ...setupShot("setup", {}), sizes: ["wide", "mid", "min", "mac"] },
   setupShot("setup-github", { github: false }),
   setupShot("setup-picked", { github: false }, undefined, true),
   setupShot("setup-narrow", {}, { width: 390, height: 760 }),
@@ -2235,39 +2237,49 @@ const SHOTS: Shot[] = [
   {
     name: "review-verdict",
     sizes: ["wide"],
+    themed: true,
     go: async (page) => {
       const want = [
         ["look", "--red"],
         ["skim", "--amber"],
         ["skip", "--green"],
       ] as const;
-      for (const id of THEMES.map((t) => t.id)) {
-        await pickTheme(id)(page);
-        const seen: Record<string, string> = {};
-        for (const [verdict, token] of want) {
-          await unroute(page);
-          await reviewAs((v) => {
-            if (v.ai) v.ai.verdict = verdict;
-          })(page);
-          await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
-          await page.locator(`.rv-ref .rv-tag.v-${verdict}`).waitFor({ timeout: 15_000 });
-          const tag = await page.evaluate<{ color: string; token: string }>(`(() => {
+      const seen = new Map<string, string[]>();
+      for (const [verdict, token] of want) {
+        await unroute(page);
+        await reviewAs((v) => {
+          if (v.ai) v.ai.verdict = verdict;
+        })(page);
+        await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
+        await page.locator(`.rv-ref .rv-tag.v-${verdict}`).waitFor({ timeout: 15_000 });
+        // Each theme as web/src/theme.ts paints one, in place rather than a reload each; no transition between them.
+        const tags = await page.evaluate<[string, { color: string; token: string }][]>(`(() => {
+          const root = document.documentElement, still = document.createElement("style"), out = [];
+          still.textContent = "* { transition: none !important }";
+          document.head.append(still);
+          for (const id of ${JSON.stringify(THEMES.map((t) => t.id))}) {
+            root.dataset.theme = id;
             const probe = document.createElement("span");
             probe.style.color = "var(${token})";
             document.body.append(probe);
-            const token = getComputedStyle(probe).color;
+            out.push([id, { color: getComputedStyle(document.querySelector(".rv-ref .rv-tag")).backgroundColor, token: getComputedStyle(probe).color }]);
             probe.remove();
-            return { color: getComputedStyle(document.querySelector(".rv-ref .rv-tag")).backgroundColor, token };
-          })()`);
+          }
+          delete root.dataset.theme;
+          still.remove();
+          return out;
+        })()`);
+        for (const [id, tag] of tags) {
           if (tag.color !== tag.token) failures.push(`review-verdict: ${id}'s ${verdict} tag is ${tag.color}, not ${token}`);
-          seen[verdict] = tag.color;
+          seen.set(id, [...(seen.get(id) ?? []), tag.color]);
         }
-        if (new Set(Object.values(seen)).size !== 3) failures.push(`review-verdict: ${id}'s tags share a colour ${JSON.stringify(seen)}`);
       }
+      for (const [id, colors] of seen)
+        if (new Set(colors).size !== 3) failures.push(`review-verdict: ${id}'s tags share a colour ${JSON.stringify(colors)}`);
     },
     after: async (page) => {
       await unroute(page);
-      await systemTheme(page);
+      await fresh(page);
     },
   },
   // The top of a review stays short, so the diff starts high: the actions are the sidebar's and your comment's box the
@@ -6567,11 +6579,12 @@ const SHOTS: Shot[] = [
       await at("#/settings/notify")(page);
     },
   },
-  // Each theme picked on this device, over the system's light or dark: the queue, a row selected, a review, the chat, Merging
-  // and Settings. `--only theme-<id>` shoots one theme's.
+  // Each theme picked on this device: the queue, a row selected, a review, the chat, Merging and Settings. `--only theme-<id>`
+  // shoots one theme's.
   ...THEMES.map((t) => t.id).flatMap((id): Shot[] => [
     {
       name: `theme-${id}`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await page.locator(".queue [data-id]").nth(1).locator(".row-main").focus();
@@ -6580,6 +6593,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-review`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await review("acme/api#4127")(page);
@@ -6588,6 +6602,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-ask`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await review("me/notes-app#12")(page);
@@ -6599,6 +6614,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-inflight`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await at("#/inflight")(page);
@@ -6609,6 +6625,7 @@ const SHOTS: Shot[] = [
     // Settings' controls in the theme's colours, on the Agent part: its select, the filled Connect, a switch on and one off.
     {
       name: `theme-${id}-settings`,
+      themed: true,
       go: async (page) => {
         await settingsAs((v) => {
           v.values["agent.coordinator_bypass"] = false;
@@ -6637,6 +6654,7 @@ const SHOTS: Shot[] = [
   // in Lupine's, and This device offering Omarchy with the theme it has on.
   {
     name: "theme-omarchy",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await page.locator(".queue [data-id]").nth(1).locator(".row-main").focus();
@@ -6645,6 +6663,7 @@ const SHOTS: Shot[] = [
   },
   {
     name: "theme-omarchy-review",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await review("acme/api#4127")(page);
@@ -6655,6 +6674,7 @@ const SHOTS: Shot[] = [
     // Omarchy switching while the window's open, as the event stream hands the window a switch: to Nord, which is the
     // desk's own, then to Lupine.
     name: "theme-omarchy-light",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       const switchTo = (o: OmarchyTheme) =>
@@ -6675,6 +6695,7 @@ const SHOTS: Shot[] = [
     // Omarchy switching from a dark theme to a light one with a review open: the diff's code takes the light colours at
     // once, as the sheet does, rather than at the window's next tick.
     name: "theme-omarchy-review-switch",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await review("acme/api#4127")(page);
@@ -6694,6 +6715,7 @@ const SHOTS: Shot[] = [
   },
   {
     name: "theme-omarchy-settings",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await at("#/settings/app")(page);
@@ -7645,8 +7667,9 @@ const SIZES: { name: string; width: number; height: number; mac: boolean; asked?
   { name: "wide", width: 1280, height: 820, mac: false },
   { name: "mid", width: 900, height: 700, mac: false },
   { name: "min", width: 780, height: 600, mac: false },
-  // What the owner sees: the desktop app on macOS, which pads for the traffic lights.
-  { name: "mac", width: 1280, height: 820, mac: true },
+  // What the owner sees: the desktop app on macOS, which pads for the traffic lights. Only for the shots that ask for it:
+  // elsewhere it's wide with the same sidebar.
+  { name: "mac", width: 1280, height: 820, mac: true, asked: true },
   // A big window: the list beside a review with room, the queue and Settings; only for the shots that ask for it.
   { name: "xl", width: 1440, height: 900, mac: false, asked: true },
 ];
@@ -7729,7 +7752,7 @@ const PASSES = (["light", "dark"] as const).flatMap((theme) =>
     name: `${theme}-${size.name}`,
     theme,
     size,
-    these: shots.filter((shot) => (shot.sizes ? shot.sizes.includes(size.name) : !size.asked)),
+    these: shots.filter((shot) => (shot.sizes ? shot.sizes.includes(size.name) : !size.asked) && !(shot.themed && theme === "dark")),
   })),
 );
 const picked = arg("--pass")?.split(",");
