@@ -42,6 +42,23 @@ const kids: ChildProcess[] = [];
 const failures: string[] = [];
 // One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
 const SHOT_MS = 60_000;
+let running: Browser | undefined; // the run's browser, for quit
+// Stopped from outside (Ctrl-C, a kill, the run that started this job gone), the run takes its jobs, mocks, Vites and
+// browser with it rather than leave them running.
+const quit = (code: number) => () => {
+  for (const k of kids) k.kill();
+  const closed = running?.close() ?? Promise.resolve();
+  const late = new Promise<void>((done) => {
+    setTimeout(done, 3000);
+  });
+  void Promise.race([closed, late]).finally(() => process.exit(code));
+};
+process.on("SIGINT", quit(130));
+process.on("SIGTERM", quit(143));
+process.on("SIGHUP", quit(129));
+// A job hears its run go through the channel it was started with, which mustn't keep it alive once its passes are done.
+process.channel?.unref();
+process.on("disconnect", quit(1));
 // The mock's clock: each shot starts at the mock's start, t0 (POST /api/mock/clock, and the page's clock with it), so ages
 // read the same however long the run has gone. What a shot makes up is dated by it. Real time against a desk at --url.
 const clock = { t0: 0, from: 0 };
@@ -117,7 +134,8 @@ async function up(url: string, ms = 30_000): Promise<void> {
 }
 
 const node = (args: string[], env: Record<string, string>) => {
-  const kid = spawn(process.execPath, args, { cwd: root, env: { ...process.env, ...env }, stdio: "ignore" });
+  // The channel lets the mock end with the job that started it, however that ends (web/mock/server.ts).
+  const kid = spawn(process.execPath, args, { cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "ignore", "ipc"] });
   kids.push(kid);
   return kid;
 };
@@ -146,6 +164,20 @@ async function freshMock(): Promise<void> {
 }
 
 async function start(): Promise<string> {
+  // Something left on a port would answer for this run's mock or Vite, with another run's data.
+  for (const [at, env] of [
+    [`http://127.0.0.1:${MOCK}/health`, "SHOTS_MOCK_PORT"],
+    [`http://localhost:${VITE}/`, "SHOTS_VITE_PORT"],
+  ] as const)
+    if (
+      await fetch(at).then(
+        () => true,
+        () => false,
+      )
+    )
+      throw new Error(
+        `${at} already answers: another shots run, or one left over (lsof -i :${new URL(at).port}). Stop it, or move this run with ${env}`,
+      );
   await freshMock();
   // Its own deps cache per port, so the jobs' Vites never rewrite one another's.
   node(["node_modules/vite/bin/vite.js", "--config", "web/vite.config.ts", "--port", String(VITE), "--strictPort"], {
@@ -7789,7 +7821,7 @@ async function fork(): Promise<void> {
         ["--disable-warning=ExperimentalWarning", path.join(root, "scripts/shots.ts"), ...flags, ...(i || !icons ? ["--no-icons"] : [])],
         {
           cwd: root,
-          stdio: "inherit",
+          stdio: ["inherit", "inherit", "inherit", "ipc"],
           env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i), SHOTS_T0: t0 },
         },
       );
@@ -7971,7 +8003,9 @@ async function stopped(work: Promise<void>): Promise<string | null> {
 async function shoot(): Promise<void> {
   const url = real ?? (await start());
   if (!real) clock.t0 = Number(field(await (await fetch(`http://127.0.0.1:${MOCK}/api/mock/clock`)).json(), "t0"));
-  const chrome = await chromium.launch({ channel: "chrome" });
+  // Ours, not Playwright's: stopped from outside, the run closes its browser and then exits (quit).
+  const chrome = await chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  running = chrome;
   for (const [i, pass] of passes.entries()) {
     const { name, theme, size, these } = pass;
     if (!real && i) await freshMock();

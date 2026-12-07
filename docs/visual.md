@@ -326,7 +326,9 @@ processes, the biggest first onto the one with the fewest shots so far; each run
 also draws the icons, so a pass shoots the same in any job. A full run takes about 17 minutes; `--jobs 1` runs the
 passes one after another (about 65). `--pass light-wide,dark-mid` runs only those passes and keeps what's already in
 `--out`. Against a desk at `--url` it's one process. Job n uses `SHOTS_MOCK_PORT + n` and `SHOTS_VITE_PORT + n` (47830
-and 5190 by default), so keep two checkouts' bases at least `--jobs` apart.
+and 5190 by default), so keep two checkouts' bases at least `--jobs` apart. A run stops early if something already
+answers on its ports. Stopping a run (Ctrl-C, a kill, even of only the first process) takes its jobs, mocks, Vites and
+browsers with it.
 
 ### What to look at
 
