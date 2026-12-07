@@ -2473,7 +2473,8 @@ const SHOTS: Shot[] = [
       await page.waitForTimeout(400);
       const away = (await says().catch(() => null))?.hash ?? decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (away === "#/review/acme/api#4127") failures.push("review-comment: the next-item key didn't leave the review");
-      await page.keyboard.press(`${mod}+BracketLeft`);
+      // Back by history: its row in the list is its project's, which the previous-item key opens.
+      await page.goBack();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
       await page.waitForTimeout(400);
       await talk(page);
@@ -7565,7 +7566,8 @@ const SHOTS: Shot[] = [
   {
     name: "review-approve-moved-on",
     go: async (page) => {
-      const id = "acme/api#4127";
+      // Not api#4127: its row is its project's, which opens the project's page.
+      const id = "acme/worker#882";
       const mod = process.platform === "darwin" ? "Meta" : "Control";
       const answers: Route[] = [];
       await page.route("**/approve", (route) => {
@@ -7604,7 +7606,8 @@ const SHOTS: Shot[] = [
         const walk = (x) => {
           if (Array.isArray(x)) x.forEach(walk);
           else if (x && typeof x === "object") {
-            if (typeof x.id === "string" && typeof x.kind === "string") kinds[x.id] = x.kind;
+            // A project's row opens the project's page, not a review.
+            if (typeof x.id === "string" && typeof x.kind === "string") kinds[x.id] = x.project ? "project" : x.kind;
             Object.values(x).forEach(walk);
           }
         };
