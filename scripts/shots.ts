@@ -1913,7 +1913,7 @@ const SHOTS: Shot[] = [
       await queueAs((q) => {
         q.notes.urgent.unshift({
           id: "stuck-merging",
-          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          at: new Date(mockNow() - 2 * 3_600_000).toISOString(),
           text: "Merging is stuck: your agent can't run (3 PRs waiting)",
           remind_at: null,
           reminded_at: null,
@@ -2996,7 +2996,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#4127") return;
         v.card.handed_back = {
           reason: "getsentry CI needs a collaborator's 'Trigger: getsentry tests' label on a bot's PR",
-          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          at: new Date(mockNow() - 2 * 3_600_000).toISOString(),
         };
       })(page);
       await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
@@ -3219,7 +3219,7 @@ const SHOTS: Shot[] = [
           if (c.id === "acme/api#3051")
             Object.assign(c, {
               cta: "reviewers",
-              handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+              handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
               group: "back",
               why: "nobody's asked to review it: add reviewers",
             });
@@ -3241,7 +3241,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#3051") return;
         Object.assign(v.card, {
           cta: "reviewers",
-          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
           why: "nobody's asked to review it: add reviewers",
         });
         delete v.card.hands_off;
@@ -3272,7 +3272,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#3051") return;
         Object.assign(v.card, {
           cta: "reviewers",
-          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
           why: "nobody's asked to review it: add reviewers",
           review: "none",
           hands_off: true,
