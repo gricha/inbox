@@ -300,6 +300,7 @@ function detail(c: Card): ItemDetail {
     generating: false,
     activity: EVENTS.filter((e) => e.item_id === c.id).toReversed(),
     stack: null,
+    project: null,
   };
 }
 

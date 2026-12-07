@@ -2,19 +2,8 @@ import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dependencies } from "../src/deps.ts";
-import {
-  buildStacks,
-  grouped,
-  lineOf,
-  oneLinePerStack,
-  probeKey,
-  stackRef,
-  stackView,
-  toFetch,
-  type Seat,
-  type Stacks,
-} from "../src/stacks.ts";
-import type { Bucket, Card, Item } from "../src/types.ts";
+import { buildStacks, grouped, lineOf, probeKey, stackRef, stackView, toFetch, type Seat } from "../src/stacks.ts";
+import type { Bucket, Item } from "../src/types.ts";
 import { idle, myPr, reviewAsk, setup, teamPing } from "./helpers/desk.ts";
 import { hoursAgo, makeItem, NOW } from "./helpers/items.ts";
 import { run, runSync } from "./helpers/run.ts";
@@ -27,10 +16,6 @@ const pr = (n: number, on: string | number, o: Partial<Item> = {}) =>
 const id = (n: number, repo = "acme/api") => `${repo}#${n}`;
 const ids = (...ns: number[]) => ns.map((n) => id(n));
 const at = (min: number) => new Date(NOW.getTime() + min * 60_000).toISOString();
-const card = (n: number, bucket: Bucket, s: Stacks): Card => {
-  const stack = stackRef(s, id(n));
-  return { id: id(n), bucket, ...(stack && { stack }) } as Card;
-};
 const seats =
   (b: Record<number, Bucket>) =>
   (x: string): Seat => {
@@ -136,42 +121,6 @@ test("stale data that loops still makes a stack", () => {
   const s = buildStacks([pr(1, 2), pr(2, 1)]);
   assert.equal(s.nodes.size, 2);
   assert.equal(lineOf(s, id(1)).length, 2);
-});
-
-test("one line per stack: the lowest PR in the most urgent section stands for it and names the rest", () => {
-  const s = buildStacks([pr(1, "main"), pr(2, 1), pr(3, 2), pr(4, 3), pr(5, 4), pr(9, "main"), pr(6, 2)]);
-  const sections = {
-    now: [card(9, "now", s), card(4, "now", s)],
-    today: [card(3, "today", s), card(2, "today", s)],
-    later: [card(1, "later", s), card(6, "later", s)],
-    fyi: [card(5, "fyi", s)],
-  };
-  const order = ["now", "today", "later", "fyi"] as const;
-  const leads = oneLinePerStack(sections, order, s);
-  assert.deepEqual(
-    order.map((k) => sections[k].map((c) => c.id)),
-    [ids(9, 4), [], [], []],
-  );
-  assert.deepEqual(
-    leads.map((c) => [c.id, c.stack]),
-    [[id(4), { id: id(1), pos: 4, size: 5, folded: ids(1, 2, 3, 6, 5) }]],
-  );
-
-  const t = {
-    now: [card(9, "now", s)],
-    today: [card(3, "today", s), card(6, "today", s), card(2, "today", s)],
-    later: [card(1, "later", s)],
-  };
-  oneLinePerStack(t, ["now", "today", "later"], s);
-  assert.deepEqual(
-    t.today.map((c) => [c.id, c.stack?.folded]),
-    [[id(2), ids(1, 3, 6)]],
-    "the lowest in Today, at its own place; on a tie the main line before a fork",
-  );
-  assert.deepEqual(
-    t.now.map((c) => [c.id, c.stack]),
-    [[id(9), undefined]],
-  );
 });
 
 test("a stack's rows go together, bottom first, where its first row was", () => {
@@ -490,15 +439,6 @@ test("a PR a probe finds that the desk stored before it kept branches is fetched
 test("a ref counts the PR's own line: forks over a merged bottom are two PRs, not one 1/1 stack", () => {
   const s = buildStacks([pr(1, "main", { state: "merged" }), pr(2, 1), pr(3, 1)]);
   assert.deepEqual([stackRef(s, id(2)), stackRef(s, id(3))], [undefined, undefined]);
-  const later = { later: [card(2, "later", s), card(3, "later", s)] };
-  oneLinePerStack(later, ["later"], s);
-  assert.deepEqual(
-    later.later.map((c) => [c.id, c.stack]),
-    [
-      [id(2), undefined],
-      [id(3), undefined],
-    ],
-  );
   assert.deepEqual(
     stackView(s, id(3), seats({}))?.forks.map((m) => m.number),
     [2],

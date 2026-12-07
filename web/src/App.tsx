@@ -58,6 +58,7 @@ import { filterPeople, kindButtons, matches } from "./filter.ts";
 import type { RowCtx } from "./components/CardRow.tsx";
 import { startSentry } from "./sentry.ts";
 import { CommentBar } from "./components/CommentBar.tsx";
+import { ProjectPage } from "./components/Project.tsx";
 import { NoteBar, NotePage, noteOf, type NoteCtx } from "./components/Note.tsx";
 import { Beside } from "./components/Beside.tsx";
 import { Chat, type About, type Spot } from "./components/Chat.tsx";
@@ -441,7 +442,8 @@ export function App() {
     lastPage.current = route.name;
     if (from === route.name || !LIST_PAGES.has(route.name)) return;
     const returning =
-      (from === "review" || from === "inquiry" || from === "note" || from === "session") && left.current?.page === route.name;
+      (from === "review" || from === "inquiry" || from === "note" || from === "session" || from === "project") &&
+      left.current?.page === route.name;
     window.scrollTo(0, returning ? left.current!.y : 0);
   }, [route.name]);
 
@@ -469,7 +471,7 @@ export function App() {
   useEffect(() => {
     const from = lastRoute.current;
     lastRoute.current = route.name;
-    const trip = (n: Route["name"]) => n === "review" || n === "inquiry" || n === "note" || n === "session";
+    const trip = (n: Route["name"]) => n === "review" || n === "inquiry" || n === "note" || n === "session" || n === "project";
     if (trip(route.name) || trip(from)) return;
     setSelected(null);
     setLaneSel(null);
@@ -491,7 +493,8 @@ export function App() {
         route.name === "session" ||
         route.name === "item" ||
         route.name === "doc" ||
-        route.name === "log"
+        route.name === "log" ||
+        route.name === "project"
         ? "queue"
         : route.name,
     );
@@ -1498,6 +1501,17 @@ export function App() {
     runUi(seen(c));
   }
 
+  // A row opens as its click: a project's on its page, its design and PRs; any other as openCard.
+  function openRow(c: Card) {
+    if (!c.project) {
+      openCard(c);
+      return;
+    }
+    setPicked([]);
+    setSelected(c.id);
+    go({ name: "project", id: c.project.id });
+  }
+
   // Hand off for merge: your own open PR goes to Merging (you're done; your agent gets it merged). Back to desk undoes it.
   function handOff(c: Card) {
     backed.drop(c.id);
@@ -1843,8 +1857,8 @@ export function App() {
     else if (k === "analyze" || k === "trust" || k === "fix" || k === "block" || k === "unblock") runUi(issueAct(c, k));
     else if (k === "cta" && c.cta === "ready") markReady(c);
     else if (k === "cta" && c.cta === "handoff") handOff(c);
-    else if (k === "cta" && c.cta === "reviewers")
-      openCard(c); // its review, with the reviewers box ready
+    else if (k === "cta" && (c.cta === "reviewers" || c.cta === "reply"))
+      openCard(c); // its review, with the reviewers box or its first reply ready
     else if (k === "handoff") handOff(c);
     else if (k === "open") {
       window.open(c.url, "_blank", "noopener,noreferrer");
@@ -1870,7 +1884,14 @@ export function App() {
   // row would; with neither, the list's first or last. Merging steps through its PRs.
   const stepAt = useRef<string | null>(null);
   function stepTo(by: 1 | -1) {
-    const shown = route.name === "review" || route.name === "session" ? route.id : route.name === "inquiry" ? inquiryOf(route.id) : null;
+    const shown =
+      route.name === "review" || route.name === "session"
+        ? route.id
+        : route.name === "inquiry"
+          ? inquiryOf(route.id)
+          : route.name === "project"
+            ? (flat.find((c) => c.project?.id === route.id)?.id ?? null)
+            : null;
     // An issue it opened in place beside a review is where it is, not the review still drawn.
     const last = stepAt.current;
     const here = laneList
@@ -1902,7 +1923,7 @@ export function App() {
       go({ name: "session", id: s.id });
     } else if (c?.kind === "pr") {
       setExpanded(null);
-      openCard(c);
+      openRow(c);
     } else if (c) {
       // An issue opens in place on its list, so a review or a question gives way to the list.
       if (route.name === "review" || route.name === "inquiry") go({ name: listPage ?? "queue" });
@@ -1957,7 +1978,14 @@ export function App() {
       return;
     }
     if (e.key !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-    if (route.name === "review" || route.name === "inquiry" || route.name === "note" || route.name === "session" || route.name === "log")
+    if (
+      route.name === "review" ||
+      route.name === "inquiry" ||
+      route.name === "note" ||
+      route.name === "session" ||
+      route.name === "log" ||
+      route.name === "project"
+    )
       return; // they read their own Esc
     const onList = LIST_PAGES.has(route.name) || route.name === "inflight"; // where the search reads a list
     const part = route.name === "settings" ? settingsBack(route.section) : null;
@@ -2087,7 +2115,7 @@ export function App() {
     leaving,
     details,
     boardLabel,
-    click: openCard,
+    click: openRow,
     select: (c) => {
       setSelected(c.id);
     },
@@ -2220,8 +2248,23 @@ export function App() {
 
   // The list beside a review or a question, and the row it marks: the open item's.
   const side = broken ? null : beside({ route, roomy, crowded, folded: listFolded, chat: chatOpen, peek });
+  // A project's row is the one card that stands for it.
+  const projectRow = (id: string) =>
+    view
+      ? (Object.values(view.sections)
+          .flat()
+          .find((c) => c.project?.id === id)?.id ?? null)
+      : null;
   const openSel =
-    route.name === "review" ? route.id : route.name === "inquiry" ? inquiryOf(route.id) : route.name === "note" ? noteOf(route.id) : null;
+    route.name === "review"
+      ? route.id
+      : route.name === "inquiry"
+        ? inquiryOf(route.id)
+        : route.name === "note"
+          ? noteOf(route.id)
+          : route.name === "project"
+            ? projectRow(route.id)
+            : null;
   // Kept per device; beside the chat in a window under 1600px, showing or hiding it lasts until the chat closes.
   function foldList() {
     if (side !== "open") {
@@ -2480,6 +2523,19 @@ export function App() {
             />
           )}
           {route.name === "session" && !broken && <SessionPage key={route.id} id={route.id} loads={loads} now={now} ctx={sesPage} />}
+          {route.name === "project" && !broken && (
+            <ProjectPage
+              key={route.id}
+              id={route.id}
+              loads={loads}
+              me={me}
+              now={now}
+              flash={flash}
+              onBack={() => {
+                go({ name: reviewFrom });
+              }}
+            />
+          )}
           {route.name === "inflight" && !broken && (
             <Inflight
               view={laneShown}

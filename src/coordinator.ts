@@ -5,7 +5,6 @@
 // and `opencode run --session`, the same way.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { Effect, Result, Schema } from "effect";
 import type { Core, Desk } from "./desk.ts";
@@ -49,6 +48,7 @@ import {
   opencodeRunArgs,
   opencodeSession,
   runCommand,
+  transcriptPath,
 } from "./review.ts";
 import {
   AGENT_NAME,
@@ -1320,12 +1320,6 @@ export function trustCodex(dir: string, file: string): boolean {
 const TAIL = 256 * 1024; // of its transcript, read for its latest steps
 const STEPS = 5;
 const STEP_LEN = 140;
-
-// Where Claude Code keeps a session's transcript: its projects folder, by its folder with every other character a dash.
-export function transcriptPath(s: { sessionId: string; cwd: string }): string {
-  const home = process.env.CLAUDE_CONFIG_DIR?.trim() ? process.env.CLAUDE_CONFIG_DIR : path.join(os.homedir(), ".claude");
-  return path.join(home, "projects", s.cwd.replaceAll(/[^A-Za-z0-9]/g, "-"), `${s.sessionId}.jsonl`);
-}
 
 const TALLY = Schema.Record(Schema.String, Schema.Number);
 

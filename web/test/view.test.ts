@@ -92,6 +92,7 @@ import {
   filterRest,
   githubRef,
   kindButtons,
+  matches,
   parseFilter,
   shownKind,
   toggleShow,
@@ -1726,4 +1727,14 @@ test("FYI folds after its first five rows, its notes counted among them", () => 
   assert.equal(fyiShown(rows.slice(0, 6), null), null); // a fold of one row is no fold
   assert.equal(fyiShown(rows, "pr2"), 5);
   assert.equal(fyiShown(rows, "pr3"), null); // the selected row is further down
+});
+
+test("the filter finds a project's row by its name, which is its title, and still by its PR's own title", () => {
+  const row = card("acme/api#4127", {
+    title: "Stream partial results from the query planner",
+    project: { id: "acme/api#4127", title: "Show partial results for slow queries", open: 2, size: 2, repos: 2 },
+  });
+  assert.equal(matches(row, "slow queries", "me"), true);
+  assert.equal(matches(row, "query planner", "me"), true);
+  assert.equal(matches(row, "billing", "me"), false);
 });

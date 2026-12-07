@@ -120,7 +120,8 @@ export function matches(c: Card, q: string, me: string): boolean {
     const people = c.people ?? [c.author];
     return isYou(who) ? c.by === "you" || people.includes(me) : people.some((p) => has(p, who));
   });
-  return fits && (!text || `${c.title}\n${c.repo}\n${c.author}\n${shortRef(c)}`.toLowerCase().includes(text.toLowerCase()));
+  const words = `${c.title}\n${c.project?.title ?? ""}\n${c.repo}\n${c.author}\n${shortRef(c)}`;
+  return fits && (!text || words.toLowerCase().includes(text.toLowerCase()));
 }
 
 // Who the filter can suggest: everyone on these rows of the kind that's on, most rows first, and whether they wrote any of

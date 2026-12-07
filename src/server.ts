@@ -16,7 +16,7 @@ import { refreshSkills, SKILL_MD } from "./agents.ts";
 import { createClient } from "./client.ts";
 import { createGitHub } from "./github/index.ts";
 import { createWriter, type GitHubWriter } from "./github/write.ts";
-import { Desk } from "./desk.ts";
+import { Desk, type RefError } from "./desk.ts";
 import {
   BadRequest,
   Conflict,
@@ -43,7 +43,7 @@ import { readOmarchy, watchOmarchy } from "./omarchy.ts";
 import type { AppUpdater } from "./updates.ts";
 import { Remote, readTailnet, sameSecret, serveOff, serveOn } from "./remote.ts";
 import { checkoutFor } from "./checkout.ts";
-import { askDeep, dropHostSession, fetchPr, generateReview, installed, loggedIn } from "./review.ts";
+import { askDeep, askDesign, dropHostSession, fetchPr, generateReview, installed, loggedIn } from "./review.ts";
 import { fetchIssue, findClone, generateIssueReview } from "./issue.ts";
 import { DOC_CSP } from "./render.ts";
 import { isSecret } from "./settings.ts";
@@ -583,6 +583,28 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
         return yield* desk.deepReview(c.req.param("id"));
       }),
       { log },
+    ),
+  );
+  // A project: PRs that make one change together, by its id or a member's. Opening it starts its design.
+  app.get("/api/projects/:id{.+}", (c) =>
+    respond(
+      c,
+      Effect.andThen(up, () => desk.projectView(c.req.param("id"))),
+      { log },
+    ),
+  );
+  // Its design written again, as a review is: your window or your own agent may start one; it writes nothing outward.
+  app.post("/api/projects/:id{.+}/design", (c) =>
+    respond(
+      c,
+      Effect.andThen(up, () => desk.writeDesign(c.req.param("id"))),
+      { log },
+    ),
+  );
+  // You read its design: { reviewed }. It writes nothing to GitHub, but it changes your rows, so only your hands mark it.
+  app.post("/api/projects/:id{.+}/reviewed", (c) =>
+    write(c, "mark a project's design reviewed in the desk's window", (b): Effect.Effect<{ ok: true }, RefError | BadRequest> =>
+      typeof b.reviewed === "boolean" ? desk.markDesign(c.req.param("id"), b.reviewed) : bad("need { reviewed: true or false }"),
     ),
   );
   // Hunks of a PR you marked viewed, or unmarked: { marks, viewed }. It writes nothing to GitHub, but a mark folds code away,
@@ -1542,6 +1564,7 @@ export const startDesk = Effect.fnUntraced(function* (
       generate: generateReview,
       checkout: (item) => checkoutFor(home, item, findClone, undefined, log),
       deep: askDeep,
+      design: askDesign,
       loggedIn,
       installed,
     },

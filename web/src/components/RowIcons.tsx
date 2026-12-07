@@ -44,9 +44,10 @@ const KIND = {
     </>
   ),
   note: <path d="M3.5 2.5h6l3 3v8h-9zM9.5 2.5v3h3M5.75 8.75h4.5M5.75 11h3" />,
+  project: <path d="M8 1.75 14.25 4.9 8 8.05 1.75 4.9zM1.75 8.1 8 11.25l6.25-3.15M1.75 11.1 8 14.25l6.25-3.15" />,
 };
 
-const KIND_WORD = { pr: "PR", issue: "Issue", question: "Question", session: "Session", note: "Note" };
+const KIND_WORD = { pr: "PR", issue: "Issue", question: "Question", session: "Session", note: "Note", project: "PR in a project" };
 
 const PackIcon = lazy(() => import("./PackIcon.tsx"));
 

@@ -1,4 +1,4 @@
-import type { Card, ItemDetail } from "../../../src/types.ts";
+import type { Card, ItemDetail, ProjectRef } from "../../../src/types.ts";
 import { age, byOf, clearedText, cls } from "../format.ts";
 import type { Guide, Variant } from "../groups.ts";
 import { Avatar } from "./Avatar.tsx";
@@ -36,6 +36,9 @@ const CTA = {
   handoff: { label: "Hand off for merge", title: "Approved, green and mergeable: your agent gets it merged (More merges it now)" },
 };
 
+const projectTip = (p: ProjectRef) =>
+  `One change with ${p.open - 1} more open ${p.open === 2 ? "PR" : "PRs"}${p.repos > 1 ? ` across ${p.repos} repos` : ""}`;
+
 // What a row on Blocked or in the Archive says after its ref: why it's there. The Inbox's rows say their `reason`.
 function noteOf(card: Card, variant: Variant): string {
   if (variant === "cleared") return clearedText(card);
@@ -71,20 +74,31 @@ export function CardRow({
   const note = why ? noteOf(card, variant) : reason.charAt(0).toUpperCase() + reason.slice(1);
   // A resolved item isn't waiting any more: its time is when it resolved.
   const since = variant === "blocked" ? card.waiting_since : (card.resolved_at ?? card.done_at ?? card.waiting_since);
-  const kindIcon = <KindIcon kind={card.kind} tip={card.kind === "pr" ? "Pull request" : "Issue"} />;
-  const title = <span className="line-title">{card.title}</span>;
+  // A project's row says so in place of a PR's icon, and has its name: the PR it stands for is its ref.
+  const kindIcon = card.project ? (
+    <KindIcon kind="project" tip="Project: pull requests that make one change" />
+  ) : (
+    <KindIcon kind={card.kind} tip={card.kind === "pr" ? "Pull request" : "Issue"} />
+  );
+  const title = <span className="line-title">{card.project?.title ?? card.title}</span>;
   // A long repo name gives way before the title; the number never does.
   const ref = (
     <>
-      <span className="line-ref" data-tip={`${card.repo}#${card.number}`}>
+      <span className="line-ref" data-tip={`${card.repo}#${card.number}${card.project ? `: ${card.title}` : ""}`}>
         {card.repo.split("/")[1]}
       </span>
       <span className="line-num">#{card.number}</span>
-      {/* One line stands for its stack: where it sits in what's still to land. */}
-      {card.stack && (
-        <span className="line-stack" data-tip={`${card.stack.pos} of ${card.stack.size} open PRs in its stack`}>
-          {card.stack.pos}/{card.stack.size}
+      {/* One line stands for its project: how many PRs land together; for a project that's one stack, where it sits in it. */}
+      {card.project && !(card.stack && card.project.open === card.stack.size) ? (
+        <span className="line-stack" data-tip={projectTip(card.project)}>
+          {card.project.open} PRs
         </span>
+      ) : (
+        card.stack && (
+          <span className="line-stack" data-tip={`${card.stack.pos} of ${card.stack.size} open PRs in its stack`}>
+            {card.stack.pos}/{card.stack.size}
+          </span>
+        )
       )}
     </>
   );
@@ -118,8 +132,7 @@ export function CardRow({
       className={ctx.compact ? "c-cta" : cls("act line-cta", card.cta === "reply" && "line-reply")}
       data-tip={CTA[card.cta].title}
       onClick={() => {
-        if (card.cta === "reply") ctx.click(card);
-        else ctx.run(card, "cta");
+        ctx.run(card, "cta");
       }}
     >
       {CTA[card.cta].label}

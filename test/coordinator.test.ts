@@ -6,18 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  activityOf,
-  askLine,
-  itemSeat,
-  NO_REVIEW,
-  sayingOf,
-  transcriptPath,
-  trustClaude,
-  trustCodex,
-  wakeFor,
-} from "../src/coordinator.ts";
+import { activityOf, askLine, itemSeat, NO_REVIEW, sayingOf, trustClaude, trustCodex, wakeFor } from "../src/coordinator.ts";
 import { Desk } from "../src/desk.ts";
+import { transcriptPath } from "../src/review.ts";
 import { createApp } from "../src/server.ts";
 import type { Ask, AskLines, AskPlace } from "../src/types.ts";
 import { myPr, reviewAsk, setup } from "./helpers/desk.ts";

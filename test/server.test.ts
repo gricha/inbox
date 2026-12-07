@@ -280,6 +280,7 @@ test("MCP over Streamable HTTP at /mcp: the stdio tools, served in-process", asy
       "inbox_merging",
       "inbox_note",
       "inbox_overview",
+      "inbox_project",
       "inbox_rerun",
       "inbox_sync",
       "inbox_undo",

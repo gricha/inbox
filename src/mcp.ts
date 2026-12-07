@@ -19,6 +19,7 @@ import { linesText } from "./coordinator.ts";
 import { judgeText, weighedLines } from "./judge.ts";
 import { logLines } from "./placements.ts";
 import { permalink, placeOf } from "./links.ts";
+import { deployGroups } from "./projects.ts";
 import { renderText } from "./render.ts";
 import {
   askRef,
@@ -54,6 +55,8 @@ import {
   type Overview,
   type Placement,
   type PreviewResult,
+  type ProjectSide,
+  type ProjectView,
   type SessionCard,
   type Stack,
 } from "./types.ts";
@@ -134,15 +137,20 @@ const compact = (c: Card) => ({
   ...(c.snooze_when && { snooze_when: c.snooze_when }),
   ...(c.wake_on && { wake_on: c.wake_on }), // what inbox_act's snooze can wait on now
   ...(c.stack && { stack: c.stack }),
+  ...(c.project && { project: c.project }),
   ...(c.waiting && { after_this: c.waiting.map((w) => w.id) }), // the steps that wait on it, in the order they run
 });
 
 // The head of an "after" chain stands for its waiting steps, which get no line of their own.
 const afterNote = (waiting: unknown[] | undefined) => (waiting?.length ? ` (${waiting.length} after this)` : "");
 
-// A stack is one line on the queue: it says how many of its PRs that line stands for.
-const stackNote = (c: Card) =>
-  c.stack ? ` (stack ${c.stack.pos}/${c.stack.size}${c.stack.folded?.length ? `, stands for ${c.stack.folded.join(", ")} too` : ""})` : "";
+// A stack is one line on the queue, and so is a project: it says how many of its PRs that line stands for.
+const stackNote = (c: Card) => {
+  const p = c.project;
+  if (!p) return c.stack ? ` (stack ${c.stack.pos}/${c.stack.size})` : "";
+  const of = `${p.open} open ${p.open === 1 ? "PR" : "PRs"} in ${p.repos} ${p.repos === 1 ? "repo" : "repos"}`;
+  return ` (project "${oneLine(p.title)}": ${of}${c.stack ? `, stack ${c.stack.pos}/${c.stack.size}` : ""}${p.folded?.length ? `, stands for ${p.folded.join(", ")} too` : ""}${p.design === "unread" ? ", design not reviewed" : ""})`;
+};
 
 const cardLine = (c: Card) =>
   `${c.bucket.padEnd(5)}  ${c.id}  ${oneLine(c.title)}  [${oneLine(c.why)}]${c.new ? " (new)" : ""}${c.inflight ? " (merging)" : ""}${aiPending(c.preflight) ? ` (${aiPending(c.preflight)})` : ""}${stackNote(c)}${afterNote(c.waiting)}`;
@@ -154,6 +162,58 @@ const stackLines = (s: Stack) => [
       `  ${m.current ? "→" : " "} ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.bucket ? `, ${m.bucket}: ${oneLine(m.why)}` : ""}${s.forks.includes(m) ? `, forked off ${m.parent}` : ""}  ${oneLine(m.title)}`,
   ),
 ];
+
+const projectLines = (p: ProjectSide) => [
+  `project ${p.id} "${oneLine(p.title)}" (its design ${p.reviewed ? "reviewed" : "not reviewed yet"}; inbox_project has the design):`,
+  ...p.members.map(
+    (m) =>
+      `  ${m.id === p.current ? "→" : " "} ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.role ? `, ${m.role}` : ""}${m.bucket ? `, ${m.bucket}: ${oneLine(m.why)}` : ""}  ${oneLine(m.title)}`,
+  ),
+];
+
+// A project as one read: its PRs, then your agent's design of the change, all untrusted (the PRs' text can steer it).
+function projectText(p: ProjectView): string {
+  const d = p.design;
+  const state = p.design_running
+    ? `being written since ${p.design_running}`
+    : p.design_error
+      ? `failed: ${oneLine(p.design_error)}`
+      : d
+        ? `by ${d.model} at ${d.at}${p.design_stale ? ", stale: written for other PRs" : ""}`
+        : "not written yet";
+  return (
+    `project ${p.id} · ${p.open} open of ${p.members.length} PRs in ${p.repos.join(", ")} · design ${state}` +
+    `${p.reviewed ? ` · reviewed ${p.reviewed}` : " · not reviewed"} · comments go to ${p.lead}\nin the desk: ${permalink({ project: p.id })}\n` +
+    untrusted([
+      `title: ${oneLine(p.title)}`,
+      "PRs, in the order they go out:",
+      ...p.members.map(
+        (m) =>
+          `  ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.role ? `, ${m.role}` : ""}${m.bucket ? `, ${m.bucket}` : ""}  ${oneLine(m.title)}${m.does ? ` (${oneLine(m.does)})` : ""}`,
+      ),
+      `Review them in this order: ${p.review.join(", ")}`,
+      ...(d
+        ? [
+            `problem: ${oneLine(d.problem)}`,
+            `approach: ${oneLine(d.approach)}`,
+            ...d.decisions.map(
+              (x) => `- decision: ${oneLine(x.choice)} because ${oneLine(x.why)}${x.instead ? `, not ${oneLine(x.instead)}` : ""}`,
+            ),
+            ...d.contracts.map(
+              (c) =>
+                `- contract ${c.kind} ${oneLine(c.name)}: ${c.defined_in} → ${c.used_in.join(", ")}${c.holds ? "" : `, breaks: ${oneLine(c.concern)}`}`,
+            ),
+            ...deployGroups(p.members).map((g, i) => {
+              const why = [...new Set(g.flatMap((x) => d.rollout.find((r) => r.id === x.id)?.why ?? []))].filter(Boolean).join(" · ");
+              return `- deploy ${i + 1}: ${g.map((x) => x.id).join(", ")}${why ? `, ${oneLine(why)}` : ""}`;
+            }),
+            ...d.concerns.map((c) => `- risk (${c.ids.join(", ")}): ${oneLine(c.body)}`),
+            ...d.questions.map((q) => `- question: ${oneLine(q)}`),
+          ]
+        : []),
+    ])
+  );
+}
 
 function traceLines(p: Placement): string[] {
   const head = `${p.board}: ${p.bucket} — ${oneLine(p.why)} [${p.rule === null ? "default" : `rule #${p.rule}`}${p.floor ? `, ${p.hard ? "hard" : "pinned"}: never below ${p.floor}` : ""}]${p.demoted ? ` (${p.demoted})` : ""}`;
@@ -379,6 +439,7 @@ function itemText(d: ItemDetail): string {
       ...(d.judge ? weighedLines(d.judge) : []),
       ...logLines(d.log),
       ...(d.stack ? stackLines(d.stack) : []),
+      ...(d.project ? projectLines(d.project) : []),
       ...(d.ai
         ? [
             `AI review (${d.ai.model}${d.ai_stale ? ", stale: new commits since" : ""}): ${d.ai.verdict}, risk ${d.ai.risk}. ${oneLine(d.ai.summary)}`,
@@ -566,6 +627,17 @@ export function createMcpServer(
             ? Effect.map(api.noteView(noteIdOf(ref)), noteDetail)
             : Effect.map(api.item(ref), itemText),
       ),
+  );
+
+  server.registerTool(
+    "inbox_project",
+    {
+      description:
+        "A project: PRs that make one change together, in any repos (a stack, PRs whose descriptions link each other, or name the same ticket). Its PRs in rollout order, and the design your agent wrote from their descriptions and diffs: the problem, the approach, decisions, contracts between the PRs, rollout order, its risks and questions for the author. Read it before reviewing a member's code. An item's inbox_item names its project.",
+      inputSchema: { ref: z.string().describe(`The project's id or any of its PRs: ${REF}`) },
+      annotations: readOnly,
+    },
+    ({ ref }) => run(Effect.map(api.project(ref), projectText)),
   );
 
   server.registerTool(

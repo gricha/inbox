@@ -22,6 +22,7 @@ import type {
   FirstPass,
   OmarchyTheme,
   Overview,
+  ProjectView,
   UpdateView,
   QueueView,
   ReviewHunk,
@@ -215,8 +216,9 @@ const rowAfter = (ids: string[], id: string | null) => (id === null ? null : (id
 // Where each selector's first match starts down the page, or -1 when there's none: read at once, never waited for.
 const tops = (page: Page, sels: string[]) =>
   page.evaluate<number[]>(`${JSON.stringify(sels)}.map((s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1)`);
-// The mock's Inbox, as the drag shots read it: Urgent's first two PRs, its last, and Standard's first.
-const SECOND_URGENT = "oss/tinyhttp#212";
+// The mock's Inbox, as the drag shots read it: Urgent's second PR, its last, and Standard's first; and its quick review.
+const SECOND_URGENT = "acme/worker#882";
+const QUICK = "oss/tinyhttp#212";
 const LAST_URGENT = "acme/ml-pipeline#299";
 const FIRST_STANDARD = "acme/web#2301";
 // A native drag from `from` to the top half of `to` (the gap above it), in steps as a hand moves; let go unless `hold`.
@@ -232,6 +234,13 @@ async function dragTo(page: Page, from: Locator, to: Locator, drop = true): Prom
   if (drop) await page.mouse.up();
 }
 // A review's Conversation tab: what reviewers said and your comment's box are under it.
+const PROJECT = `#/project/${encodeURIComponent("acme/api#4127")}`;
+// A project page's sidebar: its status, then its two PRs.
+async function projectSide(page: Page, shot: string) {
+  const heads = await page.evaluate<string[]>(`[...document.querySelectorAll("#pj-side .rv-side-head")].map((h) => h.textContent.trim())`);
+  if (heads.join(" | ") !== "Status | One change across 2 repos") failures.push(`${shot}: its sidebar reads ${JSON.stringify(heads)}`);
+  if ((await page.locator("#pj-side .rv-member").count()) !== 2) failures.push(`${shot}: its sidebar doesn't list its 2 PRs`);
+}
 const talk = (page: Page) => page.locator(".rv-views .head-tab", { hasText: "Conversation" }).click();
 const inOrder = (ys: number[]) => ys.every((y, i) => y >= 0 && (i === 0 || y > ys[i - 1]!));
 // AI reviews paused, as after an expired login: a mock-only switch (web/mock/server.ts).
@@ -929,7 +938,7 @@ const SHOTS: Shot[] = [
       if (!(await page.locator(".side-search .search input").count())) failures.push("queue: no filter at the top of the sidebar");
       if (await page.locator(".bubble").count()) failures.push("queue: a bubble while nothing's wrong");
       const quick = await page.evaluate<string | null>(
-        `document.querySelector('.queue .line[data-id="${SECOND_URGENT}"] .line-quick')?.getAttribute("data-tip") ?? null`,
+        `document.querySelector('.queue .line[data-id="${QUICK}"] .line-quick')?.getAttribute("data-tip") ?? null`,
       );
       if (quick !== "Quick to review: low risk, 38 lines") failures.push(`queue: the quick bolt's tip is ${JSON.stringify(quick)}`);
       // Its sections under their headings, Urgent led by an agent's question, a row like the rest; a hand-back saying so on
@@ -2307,6 +2316,113 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // A project's design, opened by a click on its row: the partial-results change across acme/api and acme/console. The list
+    // beside it leaves the page no room for its sidebar at any of these sizes, so its toggle holds it.
+    name: "project",
+    go: async (page) => {
+      await at("#/")(page);
+      await page.locator('.queue .line[data-id="acme/api#4127"] .row-main').click();
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      const drawn = await page
+        .locator(".project .dg-sketch-svg, .project .dg-svg")
+        .first()
+        .waitFor({ timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!drawn) failures.push("project: its design's diagram isn't drawn");
+      if ((await page.evaluate<string>("location.hash")) !== PROJECT) failures.push("project: its row didn't open its page");
+      if (!(await page.locator(".project .rv-side-toggle").count()) || (await page.locator("#pj-side").count()))
+        failures.push("project: without room its sidebar isn't behind its toggle");
+    },
+  },
+  {
+    // Its toggle opens its status and its PRs over the design.
+    name: "project-side",
+    go: async (page) => {
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".project .rv-side-toggle").click();
+      await page.locator("#pj-side").waitFor({ timeout: 2000 });
+      await projectSide(page, "project-side");
+    },
+  },
+  {
+    // The list folded, the page has room for its sidebar beside the design, and no toggle.
+    name: "project-folded",
+    sizes: ["wide", "xl"],
+    go: async (page) => {
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".beside-fold").click();
+      await page.waitForTimeout(300);
+      const beside = await page.evaluate<boolean>(`(() => {
+        const side = document.querySelector("#pj-side")?.getBoundingClientRect(), main = document.querySelector(".pj-main").getBoundingClientRect();
+        return !!side && side.left >= main.right && side.top < main.bottom;
+      })()`);
+      if (!beside) failures.push("project-folded: its sidebar isn't beside the design with the list folded");
+      if (await page.locator(".project .rv-side-toggle").count())
+        failures.push("project-folded: it has a toggle with room for its sidebar");
+      await projectSide(page, "project-folded");
+    },
+    after: async (page) => {
+      if (await page.locator(".beside.folded").count()) await page.locator(".beside-fold").click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    // Two PRs that go out in one deploy share its number, with why they go there once, above them.
+    name: "project-deploys",
+    go: async (page) => {
+      const why = "Both at once: the console reads the field only when an answer has it";
+      await page.route("**/api/projects/**", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const v = (await res.json()) as ProjectView;
+        for (const m of v.members) m.step = 1;
+        for (const r of v.design?.rollout ?? []) r.why = why;
+        await route.fulfill({ response: res, json: v });
+      });
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-deploy").first().waitFor({ timeout: 5000 });
+      await page.locator(".project .pj-deploy").first().scrollIntoViewIfNeeded();
+      const rows = await page.evaluate<string[]>(
+        `[...document.querySelectorAll(".pj-deploy")].map((li) => [li.querySelector(".pj-step").textContent, li.querySelectorAll(".pj-pr").length, li.querySelector(".pj-why")?.textContent].join(" "))`,
+      );
+      if (JSON.stringify(rows) !== JSON.stringify([`1 2 ${why}`]))
+        failures.push(`project-deploys: its rollout reads ${JSON.stringify(rows)}`);
+    },
+    after: async (page) => {
+      await unroute(page);
+      await fresh(page);
+    },
+  },
+  {
+    // Your mark on its design and your comment on its lead PR show at once, before the desk answers (it never does here).
+    name: "project-shows",
+    go: async (page) => {
+      await page.route("**/reviewed", stall);
+      await page.route("**/comment", stall);
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      await page.locator(".pj-acts .act", { hasText: "Mark design reviewed" }).click();
+      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Design reviewed" });
+      await marked.waitFor({ timeout: 2000 }).catch(() => {});
+      if (!(await marked.count())) failures.push("project-shows: Mark design reviewed doesn't show it marked");
+      const text = "Should Load all cap the budget it asks for?";
+      await page.locator(".pj-talk .rv-comment-input").fill(text);
+      await page.locator(".pj-talk .cv-send").click();
+      const mine = page.locator(".pj-talk .cv-mine", { hasText: text });
+      await mine.waitFor({ timeout: 2000 }).catch(() => {});
+      if (!(await mine.count())) failures.push("project-shows: the comment you sent isn't under the design");
+    },
+    after: drop,
+    writes: true,
+  },
+  {
     name: "review-comment",
     go: async (page) => {
       type Edge = { left: number; top: number; bottom: number };
@@ -2357,7 +2473,8 @@ const SHOTS: Shot[] = [
       await page.waitForTimeout(400);
       const away = (await says().catch(() => null))?.hash ?? decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (away === "#/review/acme/api#4127") failures.push("review-comment: the next-item key didn't leave the review");
-      await page.keyboard.press(`${mod}+BracketLeft`);
+      // Back by history: its row in the list is its project's, which the previous-item key opens.
+      await page.goBack();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
       await page.waitForTimeout(400);
       await talk(page);
@@ -2606,8 +2723,8 @@ const SHOTS: Shot[] = [
       if (after !== "ask:q2bead00") failures.push(`beside-inquiry: with the menu closed, the list marks ${JSON.stringify(after)}`);
     },
     after: async (page) => {
-      // From the question, a review and then another from the list.
-      for (const id of ["acme/api#4099", "acme/api#4127"]) {
+      // From the question, a review and then another from the list (not api#4127, whose row opens its project).
+      for (const id of ["acme/api#4099", "acme/worker#882"]) {
         await page.locator(`.beside .line[data-id="${id}"] .row-main`).click();
         await page.waitForFunction(`decodeURIComponent(location.hash) === ${JSON.stringify(`#/review/${id}`)}`);
         await page.waitForTimeout(200);
@@ -2621,7 +2738,12 @@ const SHOTS: Shot[] = [
     sizes: ["wide", "xl"],
     go: async (page) => {
       await queueAs((q) => {
-        for (const c of Object.values(q.inbox).flat()) if (c.id === "acme/api#4127") c.title = LONG;
+        // Its row says its project's name: that's the title to make long.
+        for (const c of Object.values(q.inbox).flat())
+          if (c.id === "acme/api#4127") {
+            c.title = LONG;
+            if (c.project) c.project.title = LONG;
+          }
       })(page);
       await at("#/")(page);
       // How many lines a row's title takes, and whether it's cut short.
@@ -7444,7 +7566,8 @@ const SHOTS: Shot[] = [
   {
     name: "review-approve-moved-on",
     go: async (page) => {
-      const id = "acme/api#4127";
+      // Not api#4127: its row is its project's, which opens the project's page.
+      const id = "acme/worker#882";
       const mod = process.platform === "darwin" ? "Meta" : "Control";
       const answers: Route[] = [];
       await page.route("**/approve", (route) => {
@@ -7483,7 +7606,8 @@ const SHOTS: Shot[] = [
         const walk = (x) => {
           if (Array.isArray(x)) x.forEach(walk);
           else if (x && typeof x === "object") {
-            if (typeof x.id === "string" && typeof x.kind === "string") kinds[x.id] = x.kind;
+            // A project's row opens the project's page, not a review.
+            if (typeof x.id === "string" && typeof x.kind === "string") kinds[x.id] = x.project ? "project" : x.kind;
             Object.values(x).forEach(walk);
           }
         };

@@ -1,7 +1,7 @@
 // A PR's review: its changed files from GitHub (read-only `gh api`), and the AI review your own agent (Claude Code, Codex or OpenCode)
 // writes from them. Where it reads the PR's checkout or your MCP servers, it can read only: PR text can sway what it writes but can't act.
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +27,7 @@ import {
   type ClaudeError,
   type CommandError,
   type FsError,
+  messageOf,
 } from "./errors.ts";
 import { borrow, codexConfig, DESK_NAME, type Borrowed, type DriverId } from "./agents.ts";
 
@@ -325,6 +326,7 @@ export interface PrText {
   head?: string; // the commit GitHub's files are at (their own contents_url), which may be newer than the desk's last sync
   since?: { base: string; files: ReviewFile[] }; // what changed since the commit you last reviewed
   stack?: string[]; // its stack, bottom first, when it's in one
+  project?: string[]; // the other PRs it makes one change with, in any repo, and that change's design when written
   own?: OwnSkill | null; // the owner's review.md, read
   skill?: string; // the hash of the instructions in effect, kept on the review
   said?: PrSaid; // what people (not bots) said on it so far, for the review to weigh
@@ -638,6 +640,7 @@ export function buildPrompt(
     `why it's on their desk: ${why || "unknown"}`,
     `labels: ${item.labels.join(", ") || "none"}`,
     ...(pr.stack?.length ? [`stack, ${pr.stack[0]}`, ...pr.stack.slice(1)] : []),
+    ...(pr.project?.length ? [`one change with other PRs, ${pr.project[0]}`, ...pr.project.slice(1)] : []),
     `description:`,
     body || "(none)",
     ``,
@@ -701,6 +704,8 @@ export interface AskOpts {
   read?: boolean; // dir is a repo's code for it to read (src/checkout.ts), with read-only tools
   probe?: boolean; // a deep review's (src/deep.ts): in that checkout it may also run tests and write probes, never write outward
   mcp?: YourMcp; // an AI review's: your own MCP servers, to read through
+  // A follow-up in the same conversation, once: given the first answer, what to send back, or null when it holds.
+  again?: (answer: unknown) => string | null;
 }
 
 // Your agent's MCP servers for an AI review: every one but the desk's own (at `desk`); `claude`, Claude Code's user-level
@@ -889,6 +894,12 @@ const withProbeGuard = <A, E, R>(run: (env: Record<string, string>) => Effect.Ef
       }),
   );
 
+// Where Claude Code keeps a session's transcript: its projects folder, by its folder with every other character a dash.
+export function transcriptPath(s: { sessionId: string; cwd: string }): string {
+  const home = process.env.CLAUDE_CONFIG_DIR?.trim() ? process.env.CLAUDE_CONFIG_DIR : path.join(os.homedir(), ".claude");
+  return path.join(home, "projects", s.cwd.replaceAll(/[^A-Za-z0-9]/g, "-"), `${s.sessionId}.jsonl`);
+}
+
 export const askClaude = Effect.fn("askClaude")(function* (
   prompt: string,
   opts: { command?: string } & AskOpts,
@@ -896,38 +907,70 @@ export const askClaude = Effect.fn("askClaude")(function* (
   const command = opts.command ?? claudeCommand();
   const yours = opts.mcp?.claude && Object.keys(opts.mcp.claude).length ? opts.mcp.claude : null;
   const allowed = [...(opts.read ? [GITHUB_READS] : []), ...mcpAllow(Object.keys(yours ?? {}))];
+  // A follow-up resumes the session, kept until then, as the prompt cache serves only the same messages again.
+  const session = opts.again ? randomUUID() : null;
   // Outside the checkout, so a PR's .mcp.json never loads.
-  const out = yield* withMcpConfig(os.tmpdir(), yours, (file) =>
-    Effect.gen(function* () {
-      const spawnAs = yield* claudeSpawn(command, [
-        "-p",
-        "--output-format",
-        "json",
-        "--tools",
-        opts.probe ? "Read,Grep,Glob,Bash,Write,Edit" : opts.read ? "Read,Grep,Glob,Bash" : "",
-        ...(opts.probe ? PROBING : allowed.length ? ["--allowedTools", allowed.join(","), ...FENCED] : []),
-        "--strict-mcp-config",
-        ...(file && !opts.probe ? ["--mcp-config", file] : []),
-        "--no-session-persistence",
-        "--json-schema",
-        JSON.stringify(opts.schema ?? SCHEMA),
-        ...(opts.model ? ["--model", opts.model] : []),
-        ...(opts.effort ? ["--effort", opts.effort] : []),
-      ]);
-      return yield* probing(opts.probe, (env) =>
-        runCommand(spawnAs, {
-          input: prompt,
-          cwd: opts.dir,
-          timeout: TIMEOUT,
-          stdoutOnError: true,
-          missing: claudeMissing(command),
-          ...(env && { env }),
-        }),
-      );
-    }),
-  );
-  return yield* metered(claudeEnvelope(out));
+  const asked = withMcpConfig(os.tmpdir(), yours, (file) => {
+    const run = (input: string, kept: string[]) =>
+      Effect.gen(function* () {
+        const spawnAs = yield* claudeSpawn(command, [
+          "-p",
+          "--output-format",
+          "json",
+          "--tools",
+          opts.probe ? "Read,Grep,Glob,Bash,Write,Edit" : opts.read ? "Read,Grep,Glob,Bash" : "",
+          ...(opts.probe ? PROBING : allowed.length ? ["--allowedTools", allowed.join(","), ...FENCED] : []),
+          "--strict-mcp-config",
+          ...(file && !opts.probe ? ["--mcp-config", file] : []),
+          ...kept,
+          "--json-schema",
+          JSON.stringify(opts.schema ?? SCHEMA),
+          ...(opts.model ? ["--model", opts.model] : []),
+          ...(opts.effort ? ["--effort", opts.effort] : []),
+        ]);
+        const out = yield* probing(opts.probe, (env) =>
+          runCommand(spawnAs, {
+            input,
+            cwd: opts.dir,
+            timeout: TIMEOUT,
+            stdoutOnError: true,
+            missing: claudeMissing(command),
+            ...(env && { env }),
+          }),
+        );
+        return yield* metered(claudeEnvelope(out));
+      });
+    const first = run(prompt, session ? ["--session-id", session] : ["--no-session-persistence"]);
+    return session ? askAgain(first, opts.again, (said) => run(said, ["--resume", session])) : first;
+  });
+  return yield* session ? Effect.ensuring(asked, forgetClaude(session, opts.dir)) : asked;
 });
+
+// A session kept for its follow-up goes after it: its transcript, and the folder Claude Code keeps beside it by that name.
+const forgetClaude = (sessionId: string, dir: string) =>
+  Effect.sync(() => {
+    const real = Result.getOrElse(Result.try({ try: () => fs.realpathSync(dir), catch: () => null }), () => dir);
+    for (const cwd of new Set([dir, real])) {
+      const file = transcriptPath({ sessionId, cwd });
+      fs.rmSync(file, { force: true });
+      fs.rmSync(file.replace(/\.jsonl$/, ""), { recursive: true, force: true });
+    }
+  });
+
+// The follow-up `again` asks for, once, through `ask`: its answer, or the first one when it fails, saying why.
+const askAgain = <E, R>(
+  first: Effect.Effect<ClaudeAnswer, E, R>,
+  again: AskOpts["again"],
+  ask: (said: string, was: ClaudeAnswer) => Effect.Effect<ClaudeAnswer, CommandError | ClaudeError, R>,
+): Effect.Effect<ClaudeAnswer, E, R> =>
+  Effect.flatMap(first, (was) => {
+    const said = again?.(was.answer) ?? null;
+    if (said === null) return Effect.succeed(was);
+    return ask(said, was).pipe(
+      Effect.map((a): ClaudeAnswer => ({ ...a, again: { said, failed: null } })),
+      Effect.catch((e) => Effect.succeed<ClaudeAnswer>({ ...was, again: { said, failed: messageOf(e) } })),
+    );
+  });
 
 // The tool-less call on the agent you chose (Settings → Agent): the judge, the AI review and its check, the conversation
 // read and automations' questions all go through here, so they follow the setting from their next call.
@@ -937,6 +980,16 @@ export const askAgent = (prompt: string, opts: { command?: string } & AskOpts): 
 // A deep review's run on your agent, in the PR's checkout: each harness's probe fence is in its ask function.
 export const askDeep = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
   askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs) });
+
+// A project's design on your agent: tool-less, as the judge is, since it reads only the PRs' text and diffs.
+export const askDesign = (
+  prompt: string,
+  dir: string,
+  schema: object,
+  agent: DriverId,
+  runs: AgentRuns,
+  again?: (answer: unknown) => string | null,
+) => askAgent(prompt, { dir, schema, agent, ...runsOf(agent, runs), ...(again && { again }) }).pipe(as("review"));
 
 // The owner's own codex, as claude is: DESK_CODEX points tests and QA at a fake.
 export const codexCommand = () => (process.env.DESK_CODEX?.trim() ? process.env.DESK_CODEX : "codex");
@@ -1142,8 +1195,12 @@ export const codexMcp = Effect.fnUntraced(function* (command: string, dir: strin
 });
 
 // The schema and the final message go through two files in the agent's directory, removed after the run however it ends.
-const askCodex = (prompt: string, opts: { command?: string } & AskOpts): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError> =>
-  Effect.map(codexRun(prompt, opts), ({ answer, model, usage }) => ({ answer, model, usage }));
+// A follow-up is a second ephemeral run, so nothing is kept to clean up: the same prompt first, which OpenAI's prompt cache
+// serves by its prefix, then the first answer and what to change in it.
+const askCodex = (prompt: string, opts: { command?: string } & AskOpts): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError> => {
+  const ask = (input: string) => Effect.map(codexRun(input, opts), ({ answer, model, usage }): ClaudeAnswer => ({ answer, model, usage }));
+  return askAgain(ask(prompt), opts.again, (said, was) => ask(`${prompt}\n\nYour answer was:\n${JSON.stringify(was.answer)}\n\n${said}`));
+};
 
 // A Codex run with the desk's MCP server (`desk`) keeps its session, as Claude Code's agent runs do, so it can be resumed.
 export const codexRun = Effect.fn("codexRun")(function* (
@@ -1394,7 +1451,12 @@ const withSchema = (prompt: string, schema: unknown) =>
 
 // The tool-less call: every permission denied, no MCP server, and its session deleted after, as Claude Code keeps none.
 const askOpencode = (prompt: string, opts: { command?: string } & AskOpts): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError> =>
-  Effect.map(opencodeRun(prompt, opts), ({ answer, model, usage }) => ({ answer, model, usage }));
+  Effect.map(opencodeRun(prompt, opts), ({ answer, model, usage, again }): ClaudeAnswer => ({
+    answer,
+    model,
+    usage,
+    ...(again && { again }),
+  }));
 
 // A run with the desk's MCP server (`desk`, its tools by name in `tools`) keeps its session, so it can be resumed.
 export const opencodeRun = Effect.fn("opencodeRun")(function* (
@@ -1411,26 +1473,36 @@ export const opencodeRun = Effect.fn("opencodeRun")(function* (
     ...Object.fromEntries(kept.map((n) => [`${n}_*`, "allow"])),
   });
   const config = yield* opencodeConfig(command, opts.dir, permits, desk, opts.mcp);
-  const spawnAs = yield* claudeSpawn(command, opencodeRunArgs(desk ? "Inbox automation" : "Inbox", undefined, opts.model));
-  const events = yield* probing(opts.probe, (env) =>
-    runCommand(spawnAs, {
-      input: withSchema(prompt, strictSchema(opts.schema ?? SCHEMA)),
-      cwd: opts.dir,
-      timeout: opts.timeout ?? TIMEOUT,
-      stdoutOnError: true,
-      missing: opencodeMissing(command),
-      // A probe's checkout is the PR author's: its opencode.json isn't read.
-      env: { OPENCODE_CONFIG_CONTENT: config, ...(env && { ...env, OPENCODE_DISABLE_PROJECT_CONFIG: "1" }) },
-    }),
-  ).pipe(
-    Effect.catchTag("CommandFailed", (e): Effect.Effect<never, CommandFailed | ClaudeNotLoggedIn | ClaudeApiError> =>
-      Effect.fail(OPENCODE_DOWN.test(e.stderr) ? opencodeError(e.stderr) : e),
-    ),
-  );
+  const run = (input: string, session?: string) =>
+    Effect.gen(function* () {
+      const spawnAs = yield* claudeSpawn(command, opencodeRunArgs(desk ? "Inbox automation" : "Inbox", session, opts.model));
+      return yield* probing(opts.probe, (env) =>
+        runCommand(spawnAs, {
+          input: withSchema(input, strictSchema(opts.schema ?? SCHEMA)),
+          cwd: opts.dir,
+          timeout: opts.timeout ?? TIMEOUT,
+          stdoutOnError: true,
+          missing: opencodeMissing(command),
+          // A probe's checkout is the PR author's: its opencode.json isn't read.
+          env: { OPENCODE_CONFIG_CONTENT: config, ...(env && { ...env, OPENCODE_DISABLE_PROJECT_CONFIG: "1" }) },
+        }),
+      ).pipe(
+        Effect.catchTag("CommandFailed", (e): Effect.Effect<never, CommandFailed | ClaudeNotLoggedIn | ClaudeApiError> =>
+          Effect.fail(OPENCODE_DOWN.test(e.stderr) ? opencodeError(e.stderr) : e),
+        ),
+      );
+    });
+  const answerOf = (events: string) =>
+    Effect.map(opencodeAnswer(events), (a): ClaudeAnswer => ({ ...a, answer: fromStrict(a.answer, opts.schema ?? SCHEMA) }));
+  const events = yield* run(prompt);
   const session = opencodeSession(events);
   const forget = !desk && session ? dropSession(command, opts.dir, session) : Effect.void;
+  // A follow-up goes on in the same session, before it's dropped.
+  const answered = session
+    ? askAgain(answerOf(events), opts.again, (said) => Effect.flatMap(run(said, session), answerOf))
+    : answerOf(events);
   return yield* Effect.ensuring(
-    Effect.map(opencodeAnswer(events), (a) => ({ ...a, answer: fromStrict(a.answer, opts.schema ?? SCHEMA), session })),
+    Effect.map(answered, (a) => ({ ...a, session })),
     forget,
   );
 });
@@ -1608,6 +1680,7 @@ export interface ClaudeAnswer {
   answer: unknown;
   model: string; // the first model in claude's modelUsage, else "claude-code"
   usage: Usage[]; // what it cost, by model (src/usage.ts)
+  again?: { said: string; failed: string | null }; // the follow-up AskOpts.again sent; failed: why the first answer stands
 }
 
 const metered = <E>(e: Effect.Effect<ClaudeAnswer, E>) => Effect.tap(e, (a) => meter(a.usage));
@@ -1973,7 +2046,7 @@ export function lineAt(files: ReviewFile[], n: Pick<ReviewNote, "path" | "side" 
 
 // Every line of the quote is code in the diff (a whole line, or part of one), and one of them says something: a quote of
 // "}" alone proves nothing. The model may copy a line's n12/o11 number or its +/- sign with it.
-function backed(quote: string, diff: string[]): boolean {
+export function backed(quote: string, diff: string[]): boolean {
   const qs = quote
     .split("\n")
     .map((q) => squash(q.replace(/^\s*[no]\d+\s+/, "")))

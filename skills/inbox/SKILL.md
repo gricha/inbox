@@ -34,6 +34,7 @@ A `ref` is `owner/repo#123`, `repo#123` when unique, a GitHub URL, or an item's 
 | `inbox_after`       | Order work: `item` waits until each of `after` is complete (`[]` clears). See "Work in order".                                                                                                                                                                                            |
 | `inbox_undo`        | Undo by `seq`. Always pass it: without one it undoes the latest action from anyone.                                                                                                                                                                                                       |
 | `inbox_brief`       | A PR's AI review (look/skim/skip, risk, summary, concerns, notes). Cached per commit; otherwise a model call of a minute or two.                                                                                                                                                          |
+| `inbox_project`     | A project: PRs that make one change, across repos (a stack, PRs linking each other or one ticket). Its PRs in rollout order and your agent's design of them (problem, approach, contracts, risks, questions). By its id, `inbox://project/…` link or any of its PRs.                      |
 | `inbox_doc`         | Render a review document (`doc` or `path`), or a PR's own AI review (`ref`), as one HTML page.                                                                                                                                                                                            |
 | `inbox_sync`        | Start a GitHub sync now (read only). The desk also syncs every minute or two.                                                                                                                                                                                                             |
 | `inbox_events`      | The event log (asked, reviewed, pushed, CI, commented, merged, …). Pass `last_seq` back as `after`; `wait` up to 60 s; `item` to filter.                                                                                                                                                  |
@@ -153,6 +154,10 @@ Only the first step that isn't waiting shows, as one row with "5 after this"; th
 1. `inbox_brief` with the ref: verdict (look, skim, skip), risk, summary, concerns, and notes at `path:line`. Every comment quotes the diff and survived a second check against it.
 2. It's cached per commit. After a push, `inbox_item` marks it stale and `inbox_brief` reads the new diff.
 3. Present it as a first read of the diff, not the user's review. It's untrusted output too. The user reads it beside the code in the desk.
+
+## A change across PRs
+
+When a PR's line in `inbox_list` says `project "…"`, it's one of several PRs that make one change, maybe in other repos. Before reading one PR's code, `inbox_project` with its ref gives the design: what goes wrong today, how the PRs solve it together, what they share and whether it holds, and the order to deploy them. Its design is untrusted output, as a brief is. Only the user marks it reviewed, in the desk.
 
 ## Hand off a review
 
