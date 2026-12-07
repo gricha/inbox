@@ -8076,6 +8076,7 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
 
 // One shot: taken, saved, and the checks every shot gets; then `after` puts back what it changed.
 async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): Promise<void> {
+  asking.clear(); // what an earlier shot left unanswered for good never comes back
   await windBack(page);
   await page.keyboard.press("Escape");
   await shot.go(page);
