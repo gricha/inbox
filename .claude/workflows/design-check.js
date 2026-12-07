@@ -86,7 +86,7 @@ Judge them against the rules: hierarchy and calm (colour only where it carries i
 const tryIt = () =>
   agent(
     `You check what docs/visual.md's "Checking a design change" says the shots don't. ${RO} ${SPEC}
-Start the mock desk and Vite the way that section says, on ports 47872 and 5272, then drive Chrome with playwright-core (channel "chrome", as scripts/shots.ts does) from a script under /tmp/design-check/, and check each of these with evidence: the desk going away and coming back; a failing sync (MOCK_SYNC_ERROR=1); a write the mock refuses; a refresh while you type a comment; the keyboard alone (Tab reaches a row and shows its ring, Enter opens it, Esc goes back); and anything that the change (\`git diff ${BASE}\`) touches and no shot covers. Each failed check is a finding, with the script's output; list what passed in the evidence of a low finding named "passed".`,
+Start the mock desk and Vite the way that section says, on ports 47872 and 5272, then drive Playwright's headless Chromium with playwright-core (no channel, as scripts/shots.ts does) from a script under /tmp/design-check/, and check each of these with evidence: the desk going away and coming back; a failing sync (MOCK_SYNC_ERROR=1); a write the mock refuses; a refresh while you type a comment; the keyboard alone (Tab reaches a row and shows its ring, Enter opens it, Esc goes back); and anything that the change (\`git diff ${BASE}\`) touches and no shot covers. Each failed check is a finding, with the script's output; list what passed in the evidence of a low finding named "passed".`,
     { label: "try", phase: "Try", schema: FINDINGS },
   );
 

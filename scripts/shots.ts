@@ -3,10 +3,11 @@
 // zoom), and each theme, and fails on sideways scrolling and console errors. docs/visual.md → Checking a design change says
 // what to look at. Without --url it starts the mock API and Vite, so the data is the same on every run. A pass (a theme at a
 // size) runs in one of --jobs processes, each with its own mock and Vite on SHOTS_MOCK_PORT + n and SHOTS_VITE_PORT + n.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Locator, type Page, type Request as Sent, type Route } from "playwright-core";
 import { siGmail } from "simple-icons";
 import { AUTOMATION_BODY_KEYS } from "../src/automation-body.ts";
@@ -44,8 +45,18 @@ const failures: string[] = [];
 // One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
 const SHOT_MS = 60_000;
 let running: Browser | undefined; // the run's browser, for quit
-// Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
-const launch = () => chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+// Playwright's own headless Chromium, not your Chrome: while a run drives Chrome, macOS sends a click on Chrome's icon to
+// the run's hidden window. Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
+const launch = () => chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+// The Chromium build the pinned playwright-core drives, downloaded on the first run (about 90 MB) and only checked after.
+function installChromium(): void {
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.resolve("playwright-core/package.json"))), "cli.js");
+  const done = spawnSync(process.execPath, [cli, "install", "chromium-headless-shell"], { stdio: "inherit" });
+  if (done.status !== 0)
+    throw new Error(
+      `Installing Playwright's Chromium failed (${done.status ?? done.signal}): run npx playwright-core install chromium-headless-shell to see why`,
+    );
+}
 // The run's browser, started again if it went away (a crash, or quit by hand), so the run goes on.
 async function liveBrowser(): Promise<Browser> {
   if (!running?.isConnected()) running = await launch();
@@ -7866,6 +7877,7 @@ async function fork(): Promise<void> {
 
 const files: string[] = [];
 try {
+  if (job === undefined) installChromium();
   if (!only && !picked) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
   if (jobs > 1) await fork();

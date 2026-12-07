@@ -300,9 +300,11 @@ against the design rules, and a skeptic per finding.
 
 ### The shots
 
-`npm run shots` drives Chrome against the mock and writes `.shots/` (`index.html` shows them all). The data is the same
-on every run: it syncs only when a shot asks, never on a timer, and each shot starts at the mock's start time
-(`POST /api/mock/clock`, and the page's clock with it), so a long run reads the same ages throughout.
+`npm run shots` drives Playwright's headless Chromium against the mock and writes `.shots/` (`index.html` shows them
+all). It never drives your own Chrome: the first run downloads the Chromium build the pinned `playwright-core` drives
+(about 90 MB). The data is the same on every run: it syncs only when a shot asks, never on a timer, and each shot starts
+at the mock's start time (`POST /api/mock/clock`, and the page's clock with it), so a long run reads the same ages
+throughout.
 
 | Size | Window                                                                                                              | Which shots                                                              |
 | ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
