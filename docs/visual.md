@@ -304,10 +304,14 @@ against the design rules, and a skeptic per finding.
 all). It never drives your own Chrome: the first run downloads the Chromium build the pinned `playwright-core` drives
 (about 90 MB). The data is the same on every run: it syncs only when a shot asks, never on a timer, and each shot starts
 at the mock's start time (`POST /api/mock/clock`, and the page's clock with it), so a long run reads the same ages
-throughout.
+throughout. That start is a fixed moment, a Wednesday afternoon in the machine's time zone, so times of day read the
+same from run to run too. Each picture waits for the page to come to rest (no request to the desk unanswered, no
+animation shorter than a second still running), and endless motion (a spinner, a loading line's breathing) is held at
+its start for it.
 
-Each run moves the pictures it's about to replace to `.shots/last/`, and `changes.html` lists the ones that changed,
-most pixels first: before, after, and what changed in magenta (`diff/`).
+So a run with no change to the app shoots the same pictures as the run before. Each run moves the pictures it's about to
+replace to `.shots/last/`, and `changes.html` lists the ones that changed, most pixels first: before, after, and what
+changed in magenta (`diff/`). A shot that changes when nothing else did is a bug in the shot.
 
 | Size | Window                                                                                                              | Which shots                                                              |
 | ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -326,7 +330,7 @@ colours), `-light` (a live switch to Nord, then Lupine) and `-settings`.
 While iterating, `npm run shots -- --only queue,beside` runs the shots whose names contain one of those words.
 
 Each theme at each size is a pass, in one page, on a fresh mock: what one pass's shots leave in the mock never reaches
-the next, and every mock starts at the run's one start time. `--jobs 2` (the default) splits the passes over two
+the next, and every mock starts at the same moment. `--jobs 2` (the default) splits the passes over two
 processes, the biggest first onto the one with the fewest shots so far; each runs its own mock and Vite, and the first
 also draws the icons, so a pass shoots the same in any job. A full run takes about 26 minutes. Each job takes 2 to 3 GB,
 so `--jobs 4` suits only an otherwise idle machine, and `--jobs 1` runs the passes one after another. A run lowers its

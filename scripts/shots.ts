@@ -84,6 +84,9 @@ os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 // The mock's clock: each shot starts at the mock's start, t0 (POST /api/mock/clock, and the page's clock with it), so ages
 // read the same however long the run has gone. What a shot makes up is dated by it. Real time against a desk at --url.
 const clock = { t0: 0, from: 0 };
+// Every mock starts at the same moment, a Wednesday afternoon in the machine's time zone, so the times of day and
+// weekdays on screen read the same from run to run.
+const START = String(new Date(2026, 2, 4, 15, 30).getTime());
 const mockNow = () => (clock.t0 ? clock.t0 + Date.now() - clock.from : Date.now());
 const windBack = async (page: Page) => {
   if (!clock.t0) return;
@@ -161,7 +164,7 @@ const node = (args: string[], env: Record<string, string>) => {
   kids.push(kid);
   return kid;
 };
-// A fresh mock for each pass, all at the run's one start, so what one pass's shots leave in it never reaches the next and
+// A fresh mock for each pass, all at START, so what one pass's shots leave in it never reaches the next and
 // a pass shoots the same in any job. An AI review that never finishes during the run, so every theme and size shows it
 // being written; no sync on a timer.
 let mock: ChildProcess | undefined;
@@ -180,7 +183,7 @@ async function freshMock(): Promise<void> {
     MOCK_PORT: String(MOCK),
     MOCK_AI_MS: "3600000",
     MOCK_NO_POLL: "1",
-    MOCK_T0: clock.t0 ? String(clock.t0) : (process.env.SHOTS_T0 ?? ""),
+    MOCK_T0: clock.t0 ? String(clock.t0) : START,
   });
   await up(`http://127.0.0.1:${MOCK}/health`);
 }
@@ -340,6 +343,24 @@ const release = (glob: string) => async (page: Page) => {
 };
 // A write the desk (here never) answers, to see what the page draws meanwhile; `drop` throws it away, never to reach the mock.
 const unanswered: Route[] = [];
+// What the page has asked the desk that isn't answered yet, but the event stream, for settle().
+const asking = new Set<Sent>();
+// Motion past a second is a timer drawn in CSS (a bubble's fade), not one to wait for; endless motion is held for the picture.
+const MOVING = `document.getAnimations().some((a) => {
+  const t = a.effect?.getComputedTiming();
+  return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
+})`;
+// The page at rest: nothing it asked the desk still out, but what a shot holds back on purpose, and nothing moving, twice
+// a frame apart. A shot that keeps a request out by a route of its own waits the whole 2s.
+async function settle(page: Page): Promise<void> {
+  const kept = new Set([...held, ...unanswered].map((r) => r.request()));
+  const end = Date.now() + 2000;
+  for (let calm = 0; calm < 2 && Date.now() < end;) {
+    await page.waitForTimeout(16);
+    const busy = [...asking].some((r) => !kept.has(r)) || (await page.evaluate<boolean>(MOVING));
+    calm = busy ? 0 : calm + 1;
+  }
+}
 const stall = (route: Route) => {
   unanswered.push(route);
 };
@@ -1548,7 +1569,7 @@ const SHOTS: Shot[] = [
     // What you send shows at once, before the desk answers (it never does here), as your turn, sending.
     name: "session-send-shows",
     go: async (page) => {
-      await page.route("**/message", () => {});
+      await page.route("**/message", stall);
       await at("#/session/session%3Ac47b9e12-3a6d-4f0e-b8d2-7e1a5c9f0b63")(page);
       const text = "By area, and put the export API first.";
       await page.locator(".ses-compose textarea").fill(text);
@@ -2379,7 +2400,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       type Edge = { left: number; top: number; bottom: number };
       const mod = process.platform === "darwin" ? "Meta" : "Control";
-      await page.route("**/comment", () => {}); // GitHub never answers here, so the mock's PR stays as it was
+      await page.route("**/comment", stall); // GitHub never answers here, so the mock's PR stays as it was
       await review("acme/api#4127")(page);
       await talk(page);
       const box = page.locator(".rv-comment-input");
@@ -3294,7 +3315,7 @@ const SHOTS: Shot[] = [
   {
     name: "review-ready-sent",
     go: async (page) => {
-      await page.route("**/ready", () => {});
+      await page.route("**/ready", stall);
       await review("acme/web#2303", ['.rv-actions button:has-text("Ready for review")'])(page);
       await page.waitForTimeout(300);
     },
@@ -4247,7 +4268,7 @@ const SHOTS: Shot[] = [
     // A click picks the agent's answer: the page stays and says so while it's sent. Held, so the mock's question waits for the next size.
     name: "inquiry-answered",
     go: async (page) => {
-      await page.route("**/api/inquiries/*/answer", () => {});
+      await page.route("**/api/inquiries/*/answer", stall);
       await at("#/inquiry/q1c0ffee")(page);
       await page.locator(".inquiry .inq-option").first().click();
       await page.locator(".inq-answered").waitFor();
@@ -5166,7 +5187,7 @@ const SHOTS: Shot[] = [
   {
     name: "draft-cta-sent",
     go: async (page) => {
-      await page.route("**/ready", () => {});
+      await page.route("**/ready", stall);
       await at("#/")(page);
       await page.locator('.line[data-id="acme/web#2303"] .line-cta').click();
       await page.waitForTimeout(500); // past the row's fade and fold
@@ -7334,7 +7355,7 @@ const SHOTS: Shot[] = [
         if (said[0] !== "inbox://question/q1c0ffee" || said[1] !== "Copied the link to your agent's question")
           failures.push(`row-menu-question: Copy link copied and said ${JSON.stringify(said)}`);
       }
-      await page.route("**/api/inquiries/*/answer", () => {});
+      await page.route("**/api/inquiries/*/answer", stall);
       const rows = () => page.locator(".queue .line.inq").count();
       const before = await rows();
       if (await pick("Dismiss")) {
@@ -7503,7 +7524,7 @@ const SHOTS: Shot[] = [
       const id = "acme/api#4127";
       await openNext(page, true);
       const next = rowAfter(await rowIds(page), id);
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       const hash = await page.evaluate<string>("location.hash");
       if (!next || hash !== `#/review/${encodeURIComponent(next)}`)
@@ -7632,7 +7653,7 @@ const SHOTS: Shot[] = [
         if (isRecord(v)) Object.assign(v, { approve: { ok: true, reason: null, keeps: true } });
         await route.fulfill({ response: res, json: v });
       });
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       await page.waitForTimeout(300);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
@@ -7682,7 +7703,7 @@ const SHOTS: Shot[] = [
     name: "review-approve",
     go: async (page) => {
       const id = "acme/api#4127";
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       await page.waitForTimeout(400); // past its row's fade and fold beside it
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
@@ -7834,8 +7855,6 @@ async function fork(): Promise<void> {
     least.n += p.these.length;
   }
   for (const [i, b] of buckets.entries()) console.log(`job ${i}: ${b.passes.join(", ")} (${b.n} shots)`);
-  // One start for every job's mock, so a time of day on screen reads the same in each, as in one process.
-  const t0 = process.env.SHOTS_T0 ?? String(Date.now());
   const ended = await Promise.all(
     buckets.map((b, i) => {
       const flags = ["--job", String(i), "--pass", b.passes.join(","), "--out", out, ...(only ? ["--only", only.join(",")] : [])];
@@ -7845,7 +7864,7 @@ async function fork(): Promise<void> {
         {
           cwd: root,
           stdio: ["inherit", "inherit", "inherit", "ipc"],
-          env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i), SHOTS_T0: t0 },
+          env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i) },
         },
       );
       kids.push(child);
@@ -8024,6 +8043,12 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
         document.documentElement.append(lights);
       });`);
   }
+  asking.clear();
+  page.on("request", (r) => {
+    if (r.resourceType() !== "eventsource") asking.add(r);
+  });
+  page.on("requestfinished", (r) => asking.delete(r));
+  page.on("requestfailed", (r) => asking.delete(r));
   await offline(page);
   if (clock.t0) await page.clock.install({ time: clock.t0 });
   // A review document's frame runs no script, so the stand-ins above, which Playwright puts in every frame, are refused there.
@@ -8052,7 +8077,12 @@ async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): P
   // The pictures on screen have loaded, or gone for good: none is a broken box.
   const box = (await page.waitForFunction(AVATARS_DRAWN, undefined, { timeout: 3000 }).catch(() => null)) === null;
   if (box) failures.push(`${file}: a person's picture on screen hasn't loaded`);
+  await settle(page);
+  // Endless motion (a spinner, a loading line's breathing) held at its start, so the picture doesn't depend on the moment.
+  const endless = "document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity)";
+  await page.evaluate(`${endless}.forEach((a) => { a.pause(); a.currentTime = 0; })`);
   await page.screenshot({ path: path.join(out, file) });
+  await page.evaluate(`${endless}.forEach((a) => a.play())`);
   files.push(file);
   const sideways = await page.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
   if (sideways > 0) failures.push(`${file}: the page scrolls sideways by ${sideways}px`);
