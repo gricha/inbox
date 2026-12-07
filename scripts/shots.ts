@@ -42,7 +42,7 @@ const VITE = Number(process.env.SHOTS_VITE_PORT ?? 5190);
 const kids: ChildProcess[] = [];
 const failures: string[] = [];
 // One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
-const SHOT_MS = 60_000;
+const SHOT_MS = 30_000;
 let running: Browser | undefined; // the run's browser, for quit
 // Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
 const launch = () => chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
