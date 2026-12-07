@@ -343,7 +343,8 @@ const release = (glob: string) => async (page: Page) => {
 };
 // A write the desk (here never) answers, to see what the page draws meanwhile; `drop` throws it away, never to reach the mock.
 const unanswered: Route[] = [];
-// What the page has asked the desk that isn't answered yet, but the event stream, for settle().
+// The page's fetches from the desk that haven't come back yet, for settle(): not the event stream, which never ends, nor
+// scripts and pictures.
 const asking = new Set<Sent>();
 // Motion past a second is a timer drawn in CSS (a bubble's fade), not one to wait for; endless motion is held for the picture.
 const MOVING = `document.getAnimations().some((a) => {
@@ -498,6 +499,11 @@ const linesInChat = async (page: Page) => {
   await page.locator(".rv-inline").waitFor();
   await page.locator(".rv-inline button", { hasText: "Ask your agent" }).click();
   await page.locator(".chat-input").waitFor();
+  // The chat narrows the diff, which wraps again and leaves it scrolled wherever the timing did: the range back in the middle.
+  await settle(page);
+  await planLine(page, 21).evaluate((el: { scrollIntoView: (o: { block: "center" }) => void }) => {
+    el.scrollIntoView({ block: "center" });
+  });
 };
 const LINES = { path: "src/planner/plan.ts", line: 23, side: "new", start: { line: 20, side: "new" } };
 // A Settings view: the head is its way back to Settings' part `part`, named so, the view names itself, and the column is
@@ -8045,7 +8051,7 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
   }
   asking.clear();
   page.on("request", (r) => {
-    if (r.resourceType() !== "eventsource") asking.add(r);
+    if (r.resourceType() === "fetch" || r.resourceType() === "xhr") asking.add(r);
   });
   page.on("requestfinished", (r) => asking.delete(r));
   page.on("requestfailed", (r) => asking.delete(r));
