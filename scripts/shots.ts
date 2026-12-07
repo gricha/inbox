@@ -7875,21 +7875,117 @@ async function fork(): Promise<void> {
   files.sort((a, b) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size));
 }
 
+// The latest picture of each shot before this run, to say what changed: last/, and where each changed, diff/. A run that
+// shot nothing leaves them as they were.
+const last = path.join(out, "last");
+const diffs = path.join(out, "diff");
+function keepLast(): void {
+  const whole = !only && !picked;
+  const shooting = new Set(passes.flatMap((p) => p.these.map((s) => `${p.name}-${s.name}.png`)));
+  fs.rmSync(diffs, { recursive: true, force: true });
+  fs.rmSync(path.join(out, "changes.html"), { force: true });
+  fs.mkdirSync(last, { recursive: true });
+  for (const f of fs.readdirSync(out)) {
+    if (f === "last") continue;
+    if (f.endsWith(".png") && (whole || shooting.has(f) || (icons && f.startsWith("icons-"))))
+      fs.renameSync(path.join(out, f), path.join(last, f));
+    else if (whole) fs.rmSync(path.join(out, f), { recursive: true, force: true });
+  }
+}
+// Each picture that isn't the same as the run before's, by how many of its pixels differ (-1: new), with its diff/ picture:
+// the new one faded, what changed in magenta.
+const DIFF = `async (before, after) => {
+  const load = async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    return img;
+  };
+  const [a, b] = await Promise.all([load(before), load(after)]);
+  const c = new OffscreenCanvas(b.width, b.height).getContext("2d", { willReadFrequently: true });
+  const pixels = (img) => {
+    c.clearRect(0, 0, b.width, b.height);
+    c.drawImage(img, 0, 0);
+    return c.getImageData(0, 0, b.width, b.height);
+  };
+  const was = pixels(a).data, now = pixels(b);
+  let n = 0;
+  for (let i = 0; i < was.length; i += 4) {
+    const same = a.width === b.width && a.height === b.height && was[i] === now.data[i] && was[i + 1] === now.data[i + 1] && was[i + 2] === now.data[i + 2] && was[i + 3] === now.data[i + 3];
+    if (!same) n++;
+    const d = now.data;
+    if (same) for (let k = 0; k < 3; k++) d[i + k] = 255 - (255 - d[i + k]) / 4;
+    else [d[i], d[i + 1], d[i + 2], d[i + 3]] = [255, 0, 255, 255];
+  }
+  c.putImageData(now, 0, 0);
+  const bytes = new Uint8Array(await (await c.canvas.convertToBlob()).arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { n, mask: btoa(s) };
+}`;
+interface Change {
+  file: string;
+  pixels: number;
+}
+async function compare(): Promise<Change[]> {
+  const same = (f: string) =>
+    fs.existsSync(path.join(last, f)) && fs.readFileSync(path.join(last, f)).equals(fs.readFileSync(path.join(out, f)));
+  const todo = files.filter((f) => !same(f));
+  const changes: Change[] = todo.filter((f) => !fs.existsSync(path.join(last, f))).map((file) => ({ file, pixels: -1 }));
+  const differ = todo.filter((f) => fs.existsSync(path.join(last, f)));
+  if (!differ.length) return changes;
+  fs.mkdirSync(diffs, { recursive: true });
+  const chrome = await liveBrowser();
+  // Pages on a made-up origin that serves --out, so the pictures can be read back from a canvas.
+  const site = "http://shots.invalid/";
+  await Promise.all(
+    Array.from({ length: Math.min(jobs, differ.length) }, async () => {
+      const page = await chrome.newPage();
+      await page.route(`${site}**`, (route) => {
+        const file = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
+        return file ? route.fulfill({ path: path.join(out, file) }) : route.fulfill({ body: "" });
+      });
+      await page.goto(site);
+      for (let f = differ.shift(); f; f = differ.shift()) {
+        const seen = await page.evaluate<{ n: number; mask: string }>(`(${DIFF})("last/${f}", "${f}")`);
+        fs.writeFileSync(path.join(diffs, f), Buffer.from(seen.mask, "base64"));
+        changes.push({ file: f, pixels: seen.n });
+      }
+    }),
+  );
+  await chrome.close();
+  return changes.sort((a, b) => b.pixels - a.pixels);
+}
+function changesPage(changes: Change[]): string {
+  const rows = changes.map(({ file, pixels }) => {
+    const pics =
+      pixels < 0
+        ? [`<img src="${file}" loading="lazy">`]
+        : [`last/${file}`, file, `diff/${file}`].map((src) => `<img src="${src}" loading="lazy">`);
+    return `<section><h2>${file} <small>${pixels < 0 ? "new" : `${pixels} pixels`}</small></h2><div>${pics.join("")}</div></section>`;
+  });
+  return `<!doctype html><meta charset="utf-8"><title>Inbox shots: what changed</title><style>body{font:13px system-ui;margin:24px}h2{font-size:13px;margin:24px 0 8px}small{color:#666;font-weight:400}div{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}img{width:100%;border:1px solid #ccc}</style><p>Before, after, and what changed in magenta.</p>${rows.join("\n")}`;
+}
+
 const files: string[] = [];
 try {
   if (job === undefined) installChromium();
-  if (!only && !picked) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
+  if (job === undefined) keepLast();
   if (jobs > 1) await fork();
   else await shoot();
   if (job !== undefined) fs.writeFileSync(path.join(out, `.pass-${job}.json`), JSON.stringify({ files, failures }));
   else {
+    const changes = await compare();
+    if (changes.length) fs.writeFileSync(path.join(out, "changes.html"), changesPage(changes));
+    const head = changes.length ? `<p><a href="changes.html">${changes.length} changed since the last run</a></p>` : "";
     const sheet = files.map((f) => `<figure><img src="${f}" loading="lazy"><figcaption>${f}</figcaption></figure>`).join("\n");
     fs.writeFileSync(
       path.join(out, "index.html"),
-      `<!doctype html><meta charset="utf-8"><title>Inbox shots</title><style>body{font:13px system-ui;margin:24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:24px}img{width:100%;border:1px solid #ccc}figure{margin:0}</style>${sheet}`,
+      `<!doctype html><meta charset="utf-8"><title>Inbox shots</title><style>body{font:13px system-ui;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:24px}img{width:100%;border:1px solid #ccc}figure{margin:0}</style>${head}<main>${sheet}</main>`,
     );
     console.log(`${files.length} shots in ${out} (open index.html)`);
+    console.log(changes.length ? `${changes.length} changed since the last run (open changes.html)` : "none changed since the last run");
   }
 } finally {
   for (const k of kids) k.kill();

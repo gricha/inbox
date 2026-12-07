@@ -306,6 +306,9 @@ all). It never drives your own Chrome: the first run downloads the Chromium buil
 at the mock's start time (`POST /api/mock/clock`, and the page's clock with it), so a long run reads the same ages
 throughout.
 
+Each run moves the pictures it's about to replace to `.shots/last/`, and `changes.html` lists the ones that changed,
+most pixels first: before, after, and what changed in magenta (`diff/`).
+
 | Size | Window                                                                                                              | Which shots                                                              |
 | ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | wide | 1280×820                                                                                                            | all                                                                      |
