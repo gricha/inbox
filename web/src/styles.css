@@ -4827,15 +4827,16 @@ a.c-cta {
 
 /* A project's page: its title and what it spans, your mark and Write again, then the design's parts as the AI review's
    reads, its rollout and the lead PR's conversation. Its status and PRs are a review's sidebar: beside them where the page's
-   column has room (Project.tsx's ROOM), else over them from its toggle. Words 12px in, as a question's. */
+   column has room (Project.tsx's ROOM), else over them from its toggle. Words 12px in, as a question's. As wide as a
+   review, so the list beside keeps its width going from one to the other. */
 .col:has(.inquiry.project) {
-  --col-w: 1180px;
+  --col-w: 1280px;
 
   container: pane / inline-size;
 }
 
 .app:has(> .beside):has(.col .inquiry.project) {
-  --page-max: 1180px;
+  --page-max: 1280px;
 }
 
 .inquiry.project {
