@@ -345,7 +345,8 @@ sheet at 100 %, the 16px ones above all.
 
 ### What the shots fail on by themselves
 
-Every shot fails on: the page scrolling sideways, a key chip on screen, a console error, the sidebar's or a head's words
+Every shot fails on: an error or running past a minute (the pass goes on from a fresh mock and page, and its picture is
+what it stopped on), the page scrolling sideways, a key chip on screen, a console error, the sidebar's or a head's words
 running past their edge, "Inbox" wrapping, a control under the traffic lights. Beyond that:
 
 | Shot                                                                                      | Checks                                                                                                                                                      |
