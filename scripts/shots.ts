@@ -2723,8 +2723,8 @@ const SHOTS: Shot[] = [
       if (after !== "ask:q2bead00") failures.push(`beside-inquiry: with the menu closed, the list marks ${JSON.stringify(after)}`);
     },
     after: async (page) => {
-      // From the question, a review and then another from the list.
-      for (const id of ["acme/api#4099", "acme/api#4127"]) {
+      // From the question, a review and then another from the list (not api#4127, whose row opens its project).
+      for (const id of ["acme/api#4099", "acme/worker#882"]) {
         await page.locator(`.beside .line[data-id="${id}"] .row-main`).click();
         await page.waitForFunction(`decodeURIComponent(location.hash) === ${JSON.stringify(`#/review/${id}`)}`);
         await page.waitForTimeout(200);
