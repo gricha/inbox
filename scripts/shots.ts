@@ -233,7 +233,7 @@ const IDLE_AGENT = { on: true, id: null, url: null, error: null, status: null, q
 const AGENT_OPTIONS = { agent: "claude-code", bypass: true, model: "", effort: "" };
 const at = (hash: string) => async (page: Page) => {
   await page.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-  await page.waitForTimeout(400);
+  await settle(page);
 };
 // A PR's review, opened from `from` (the Inbox), once Pierre has drawn and highlighted its diffs; then each selector clicked
 // in order. Always from that page, so every size shows the same way back and list beside it, and the review opens afresh
@@ -244,7 +244,7 @@ const review =
   async (page: Page) => {
     // Already there, it may be by an Esc whose hashchange hasn't landed yet: a review opened before it would skip the page.
     if ((await page.evaluate<string>("location.hash")) !== from) await at(from)(page);
-    else await page.waitForTimeout(100);
+    else await settle(page);
     // The list beside it from its top, whatever the shot before scrolled: it brings the review's row into view itself.
     await page.evaluate(`document.querySelector(".beside-list")?.scrollTo(0, 0)`);
     await at(`#/review/${encodeURIComponent(id)}`)(page);
@@ -257,10 +257,10 @@ const review =
     await tab.waitFor({ timeout: 15_000 });
     if (view === "Code changes" || (await page.locator(".rv-views .head-tab.on").textContent()) !== view) await tab.click();
     await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(900);
+    await settle(page);
     for (const c of clicks) {
       await page.locator(c).first().click();
-      await page.waitForTimeout(250);
+      await settle(page);
     }
   };
 const MORE = ".rv-actions .more-wrap > button";
@@ -290,7 +290,7 @@ async function dragTo(page: Page, from: Locator, to: Locator, drop = true): Prom
   await to.scrollIntoViewIfNeeded();
   const b = (await to.boundingBox())!;
   await page.mouse.move(b.x + 120, b.y + 5, { steps: 10 });
-  await page.waitForTimeout(120);
+  await settle(page);
   if (drop) await page.mouse.up();
 }
 // A review's Conversation tab: what reviewers said and your comment's box are under it.
@@ -325,9 +325,12 @@ const queueAs =
 // The desk slow to answer: GETs matching `glob` wait until `release` lets them go. A reload first, so nothing the page
 // already fetched (a review a row's rest prefetched) stands in for them.
 const held: Route[] = [];
+// Requests a shot keeps from an answer on purpose, which settle() doesn't wait for.
+const heldBack = new WeakSet<Sent>();
 const hold = async (page: Page, glob: string) => {
   await page.route(glob, (route) => {
     held.push(route);
+    heldBack.add(route.request());
   });
   await page.reload();
 };
@@ -355,24 +358,60 @@ const unanswered: Route[] = [];
 // The page's fetches from the desk that haven't come back yet, for settle(): not the event stream, which never ends, nor
 // scripts and pictures.
 const asking = new Set<Sent>();
-// Motion past a second is a timer drawn in CSS (a bubble's fade), not one to wait for; endless motion is held for the picture.
-const MOVING = `document.getAnimations().some((a) => {
-  const t = a.effect?.getComputedTiming();
-  return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
-})`;
-// The page at rest: nothing it asked the desk still out, but what a shot holds back on purpose, and nothing moving, twice
-// a frame apart. A shot that keeps a request out by a route of its own waits the whole 2s.
+// The page's timers due within a second (a debounce, a row's fold), for settle(): later ones (a bubble's dismissal, a
+// retry) aren't worth waiting for.
+const SOON = `(() => {
+  const soon = new Set();
+  const set = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window);
+  window.__soon = soon;
+  window.setTimeout = (fn, ms, ...args) => {
+    const id = set((...a) => { soon.delete(id); if (typeof fn === "function") fn(...a); }, ms, ...args);
+    if (!(Number(ms) > 1000)) soon.add(id);
+    return id;
+  };
+  window.clearTimeout = (id) => { soon.delete(id); clear(id); };
+})()`;
+// Every scroll at once, so no picture catches one under way: settle() can't see a smooth scroll.
+const INSTANT = `(() => {
+  const now = (o) => (o && typeof o === "object" && o.behavior === "smooth" ? { ...o, behavior: "instant" } : o);
+  for (const [at, names] of [[Element.prototype, ["scrollIntoView", "scrollTo", "scrollBy"]], [window, ["scrollTo", "scrollBy"]]])
+    for (const name of names) {
+      const was = at[name];
+      at[name] = function (o, ...rest) { return was.call(this, now(o), ...rest); };
+    }
+  const css = () => {
+    const style = document.createElement("style");
+    style.textContent = "* { scroll-behavior: auto !important; }";
+    document.head.append(style);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", css);
+  else css();
+})()`;
+// Timers due within a second, and motion that ends within one. Longer motion is a timer drawn in CSS (a bubble's fade),
+// not one to wait for, and endless motion is held for the picture.
+const RESTLESS = `[
+  ...(window.__soon?.size ? [window.__soon.size + " timer(s) due within 1s"] : []),
+  ...document.getAnimations().filter((a) => {
+    const t = a.effect?.getComputedTiming();
+    return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
+  }).map((a) => "the " + (a.animationName ?? a.transitionProperty ?? "scripted") + " animation"),
+]`;
+// The page at rest: nothing it asked the desk still out, but what a shot keeps back on purpose, no timer due within a
+// second and nothing moving, twice a frame apart. Past 2s it's a failure, so no shot gets slow without saying so.
 async function settle(page: Page): Promise<void> {
-  const kept = new Set([...held, ...unanswered].map((r) => r.request()));
   const end = Date.now() + 2000;
-  for (let calm = 0; calm < 2 && Date.now() < end;) {
+  for (let calm = 0; calm < 2;) {
     await page.waitForTimeout(16);
-    const busy = [...asking].some((r) => !kept.has(r)) || (await page.evaluate<boolean>(MOVING));
-    calm = busy ? 0 : calm + 1;
+    const asked = [...asking].filter((r) => !heldBack.has(r)).map((r) => `${r.method()} ${new URL(r.url()).pathname}`);
+    const busy = [...asked, ...(await page.evaluate<string[]>(RESTLESS))];
+    if (busy.length && Date.now() > end)
+      throw new Error(`not at rest after 2s: ${busy.join(", ")} (a request kept out on purpose goes through stall or hold)`);
+    calm = busy.length ? 0 : calm + 1;
   }
 }
 const stall = (route: Route) => {
   unanswered.push(route);
+  heldBack.add(route.request());
 };
 const drop = async (page: Page) => {
   await fresh(page);
@@ -400,7 +439,7 @@ const reviewAs = (change: (v: ReviewView) => void) => async (page: Page) => {
 const BOTTOM_ROOM = 160;
 const toBottom = (name: string) => async (page: Page) => {
   await page.evaluate("scrollTo(0, document.documentElement.scrollHeight)");
-  await page.waitForTimeout(300);
+  await settle(page);
   const room = await page.evaluate<number | null>(`(() => {
     if (document.documentElement.scrollHeight <= innerHeight + 1) return null; // nothing to scroll
     const main = document.querySelector(".main");
@@ -440,14 +479,14 @@ const plusBy = async (page: Page, n: number) => {
       break;
     } catch (e) {
       if (i === 2) throw e;
-      await page.waitForTimeout(300);
+      await settle(page);
     }
   }
   const plus = page.locator(PLAN).first().locator("[data-utility-button]").first();
   for (let i = 0; i < 10 && !(await plus.count()); i++) {
     await page.mouse.move(0, 0);
     await line.hover();
-    await page.waitForTimeout(150);
+    await settle(page);
   }
   return plus;
 };
@@ -1103,7 +1142,7 @@ const SHOTS: Shot[] = [
       const from = page.locator(`.g-urgent .line[data-id="${LAST_URGENT}"]`);
       await from.scrollIntoViewIfNeeded();
       await dragTo(page, from.locator(".line-title"), page.locator(`.g-urgent .line[data-id="${SECOND_URGENT}"]`));
-      await page.waitForTimeout(200);
+      await settle(page);
       const seen = await page.evaluate<{ order: string[]; line: boolean }>(`({
         order: [...document.querySelectorAll(".g-urgent .lines > .line[data-lane=card]")].map((e) => e.dataset.id),
         line: !!document.querySelector(".queue .drop-line, .line[data-dragging]"),
@@ -1139,7 +1178,7 @@ const SHOTS: Shot[] = [
       const after = await urgent();
       if (after[1] !== FIRST_STANDARD) failures.push(`queue-dropped: after a reload Urgent reads ${after.slice(0, 3).join(", ")}`);
       await rowMenuPick(page, `.g-urgent .line[data-id="${SECOND_URGENT}"]`, "Move up");
-      await page.waitForTimeout(150);
+      await settle(page);
       const moved = await urgent();
       if (moved[1] !== SECOND_URGENT || moved[2] !== FIRST_STANDARD)
         failures.push(`queue-dropped: Move up left Urgent reading ${moved.slice(0, 3).join(", ")}`);
@@ -1185,7 +1224,7 @@ const SHOTS: Shot[] = [
       // The reminder is the tray's own list, and "Pick a time…" opens its calendar: a month of days and the half hours.
       await page.locator(".note-tray .nt-pick").nth(1).click();
       await page.locator(".note-tray .nt-pop .pop-item", { hasText: "Pick a time" }).click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (
         !(await page.locator(".note-tray .nt-cal .nt-cal-day").count()) ||
         !(await page.locator(".note-tray .nt-cal-times .pop-item").count())
@@ -1205,10 +1244,10 @@ const SHOTS: Shot[] = [
     after: async (page) => {
       // The first Esc closes the calendar open over it, the second the tray.
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(100);
+      await settle(page);
       if (await page.locator(".note-tray .nt-cal").count()) failures.push("queue-notes: Esc leaves the calendar open");
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400); // it slides back up first
+      await settle(page); // it slides back up first
       if (await page.locator(".note-tray").count()) failures.push("queue-notes: Esc leaves the note tray open");
     },
   },
@@ -1280,7 +1319,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(200);
+      await settle(page);
       if (await page.locator(".note-page").count()) failures.push("queue-note-card: Esc leaves its page open");
     },
   },
@@ -1309,7 +1348,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -1373,7 +1412,7 @@ const SHOTS: Shot[] = [
       await page.locator(".cr-row .link-btn", { hasText: "Change with your agent" }).first().click();
       await page.locator(".ask-change textarea").fill("Only when its CI is green");
       await page.locator(".ask-change .act.primary").click();
-      await page.waitForTimeout(500);
+      await settle(page);
       page.off("request", seen);
       const text = sent.length ? (str(field(JSON.parse(sent[0]!), "text")) ?? "") : "";
       if (!text.includes("Only when its CI is green") || !text.includes("inbox_criteria"))
@@ -1462,7 +1501,7 @@ const SHOTS: Shot[] = [
         failures.push("queue-session: the session you right-clicked isn't filled");
       await page.keyboard.press("Escape");
       await page.locator(".line.session", { hasText: "Fix the flaky upload test" }).locator(".row-main").click();
-      await page.waitForTimeout(200);
+      await settle(page);
       const hash = await page.evaluate<string>("decodeURIComponent(location.hash)");
       if (hash !== "#/session/session:5f1c2a90-7d3e-4b8a-9c11-2e6f0a4b7d21") failures.push(`queue-session: a click went to ${hash}`);
       await at("#/")(page);
@@ -1537,7 +1576,7 @@ const SHOTS: Shot[] = [
         .catch(() => failures.push("session-allow: its turn doesn't stream in"));
       const done = page.locator(".ses-agent:not(.ses-streaming)", { hasText: "All 20 runs passed" });
       await done.waitFor({ timeout: 8000 }).catch(() => failures.push("session-allow: its answer never lands"));
-      await page.waitForTimeout(300);
+      await settle(page);
       const state = await page.locator(".ses-state").textContent();
       if (state?.trim() !== "Its turn ended: nothing asked")
         failures.push(`session-allow: once its turn ends the head reads ${JSON.stringify(state)}`);
@@ -1643,7 +1682,7 @@ const SHOTS: Shot[] = [
       await page.reload();
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
       await page.locator(".bubble").waitFor();
-      await page.waitForTimeout(300); // in, not rising
+      await settle(page); // in, not rising
       const b = await bubblesSay(page);
       if (b.length !== 1 || b[0]!.title !== "GitHub's rate limit is used up" || b[0]!.tone !== "amber" || b[0]!.fix || !b[0]!.placed)
         failures.push(`sync-limited: the bubbles read ${JSON.stringify(b)}`);
@@ -1709,7 +1748,7 @@ const SHOTS: Shot[] = [
       await page.reload();
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
       await page.locator(".bubble").waitFor();
-      await page.waitForTimeout(300); // in, not rising
+      await settle(page); // in, not rising
       const b = await bubblesSay(page);
       if (
         b.length !== 1 ||
@@ -1731,13 +1770,13 @@ const SHOTS: Shot[] = [
         .catch(() => failures.push("sync-failed: Dismiss leaves it"));
       await page.reload();
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(300);
+      await settle(page);
       if (await page.locator(".bubble").count())
         failures.push("sync-failed: a dismissed bubble is back after a reload, the sync still failing");
       await unroute(page);
       await page.reload();
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(300);
+      await settle(page);
       await overviewAs((o) => {
         o.sync_error = SYNC_401;
       })(page);
@@ -1760,7 +1799,7 @@ const SHOTS: Shot[] = [
       );
       await page.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
       await page.locator(".bubble", { hasText: "The desk isn't running" }).waitFor();
-      await page.waitForTimeout(300); // in, not rising
+      await settle(page); // in, not rising
       const b = await bubblesSay(page);
       if (b.length !== 1 || b[0]!.tone !== "red" || b[0]!.fix !== "Retry" || !b[0]!.placed)
         failures.push(`sync-offline: the bubbles read ${JSON.stringify(b)}`);
@@ -1881,7 +1920,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await top(page);
       await page.locator(".queue [data-id]").nth(2).locator(".row-main").focus();
-      await page.waitForTimeout(250);
+      await settle(page);
       // One sheet: every row as far from the one before it.
       const gaps = await page.evaluate<number[]>(`(() => [...document.querySelectorAll(".queue .lines")].flatMap((sheet) => {
         const rows = [...sheet.querySelectorAll(":scope > [data-id]")].map((el) => el.getBoundingClientRect());
@@ -1972,7 +2011,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await hold(page, "**/api/queue");
       await page.locator(".queue .sk-row").first().waitFor();
-      await page.waitForTimeout(600); // the placeholders show only once the wait is noticeable
+      await settle(page); // the placeholders show only once the wait is noticeable
       skTop = (await tops(page, [".queue .lines"]))[0] ?? -1;
     },
     // The rows land where their placeholders were: the first sheet starts where the placeholders' did.
@@ -1993,7 +2032,7 @@ const SHOTS: Shot[] = [
         const rows = document.querySelectorAll(".g-standard .line");
         rows[Math.min(6, rows.length - 1)].scrollIntoView({ block: "start" });
       })()`);
-      await page.waitForTimeout(200);
+      await settle(page);
       const pin = await page.evaluate<{ top: number; head: number } | null>(`(() => {
         const h = document.querySelector(".g-standard .group-head"), head = document.querySelector(".page-head");
         return h && head ? { top: Math.round(h.getBoundingClientRect().top), head: Math.round(head.getBoundingClientRect().bottom) } : null;
@@ -2013,7 +2052,7 @@ const SHOTS: Shot[] = [
         if (pinned) list.splice(at1294 + 1, 0, { ...pinned, group: "mine", pinned: true, reason: "kept up by your pin" });
       })(page);
       await page.evaluate(`document.querySelector('.queue [data-id="acme/billing#2298"]').scrollIntoView({ block: "center" })`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -2025,7 +2064,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.evaluate(`document.querySelector('.queue [data-id="acme/api#4131"]').scrollIntoView({ block: "center" })`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -2061,7 +2100,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       await page.locator(".bubble-fix", { hasText: "Open Settings → Agent" }).click();
-      await page.waitForTimeout(400);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== "#/settings/agent") failures.push(`queue-ai-paused: Open Settings → Agent went to ${hash}`);
       if (await page.locator(".bubble").count()) failures.push("queue-ai-paused: Settings → Agent says it and still has the bubble");
@@ -2106,7 +2145,7 @@ const SHOTS: Shot[] = [
       await rowMenuPick(page, ".queue .line:not(.inq) >> nth=1", "Done");
       await page.locator(".bubble.transient").waitFor({ timeout: 5000 });
       await page.mouse.move(0, 0);
-      await page.waitForTimeout(400);
+      await settle(page);
       const b = await bubblesSay(page);
       const titles = b.map((x) => x.title);
       if (
@@ -2128,9 +2167,10 @@ const SHOTS: Shot[] = [
       await top(page);
     },
     after: async (page) => {
+      await page.clock.fastForward(8000); // FADE_MS in Bubbles.tsx
       await page
         .locator(".bubble.transient")
-        .waitFor({ state: "detached", timeout: 12_000 })
+        .waitFor({ state: "detached", timeout: 2000 })
         .catch(() => failures.push("bubbles-stack: the failed action's bubble doesn't fade on its own"));
       refusing.delete("/api/act");
       await pauseAi(false)(page);
@@ -2146,7 +2186,7 @@ const SHOTS: Shot[] = [
       await pauseAi(true)(page);
       await page.locator(".side-ask").click();
       await page.locator(".chat-input").waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       const b = await bubblesSay(page);
       if (b.length !== 1 || !b[0]!.placed) failures.push(`bubbles-chat: beside the chat, the bubbles read ${JSON.stringify(b)}`);
     },
@@ -2161,7 +2201,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator(".line", { hasText: "Worker OOM on large batches" }).locator(".row-main").click();
-      await page.waitForTimeout(400);
+      await settle(page);
       const acts = await page.evaluate<{ text: string; title: string | null }[]>(
         `[...document.querySelectorAll(".card-keys .act")].map((b) => ({ text: b.textContent.trim(), title: b.getAttribute("title") }))`,
       );
@@ -2190,7 +2230,7 @@ const SHOTS: Shot[] = [
       await page.locator(".chat-input").waitFor();
       const about = await page.locator(".chat-about").textContent();
       if (!about?.includes("860")) failures.push(`issue-pre: Make PR with fix opened the chat about ${JSON.stringify(about)}`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await closeChat(page);
@@ -2210,7 +2250,7 @@ const SHOTS: Shot[] = [
         failures.push(`issue-walk: after Next it reads ${JSON.stringify(head)}`);
       if (await page.locator(".card-keys button", { hasText: "Make PR with fix" }).count())
         failures.push("issue-walk: Make PR with fix on one that isn't a simple fix");
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: fresh,
   },
@@ -2239,7 +2279,7 @@ const SHOTS: Shot[] = [
         failures.push(`issue-flagged: its buttons read ${JSON.stringify(buttons)}`);
       if (await page.locator(".card-keys button", { hasText: "Make PR with fix" }).count())
         failures.push("issue-flagged: a flagged issue offers a fix");
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -2252,10 +2292,10 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator(".line", { hasText: "Worker OOM on large batches" }).locator(".row-main").click();
-      await page.waitForTimeout(400);
+      await settle(page);
       await page.locator(".card-keys button", { hasText: "Comment" }).click();
       await page.keyboard.type("The OOM is in the batcher: I'll cap the batch at 500 rows today.");
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     // Left open, the next shot's click on its row would close it.
     after: fresh,
@@ -2266,9 +2306,9 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator(".line", { hasText: "Worker OOM on large batches" }).locator(".row-main").click();
-      await page.waitForTimeout(400);
+      await settle(page);
       await page.locator(".card-keys button", { hasText: "Snooze" }).click();
-      await page.waitForTimeout(200);
+      await settle(page);
       if (!(await page.locator(".ctx-sub").isVisible())) failures.push("issue-snooze: Snooze didn't open its times");
     },
     after: async (page) => {
@@ -2322,7 +2362,7 @@ const SHOTS: Shot[] = [
         .evaluate((el: { scrollIntoView: (o: { block: "start" }) => void }) => {
           el.scrollIntoView({ block: "start" });
         });
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   // The verdict's tag filled with its level's colour, in every theme: Look closely red, Skim it amber, Skip it green.
@@ -2565,13 +2605,13 @@ const SHOTS: Shot[] = [
       // The item after, then back: the words are still in the box, at the size they need.
       await box.click();
       await page.keyboard.press(`${mod}+BracketRight`);
-      await page.waitForTimeout(400);
+      await settle(page);
       const away = (await says().catch(() => null))?.hash ?? decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (away === "#/review/acme/api#4127") failures.push("review-comment: the next-item key didn't leave the review");
       // Back by history: its row in the list is its project's, which the previous-item key opens.
       await page.goBack();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(400);
+      await settle(page);
       await talk(page);
       const back = await says();
       const kept = await box.inputValue();
@@ -2629,7 +2669,7 @@ const SHOTS: Shot[] = [
       const marked = (await besideSays(page))?.sel;
       if (marked !== "acme/api#4099") failures.push(`beside-review: with its menu open, the list marks ${JSON.stringify(marked)}`);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
+      await settle(page);
       const after = (await besideSays(page))?.sel;
       if (after !== "acme/api#4127") failures.push(`beside-review: with the menu closed, the list marks ${JSON.stringify(after)}`);
     },
@@ -2643,14 +2683,14 @@ const SHOTS: Shot[] = [
       await review("acme/api#4127")(page);
       await page.locator(".beside .line", { hasText: "Worker OOM on large batches" }).locator(".row-main").click();
       await page.locator(".beside .line.open .card-keys").waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       if (!(await page.evaluate<boolean>(`location.hash.startsWith("#/review/")`)))
         failures.push("beside-issue: opening an issue beside the review left the review");
     },
     after: async (page) => {
       // Esc closes it first, as on the table, and the review stays.
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
+      await settle(page);
       const left = await page.evaluate<{ open: boolean; review: boolean }>(
         `({ open: !!document.querySelector(".line.open"), review: location.hash.startsWith("#/review/") })`,
       );
@@ -2686,10 +2726,10 @@ const SHOTS: Shot[] = [
         if (!narrow.fits || narrow.width > 280)
           failures.push(`beside-filters: at its narrowest the list's head has ${JSON.stringify(narrow)}`);
         await page.locator(".beside-resize").dblclick();
-        await page.waitForTimeout(100);
+        await settle(page);
       }
       await page.locator('.beside-head .head-filter[aria-label="Quick reviews"]').click();
-      await page.waitForTimeout(150);
+      await settle(page);
       const rows = await page.evaluate<{ rows: number; bolts: number; review: boolean }>(`({
         rows: document.querySelectorAll(".beside .line[data-id]").length,
         bolts: document.querySelectorAll(".beside .line[data-id] .line-quick").length,
@@ -2708,7 +2748,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await review("acme/api#4127")(page);
       await page.locator(".beside-fold").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const b = await besideSays(page);
       if (!b || b.width !== 0 || b.open !== "false" || b.label !== "Show the list" || !b.controls)
         failures.push(`beside-folded: folded, the list reads ${JSON.stringify(b)}`);
@@ -2718,7 +2758,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       if (await page.locator(".beside.folded").count()) await page.locator(".beside-fold").click();
-      await page.waitForTimeout(200);
+      await settle(page);
       if (await page.evaluate<string | null>(`localStorage.getItem("desk.list")`))
         failures.push("beside-folded: showing the list again isn't kept on this device");
     },
@@ -2749,7 +2789,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       await page.locator(".beside-resize").dblclick();
-      await page.waitForTimeout(100);
+      await settle(page);
       if (await page.evaluate<string | null>(`localStorage.getItem("desk.beside.width")`))
         failures.push("beside-resize: a double-click doesn't give back the usual width");
     },
@@ -2763,7 +2803,7 @@ const SHOTS: Shot[] = [
       await review("me/notes-app#12")(page);
       await page.locator(".side-ask").click();
       await page.locator(".chat-input").waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       const b = await besideSays(page);
       if (!b || b.width !== 0 || b.open !== "false") failures.push(`beside-chat: beside the chat, the list reads ${JSON.stringify(b)}`);
       if (await page.evaluate<string | null>(`localStorage.getItem("desk.list")`))
@@ -2771,7 +2811,7 @@ const SHOTS: Shot[] = [
     },
     after: async (page) => {
       await closeChat(page);
-      await page.waitForTimeout(200);
+      await settle(page);
       if ((await besideSays(page))?.open !== "true") failures.push("beside-chat: the list doesn't come back when the chat closes");
     },
   },
@@ -2788,13 +2828,13 @@ const SHOTS: Shot[] = [
       await push.waitFor();
       if (await push.isChecked()) failures.push("chat-push: pushes are allowed before you allow them");
       await push.click();
-      await page.waitForTimeout(400);
+      await settle(page);
       if (!(await push.isChecked())) failures.push("chat-push: the switch doesn't stay on");
     },
     after: async (page) => {
       const push = page.locator(".chat .chat-push input");
       if (await push.isChecked()) await push.click();
-      await page.waitForTimeout(200);
+      await settle(page);
       await closeChat(page);
     },
   },
@@ -2806,14 +2846,14 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await at("#/inquiry/q2bead00")(page);
       await page.locator(".inquiry .inq-write textarea").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       await besideOpen(page, "beside-inquiry", "ask:q2bead00");
       // The other question's row beside it has its menu too, its row marked while it's open, then the open question's again.
       await page.locator('.beside .line[data-id="ask:q1c0ffee"] .row-main').click({ button: "right" });
       const marked = (await page.locator(".ctx").count()) ? (await besideSays(page))?.sel : null;
       if (marked !== "ask:q1c0ffee") failures.push(`beside-inquiry: a right-click on a question beside it marks ${JSON.stringify(marked)}`);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
+      await settle(page);
       const after = (await besideSays(page))?.sel;
       if (after !== "ask:q2bead00") failures.push(`beside-inquiry: with the menu closed, the list marks ${JSON.stringify(after)}`);
     },
@@ -2822,7 +2862,7 @@ const SHOTS: Shot[] = [
       for (const id of ["acme/api#4099", "acme/worker#882"]) {
         await page.locator(`.beside .line[data-id="${id}"] .row-main`).click();
         await page.waitForFunction(`decodeURIComponent(location.hash) === ${JSON.stringify(`#/review/${id}`)}`);
-        await page.waitForTimeout(200);
+        await settle(page);
       }
       await at("#/")(page);
     },
@@ -2874,7 +2914,7 @@ const SHOTS: Shot[] = [
       await page.locator(".rv-views .head-tab", { hasText: "Code changes" }).click();
       await page.locator(".rv-file-sec[id]").first().waitFor({ timeout: 15_000 });
       await page.evaluate(`document.querySelectorAll(".rv-file-sec[id]")[1]?.scrollIntoView({ block: "start" })`);
-      await page.waitForTimeout(300);
+      await settle(page);
       const reading = () =>
         page.evaluate<string | null>(`(() => {
           let on = null;
@@ -2891,13 +2931,13 @@ const SHOTS: Shot[] = [
       page.on("request", seen);
       const size = page.viewportSize()!;
       await page.locator(".beside-fold").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.locator(".beside-fold").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.setViewportSize({ width: 1100, height: size.height });
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.setViewportSize(size);
-      await page.waitForTimeout(400);
+      await settle(page);
       page.off("request", seen);
       const same = await page.evaluate<boolean>(`document.querySelector(".rv-main") === window.__review`);
       if (!same) failures.push("beside-keeps: the review was drawn anew as the list folded, unfolded or the window resized");
@@ -2912,7 +2952,7 @@ const SHOTS: Shot[] = [
       await page.evaluate(`window.__list = document.querySelector(".beside-list")`);
       await page.locator('.beside .line[data-id="acme/api#4099"] .row-main').click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(400);
+      await settle(page);
       if (!(await page.evaluate<boolean>(`document.querySelector(".beside-list") === window.__list`)))
         failures.push("beside-keeps: the list was drawn anew for the next review");
       const next = await besideSays(page);
@@ -2950,7 +2990,7 @@ const SHOTS: Shot[] = [
       await review("nadia/sentry-javascript-integrations#14402")(page);
       const lead = page.locator(".rv-show");
       if (await lead.count()) await lead.click();
-      await page.waitForTimeout(200);
+      await settle(page);
       const ai = page.locator(".rv-ai");
       if (!(await ai.locator('.rv-show[aria-expanded="true"]').count())) failures.push("review-ai-open: a click doesn't open it");
       if (!(await ai.locator(".prose").allInnerTexts()).join(" ").includes("Tests cover"))
@@ -2978,7 +3018,7 @@ const SHOTS: Shot[] = [
         bad("Status's risk isn't Medium risk");
       if (!(await ai.innerText()).includes("Not quite what the description says")) bad("no gap line");
       await page.locator(".rv-show").click();
-      await page.waitForTimeout(200);
+      await settle(page);
       const text = await ai.innerText();
       for (const want of ["Interfaces", "Lease.renew()", "Could be better", "Also risky"])
         if (!text.includes(want)) bad(`the fold has no ${want}`);
@@ -2988,7 +3028,11 @@ const SHOTS: Shot[] = [
       if (!(await fig.count())) bad("the first step's diagram is missing");
       else if (!(await fig.locator(".dg-sketch-svg, .dg-svg").count())) {
         await fig.scrollIntoViewIfNeeded();
-        await page.waitForTimeout(2000);
+        await fig
+          .locator(".dg-sketch-svg, .dg-svg")
+          .first()
+          .waitFor({ timeout: 3000 })
+          .catch(() => {});
         if (!(await fig.locator(".dg-sketch-svg, .dg-svg").count())) bad("the first step's diagram fell back to text");
       }
     },
@@ -3002,7 +3046,7 @@ const SHOTS: Shot[] = [
       await fig.scrollIntoViewIfNeeded();
       await page.locator(".rv-step .dg-sketch-svg").first().waitFor({ timeout: 15_000 });
       await page.evaluate(`document.querySelector("#rv-step-0").scrollIntoView({ block: "start" })`);
-      await page.waitForTimeout(300);
+      await settle(page);
     },
   },
   {
@@ -3059,7 +3103,7 @@ const SHOTS: Shot[] = [
       await page.evaluate(
         `[...document.querySelectorAll(".rv-note")].find((n) => n.querySelector("code"))?.scrollIntoView({ block: "center" })`,
       );
-      await page.waitForTimeout(300);
+      await settle(page);
       const notes = page.locator(".rv-note");
       if (!(await notes.locator("code").count())) failures.push("review-ai-note: a note's code names aren't code");
       if ((await notes.allInnerTexts()).join("").includes("`")) failures.push("review-ai-note: a backtick shows in a note");
@@ -3072,7 +3116,7 @@ const SHOTS: Shot[] = [
       await hold(page, "**/api/review/**");
       await page.locator(READY).first().waitFor({ timeout: 15_000 });
       await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
-      await page.waitForTimeout(300);
+      await settle(page);
       if (!(await page.locator('.review[aria-busy="true"] .rv-show').count()))
         failures.push("review-loading: the row's AI read isn't folded");
       // The sidebar's toggle is the loaded review's: the icon button, not words, only where the sidebar can't sit beside the diff.
@@ -3244,7 +3288,7 @@ const SHOTS: Shot[] = [
       await page.locator(".rv-inline textarea").waitFor();
       await page.waitForFunction(`document.activeElement?.matches(".rv-inline textarea")`); // Pierre slots the box in a frame later
       await page.keyboard.type("Return how many rows the stream had read when the budget ran out?");
-      await page.waitForTimeout(300);
+      await settle(page);
       // Only its GitHub send is a shape: Cancel and Ask your agent are text.
       const filled = await page.locator(".rv-inline .act.primary").count();
       if (filled !== 1) failures.push(`review-inline: ${filled} filled buttons in the box, not 1`);
@@ -3292,7 +3336,7 @@ const SHOTS: Shot[] = [
         return;
       }
       await to.click();
-      await page.waitForTimeout(400);
+      await settle(page);
       const stepTop = await page.locator("#rv-step-2").evaluate((el) => el.getBoundingClientRect().top);
       if (stepTop < 0 || stepTop > 300) failures.push(`review-deep: Step 3 isn't in view after its link (${Math.round(stepTop)}px)`);
     },
@@ -3373,7 +3417,7 @@ const SHOTS: Shot[] = [
       // The box has the cursor and its list stays closed, so nothing covers Ask reviewers; GitHub's picks are on the line.
       await page.waitForFunction(`document.activeElement?.matches(".rv-reviewers-input")`);
       await page.locator(".rv-suggested .suggest").first().waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       if (await page.locator(".rv-reviewers-pop").count()) failures.push("review-unasked: the reviewers list opens over Ask reviewers");
       if (await page.getByRole("button", { name: "Hand off for merge" }).count())
         failures.push("review-unasked: Hand off for merge shows where a review is required");
@@ -3404,7 +3448,7 @@ const SHOTS: Shot[] = [
       await at(`#/review/${encodeURIComponent("acme/api#3051")}`)(page);
       await page.waitForFunction(`document.activeElement?.matches(".rv-reviewers-input")`);
       await page.locator(".rv-suggested .suggest").first().waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       const hand = page.getByRole("button", { name: "Hand off for merge" });
       if (!(await hand.count())) failures.push("review-unasked-no-review: no Hand off for merge beside Ask reviewers");
       else if ((await hand.getAttribute("class"))?.split(" ").includes("primary"))
@@ -3432,7 +3476,7 @@ const SHOTS: Shot[] = [
       for (const q of ["da", "back"]) {
         await box.fill(q);
         await page.locator(".rv-reviewers-pop .pop-item").first().waitFor();
-        await page.waitForTimeout(250);
+        await settle(page);
         await box.press("Enter");
       }
       await box.press("Escape");
@@ -3445,7 +3489,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await page.route("**/ready", stall);
       await review("acme/web#2303", ['.rv-actions button:has-text("Ready for review")'])(page);
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -3479,7 +3523,7 @@ const SHOTS: Shot[] = [
         return;
       }
       await add.click();
-      await page.waitForTimeout(300);
+      await settle(page);
       // The box opens in the section, under who's asked: nothing in the body.
       const focused = await page.evaluate<boolean>(
         `!!document.activeElement?.closest("[data-part=reviewers]") && document.activeElement.classList.contains("rv-reviewers-input")`,
@@ -3490,9 +3534,9 @@ const SHOTS: Shot[] = [
       if (await page.locator(".rv-main .rv-reviewers").count()) failures.push("review-add-reviewers: a box opened in the body too");
       // A pick is the ask: no button, it's asked at once and listed with the others.
       await page.locator("[data-part=reviewers] .rv-reviewers-input").fill("dana");
-      await page.waitForTimeout(400);
+      await settle(page);
       await page.keyboard.press("Enter");
-      await page.waitForTimeout(800);
+      await settle(page);
       const rows = await page.evaluate<string[]>(
         `[...document.querySelectorAll("[data-part=reviewers] .rv-part-name")].map((el) => el.textContent.trim())`,
       );
@@ -3520,7 +3564,7 @@ const SHOTS: Shot[] = [
         return;
       }
       await add.click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const focused = await page.evaluate<boolean>(
         `!!document.activeElement?.closest(".rv-main") && document.activeElement.classList.contains("rv-reviewers-input")`,
       );
@@ -3551,7 +3595,7 @@ const SHOTS: Shot[] = [
           `[...document.querySelectorAll("[data-part=reviewers] li")].map((li) => li.querySelector(".rv-part-name").textContent.trim() + ": " + li.querySelector(".rv-part-state").textContent.trim())`,
         );
       const after = async (what: string, ok: (rs: string[]) => boolean) => {
-        await page.waitForTimeout(300);
+        await settle(page);
         const rs = await rows();
         if (!ok(rs)) failures.push(`review-reviewers-show: ${what} doesn't show before GitHub answers: ${rs.join(" | ")}`);
       };
@@ -3568,7 +3612,7 @@ const SHOTS: Shot[] = [
       if (cut.length) failures.push(`review-reviewers-show: the reviewers' names cut short: ${cut.join(", ")}`);
       await part.locator(".rv-part-more", { hasText: "Add reviewers" }).click();
       await part.locator(".rv-reviewers-input").fill("dana");
-      await page.waitForTimeout(400);
+      await settle(page);
       await page.keyboard.press("Enter");
       await after("adding dana", (rs) => rs.includes("dana: asked"));
     },
@@ -3580,7 +3624,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await review("me/notes-app#12")(page);
       await talk(page);
-      await page.waitForTimeout(200);
+      await settle(page);
       // Claude's read and what azulus wrote set code names as code.
       const convo = page.locator(".rv-convo");
       const cards = await page.evaluate<{ cards: number; rows: number }>(
@@ -3609,7 +3653,7 @@ const SHOTS: Shot[] = [
       await talk(page);
       // The conversation's foot: the last cards, then your comment on the PR, your picture by it.
       await page.evaluate(`document.querySelector(".rv-comment").scrollIntoView({ block: "end" })`);
-      await page.waitForTimeout(200);
+      await settle(page);
       const under = await page.evaluate<boolean>(
         `[...document.querySelectorAll(".rv-convo .cv")].every((cv) => cv.getBoundingClientRect().bottom <= document.querySelector(".rv-comment").getBoundingClientRect().top)`,
       );
@@ -3624,7 +3668,7 @@ const SHOTS: Shot[] = [
       // Its files are what it's for: open over the diff where the column folds them.
       const files = page.locator(".rv-side-show");
       if (await files.isVisible()) await files.click();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: fresh,
   },
@@ -3701,9 +3745,9 @@ const SHOTS: Shot[] = [
       }
       // The pointer on its way there draws the file whole, as a hand reaching for the band would.
       await button.hover();
-      await page.waitForTimeout(400);
+      await settle(page);
       await button.click();
-      await page.waitForTimeout(800);
+      await settle(page);
       const after = await rows();
       if (after <= before) failures.push(`review-more-lines: a click showed no more lines (${before} → ${after})`);
     },
@@ -3717,7 +3761,7 @@ const SHOTS: Shot[] = [
       if (!(await fold.count())) await page.locator(".rv-file-sec").last().scrollIntoViewIfNeeded();
       else if (name === "review-rest") await fold.click();
       else await fold.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   })),
   {
@@ -3796,23 +3840,23 @@ const SHOTS: Shot[] = [
       if (name === "review-guided") await page.locator(".rv-views").scrollIntoViewIfNeeded();
       if (name === "review-guided-next") {
         await page.locator(".rv-next").first().click();
-        await page.waitForTimeout(500);
+        await settle(page);
         const stepTop = await page.evaluate<number>(`document.querySelector("#rv-step-1").getBoundingClientRect().top`);
         if (stepTop < 0 || stepTop > 140) bad(`Next leaves step 2's heading at ${Math.round(stepTop)}px`);
         // Where the sidebar is folded, opened to show the step you're in.
         if (!(await page.locator(".rv-side").isVisible())) await page.locator(".rv-side-toggle").click();
-        await page.waitForTimeout(300);
+        await settle(page);
         const marked = await page.locator(".rv-files .rv-step-row.on").allTextContents();
         if (marked.length !== 1 || !marked[0]!.includes(steps[1]!.title)) bad(`the sidebar marks ${JSON.stringify(marked)}, not step 2`);
       }
       if (name === "review-guided-end") {
         await page.locator(".rv-next").last().scrollIntoViewIfNeeded();
         await page.evaluate(`document.querySelector(".rv-next:last-of-type")?.scrollIntoView({ block: "center" })`);
-        await page.waitForTimeout(300);
+        await settle(page);
       }
       if (name === "review-traditional") {
         await page.locator(".rv-views .head-tab", { hasText: "Code changes" }).click();
-        await page.waitForTimeout(400);
+        await settle(page);
         const drawn = await page.evaluate<string[]>(`(async () => {
           scrollTo(0, document.documentElement.scrollHeight);
           await new Promise((r) => setTimeout(r, 600));
@@ -3828,7 +3872,7 @@ const SHOTS: Shot[] = [
         // The sidebar's files, as folders: the file you're in is marked, its folders ringed; a folded one is marked in its place,
         // and scrolling into a folded folder's file opens it.
         if (await page.locator(".rv-side").isVisible()) {
-          await page.waitForTimeout(300);
+          await settle(page);
           const tree = page.locator(".rv-tree");
           const lit = () => tree.locator(".rv-step-row.on").allTextContents();
           const near = tree.locator(".rv-tree-dir.near");
@@ -3843,14 +3887,14 @@ const SHOTS: Shot[] = [
           await page.evaluate(
             `document.querySelector('.rv-file-sec[aria-label="src/routes/query.ts"]').scrollIntoView({ block: "start" })`,
           );
-          await page.waitForTimeout(400);
+          await settle(page);
           if ((await routes.getAttribute("aria-expanded")) !== "true" || !(await lit()).join().startsWith("query.ts"))
             bad(`scrolled into a folded folder, the files mark ${JSON.stringify(await lit())}`);
           // Stuck under the head, the hairline above the list has faded.
           const line = `getComputedStyle(document.querySelector(".rv-tree"), "::before").opacity`;
           if ((await page.evaluate<string>(line)) !== "0") bad("stuck, the files' hairline still shows");
           await page.locator(".rv-views").scrollIntoViewIfNeeded();
-          await page.waitForTimeout(300);
+          await settle(page);
         }
       }
     },
@@ -3910,7 +3954,7 @@ const SHOTS: Shot[] = [
       await review("acme/api#4154")(page);
       const toggle = page.locator(".rv-side-toggle");
       if (await toggle.count()) await toggle.click();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: fresh,
   },
@@ -3921,7 +3965,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await page.locator(".line", { hasText: "Virtualize the issue stream list" }).locator(".row-main").click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(600);
+      await settle(page);
     },
   },
   {
@@ -3931,7 +3975,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await rowMenuPick(page, '.line:has-text("Support HTTP/2 prior knowledge")', "Snooze");
       await page.locator(".ctx-sub").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       for (let i = 0; i < 2 && (await page.locator(".ctx").count()); i++) await page.keyboard.press("Escape");
@@ -3943,7 +3987,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/archive")(page);
       await page.locator(".g-archive").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -3954,7 +3998,7 @@ const SHOTS: Shot[] = [
       const row = page.locator(".g-archive .line", { hasText: "Tighten the CSP" }).locator(".row-main");
       await row.click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(600);
+      await settle(page);
     },
   },
   // The review's sidebar is the PR's state, a line each: its stack, its checks, its reviewers, what stands in its merge,
@@ -3997,12 +4041,12 @@ const SHOTS: Shot[] = [
       const atBottom = async (where: string) => {
         if (await side.isVisible()) await toggle.click();
         await page.evaluate("scrollTo(0, document.documentElement.scrollHeight)");
-        await page.waitForTimeout(300);
+        await settle(page);
         const hidden = await says();
         if (!hidden.on || hidden.open !== "false" || hidden.label !== "Show checks and files")
           failures.push(`review-panel: at the bottom of the review${where}, the toggle reads ${JSON.stringify(hidden)}`);
         await toggle.click();
-        await page.waitForTimeout(200);
+        await settle(page);
         const shown = await says();
         const inView = await page.evaluate<boolean>(`(() => {
           const r = document.querySelector(".rv-side")?.getBoundingClientRect();
@@ -4011,7 +4055,7 @@ const SHOTS: Shot[] = [
         if (!shown.on || shown.open !== "true" || shown.label !== "Hide checks and files" || !inView)
           failures.push(`review-panel: shown at the bottom of the review${where}, ${JSON.stringify({ ...shown, inView })}`);
         await toggle.click();
-        await page.waitForTimeout(200);
+        await settle(page);
         if (await side.count()) failures.push(`review-panel: the toggle doesn't hide the sidebar at the bottom of the review${where}`);
         await page.evaluate("scrollTo(0, 0)");
       };
@@ -4027,11 +4071,11 @@ const SHOTS: Shot[] = [
       const fold = page.locator(".beside-fold");
       if (await fold.count()) {
         await fold.click();
-        await page.waitForTimeout(300);
+        await settle(page);
         if ((await toggle.count()) || !(await side.isVisible()))
           failures.push("review-panel: beside the diff, the sidebar has a toggle or isn't there");
         await fold.click();
-        await page.waitForTimeout(300);
+        await settle(page);
       }
       // A PR in a stack with a conflict: every part, in order, a line each.
       // Open as it opens, beside the diff; folded only where it would lie over it.
@@ -4091,7 +4135,7 @@ const SHOTS: Shot[] = [
       const on = await sideOn(page);
       if (on !== "Inbox") failures.push(`later: the sidebar marks ${JSON.stringify(on)}`);
       await page.locator(".queue .g-fyi").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   // Merging: what each waits on and the coordinator's latest note, one merged; your agent's line has its buttons.
@@ -4124,11 +4168,11 @@ const SHOTS: Shot[] = [
       const id = await row.getAttribute("data-id");
       await row.locator(".row-main").click();
       await page.getByRole("button", { name: "Back to desk" }).click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (await page.getByRole("button", { name: "Back to desk" }).count())
         failures.push(`inflight-back-shows: ${id}'s review still offers Back to desk until the desk answers`);
       await at("#/inflight")(page);
-      await page.waitForTimeout(150);
+      await settle(page);
       if (await page.locator(`.lane [data-id="${id}"]`).count())
         failures.push(`inflight-back-shows: ${id} is still in Merging until the desk answers`);
     },
@@ -4167,7 +4211,7 @@ const SHOTS: Shot[] = [
       await at("#/inflight")(page);
       const work = page.locator(".lane .group", { has: page.locator("#h-work") });
       await work.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
       const head = (await page.locator("#h-work").textContent())?.replace(/\d+$/, "");
       if (head !== "Claude's work") failures.push(`inflight-work: its heading reads ${JSON.stringify(head)}`);
       const rows = await page.evaluate<
@@ -4211,7 +4255,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await at("#/inflight")(page);
       await page.locator('.work-failed[data-id^="ai_review"] .row-main').click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== `#/review/${encodeURIComponent("acme/worker#890")}`) failures.push(`inflight-work-click: a click went to ${hash}`);
     },
@@ -4224,7 +4268,7 @@ const SHOTS: Shot[] = [
       await at("#/inflight")(page);
       await page.locator('.work-row[data-id^="answer"] .row-main').click();
       await page.locator(".inq-answered").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== "#/inquiry/q3ab5e17") failures.push(`inflight-work-answer: a click went to ${hash}`);
       const said = await page.locator(".inq-pickup").textContent();
@@ -4238,7 +4282,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/inflight")(page);
       await page.locator(".lane-row:not(.dim) .row-main").first().click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (!hash.startsWith("#/review/")) failures.push(`inflight-click: a click on a row went to ${hash}`);
     },
@@ -4292,7 +4336,7 @@ const SHOTS: Shot[] = [
       await at("#/")(page); // from Merging itself the hash wouldn't change, so the shot before's view would stay
       await at("#/inflight")(page);
       await page.locator(".lane [data-id]").nth(1).locator(".row-main").focus();
-      await page.waitForTimeout(200);
+      await settle(page);
       if (await page.locator(".lane-more .act").count()) failures.push("inflight-selected: the selected row has buttons");
       if (await page.locator(".lane-coord-error").count()) failures.push("inflight-selected: your agent's line shows an error");
     },
@@ -4303,7 +4347,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator('.line[data-id="oss/tinyhttp#205"] .row-main').focus();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -4316,7 +4360,7 @@ const SHOTS: Shot[] = [
       });
       await review("acme/worker#875")(page);
       await page.getByRole("button", { name: "Hand off for merge" }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -4333,7 +4377,7 @@ const SHOTS: Shot[] = [
       await talk(page);
       await page.locator(".rv-comment-input").fill("Not sent yet");
       await page.getByRole("button", { name: "Hand off for merge" }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       if (sent.length) failures.push(`handoff-unsent: with a comment unsent, Hand off for merge sent ${JSON.stringify(sent)}`);
     },
     after: async (page) => {
@@ -4349,7 +4393,7 @@ const SHOTS: Shot[] = [
       await top(page);
       await page.locator(".queue .line.inq .row-main").first().click();
       await page.locator(".inquiry .inq-options").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       // Your agent's own question: its answer box is how you talk to it here.
       if (await page.locator(".side-ask").count()) failures.push("inquiry: the sidebar offers Ask your agent on its own question");
       const back = (await page.locator(".page-head .back").textContent())?.trim();
@@ -4363,7 +4407,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/inquiry/q2bead00")(page);
       await page.locator(".inquiry .inq-write textarea").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const acts = await page.evaluate<string[]>(`[...document.querySelectorAll(".inq-write .actions .act")].map((b) => b.textContent)`);
       if (acts.join(" · ") !== "Send · Dismiss · Copy link") failures.push(`inquiry-open: its actions read ${JSON.stringify(acts)}`);
     },
@@ -4387,7 +4431,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/inquiry/q4f00d42")(page);
       await page.locator(".inq-answered").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const said = (await page.locator(".inq-pickup").textContent()) ?? "";
       if (!/^Picked up \d+m ago$/.test(said)) failures.push(`inquiry-picked-up: under your answer it reads ${JSON.stringify(said)}`);
     },
@@ -4401,7 +4445,7 @@ const SHOTS: Shot[] = [
       await at("#/inquiry/q1c0ffee")(page);
       await page.locator(".inquiry .inq-option").first().click();
       await page.locator(".inq-answered").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     // Then the check: the queue's view holds open questions only, and the page still knows the question is your agent's.
     after: async (page) => {
@@ -4413,7 +4457,7 @@ const SHOTS: Shot[] = [
       await page.reload();
       await page.locator(".inquiry .inq-options").waitFor();
       await overview;
-      await page.waitForTimeout(300);
+      await settle(page);
       if (await page.locator(".side-ask").count())
         failures.push("inquiry-answered: the sidebar offers Ask your agent once the queue drops the answered question");
       await unroute(page);
@@ -4427,7 +4471,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/inquiry/q5e1a11d")(page);
       await page.locator(".inquiry .inq-fix").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const read = await page.evaluate<{ options: string[]; acts: string[]; heads: string[]; kind: string }>(`({
         options: [...document.querySelectorAll(".inq-option-answer")].map((o) => o.textContent),
         acts: [...document.querySelectorAll(".inq-write .actions .act")].map((b) => b.textContent),
@@ -4456,7 +4500,7 @@ const SHOTS: Shot[] = [
       await row.waitFor();
       const cta = (await row.locator(".line-cta").textContent())?.trim();
       if (cta !== "Agree") failures.push(`queue-recommendation: its row's call to action reads ${JSON.stringify(cta)}`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.route("**/api/inquiries/*/answer", (r) => r.fulfill({ json: { ok: true } }));
@@ -4472,7 +4516,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/settings/automations/gmail")(page);
       await page.locator(".s-view .au-type").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const said = await page.evaluate<string[]>(
         `[...document.querySelectorAll(".s-view:not([hidden]) .au-found li")].map((l) => l.textContent)`,
       );
@@ -4530,7 +4574,7 @@ const SHOTS: Shot[] = [
       );
       if (order.join() !== "Held,Runs") failures.push(`settings-automations-held: its heads read ${JSON.stringify(order)}`);
       await page.evaluate(`document.querySelector(".s-view:not([hidden]) .au-held").scrollIntoView({ block: "center" })`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: at("#/"),
   },
@@ -4582,7 +4626,7 @@ const SHOTS: Shot[] = [
       await page.evaluate(
         `document.querySelector(".s-view:not([hidden]) .au-type-src").scrollIntoView({ block: "start" }); scrollBy(0, -60)`,
       );
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator(".s-view:not([hidden]) .au-editor").getByRole("button", { name: "Cancel" }).click();
@@ -4622,7 +4666,7 @@ const SHOTS: Shot[] = [
       await page.evaluate(
         `document.querySelector(".s-view:not([hidden]) .au-type-src").scrollIntoView({ block: "start" }); scrollBy(0, -60)`,
       );
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator(".s-view:not([hidden]) .au-editor").getByRole("button", { name: "Cancel" }).click();
@@ -4647,6 +4691,7 @@ const SHOTS: Shot[] = [
       await page.route("**/api/automations/gmail", async (route) => {
         if (route.request().method() !== "PUT") return route.fallback();
         sent = route.request().postDataJSON() as Record<string, unknown>;
+        heldBack.add(route.request());
         await answered;
         await route.continue();
       });
@@ -4694,7 +4739,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/inflight")(page);
       await page.evaluate(`document.querySelector(".lane h3").scrollIntoView({ block: "center" })`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -4711,7 +4756,7 @@ const SHOTS: Shot[] = [
       await at("#/inflight")(page);
       await page.locator('.lane [data-id="acme/api#4122"] .row-main').click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(600);
+      await settle(page);
     },
   },
   {
@@ -4723,7 +4768,7 @@ const SHOTS: Shot[] = [
       await page.locator(".side-ask").click();
       await page.locator(".chat-input").waitFor();
       await page.keyboard.type("I think we addressed this in the follow-up, you can dismiss it");
-      await page.waitForTimeout(300);
+      await settle(page);
       if (await page.locator(".line-ask").count()) failures.push("ask-row: a row still has its own Ask");
       if (await page.locator(".side-ask").isVisible()) failures.push("ask-row: the sidebar offers Ask your agent with the chat open");
     },
@@ -4737,7 +4782,7 @@ const SHOTS: Shot[] = [
       await page.locator(".queue [data-id]").first().locator(".row-main").focus();
       await page.locator(".side-ask").click();
       await page.locator(".chat-input").waitFor();
-      await page.waitForTimeout(300);
+      await settle(page);
       const cut = await page.evaluate<number[]>(
         `[...document.querySelectorAll(".queue .row-main")].map((b) => b.scrollWidth - b.clientWidth).filter((d) => d > 0)`,
       );
@@ -4809,7 +4854,7 @@ const SHOTS: Shot[] = [
       await page.keyboard.press("Enter");
       await page.locator(".chat-turn", { hasText: "priya's question" }).waitFor();
       if (await page.locator(".rv-side").count()) failures.push("ask-review: the review's sidebar shows beside the chat");
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -4826,9 +4871,9 @@ const SHOTS: Shot[] = [
       await page.locator(".side-ask").click();
       await loaded;
       await page.locator(".chat .prose ol").waitFor();
-      await page.waitForTimeout(100);
+      await settle(page);
       await page.evaluate(`document.querySelector(".chat-log").scrollTop = 0`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: closeChat,
   },
@@ -4867,7 +4912,7 @@ const SHOTS: Shot[] = [
       const { head, ...lines } = (b.lines ?? {}) as Partial<AskLines>;
       if (JSON.stringify(lines) !== JSON.stringify(LINES) || !/^[0-9a-f]{40}$/.test(head ?? "") || "thread_id" in b)
         failures.push(`ask-lines: it posted ${JSON.stringify(b)}`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -4895,7 +4940,7 @@ const SHOTS: Shot[] = [
       if (kept !== words || c.on !== "On plan.ts:23\u00d7" || !c.focus)
         failures.push(`ask-lines-words: the box holds ${JSON.stringify(kept)}, the chat ${JSON.stringify(c)}`);
       await page.locator(".rv-inline").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -4916,7 +4961,7 @@ const SHOTS: Shot[] = [
       await page.keyboard.press("Enter");
       await page.locator(".chat-turn", { hasText: "worth a second look" }).waitFor();
       if (posted[0]?.lines) failures.push(`ask-lines-drop: it posted lines ${JSON.stringify(posted[0].lines)}`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -4980,7 +5025,7 @@ const SHOTS: Shot[] = [
       await page.locator(".tip").waitFor({ timeout: 3000 });
       await effort.click();
       await page.locator(".chat-pop").waitFor();
-      await page.waitForTimeout(500);
+      await settle(page);
       const menu = await page.evaluate<{ items: string[]; ticked: string | null; tip: number; native: number; inside: boolean }>(`(() => {
         const pop = document.querySelector(".chat-pop"), r = pop.getBoundingClientRect(), pane = document.querySelector(".chat").getBoundingClientRect();
         return {
@@ -5064,7 +5109,7 @@ const SHOTS: Shot[] = [
         const loaded = page.waitForResponse((r) => ASKS_URL.test(r.url()));
         await page.locator(".side-ask").click();
         await loaded;
-        await page.waitForTimeout(200);
+        await settle(page);
         const n = await page.locator(".chat-turn").count();
         await closeChat(page);
         return n;
@@ -5144,7 +5189,7 @@ const SHOTS: Shot[] = [
       await page.locator(".chat-new-pop").waitFor();
       // Esc closes the menu alone: the chat stays.
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
+      await settle(page);
       if ((await page.locator(".chat-new-pop").count()) || !(await page.locator(".chat").count()))
         failures.push("ask-new: Esc on the agents' menu didn't close it alone");
       await page.locator(".chat-new-with").click();
@@ -5213,7 +5258,7 @@ const SHOTS: Shot[] = [
       await page.keyboard.press("Enter");
       await page.locator(".chat-turn", { hasText: "look at first" }).waitFor();
       if (posted[0]?.item_id) failures.push(`ask-general: it posted item_id ${JSON.stringify(posted[0].item_id)}`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await unroute(page);
@@ -5227,7 +5272,7 @@ const SHOTS: Shot[] = [
       await at("#/settings/github")(page);
       await page.locator(".side-ask").click();
       await page.locator(".chat-input").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: closeChat,
   },
@@ -5293,7 +5338,7 @@ const SHOTS: Shot[] = [
       if ((await page.locator(".ctx").textContent())?.includes("Ask your agent"))
         failures.push("ask-off: a row's menu offers Ask your agent");
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     // A refresh can still be on its way through the overview's handler: unroute lets it finish quietly.
     after: async (page) => {
@@ -5308,7 +5353,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator('.line[data-id="acme/web#2303"] .row-main').focus();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   // Ready for review on its row: off the list at once, a spinner while GitHub (here never) answers. Held, as review-ready-sent's, so the
@@ -5319,7 +5364,7 @@ const SHOTS: Shot[] = [
       await page.route("**/ready", stall);
       await at("#/")(page);
       await page.locator('.line[data-id="acme/web#2303"] .line-cta').click();
-      await page.waitForTimeout(500); // past the row's fade and fold
+      await settle(page); // past the row's fade and fold
     },
     after: fresh,
   },
@@ -5349,7 +5394,7 @@ const SHOTS: Shot[] = [
       const head = page.locator("#s-github .group-head", { hasText: "More GitHub settings" });
       if (!(await head.count())) failures.push("settings-github-more: no More GitHub settings heading");
       else await head.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -5419,7 +5464,7 @@ const SHOTS: Shot[] = [
       page.on("request", put);
       await page.locator('[id="setting-notify.quiet-from"]').click();
       await page.locator('[id="setting-queue.quiet_days"]').click();
-      await page.waitForTimeout(400);
+      await settle(page);
       page.off("request", put);
       if (puts.length) failures.push(`settings-queue-quiet-kept: leaving quiet hours unchanged saved ${puts.join(", ")}`);
     },
@@ -5599,7 +5644,7 @@ const SHOTS: Shot[] = [
       if (await page.evaluate<boolean>(`location.hash !== "#/settings/rules"`))
         failures.push("settings-rules-keeps: Esc in the editor left the view, not the editor");
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(300);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== "#/settings/github") failures.push(`settings-rules-keeps: Esc goes to ${hash}, not GitHub's part`);
       await at("#/rules")(page);
@@ -5769,7 +5814,7 @@ const SHOTS: Shot[] = [
       await key.fill(KEY);
       await key.blur();
       await row.getByText("Saved").waitFor({ timeout: 3000 });
-      await page.waitForTimeout(1800); // "Saved" gives way to Reset to default
+      await page.clock.fastForward(1600); // "Saved" gives way to Reset to default (Settings.tsx)
       const after = await page.evaluate<{ shown: string; api: unknown; onPage: boolean; reset: boolean }>(`(async () => ({
         shown: document.getElementById("setting-agent.decision_key").value,
         api: (await (await fetch("/api/settings")).json()).values["agent.decision_key"],
@@ -5786,11 +5831,11 @@ const SHOTS: Shot[] = [
       if (light[0] !== "Haiku 5.5, the cheapest" || light[1] !== "Low")
         failures.push(`settings-agent-more: the light model's rows read ${JSON.stringify(light)}`);
       await page.locator('[id="row-agent.light_effort"]').scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator('[id="row-agent.decision_key"]').getByRole("button", { name: "Reset to default" }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const cleared = await deskHas(page, "agent.decision_key");
       if (cleared !== "") failures.push(`settings-agent-more: Reset to default leaves ${JSON.stringify(cleared)}`);
     },
@@ -5885,7 +5930,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/settings/criteria")(page);
       await page.locator("#s-criteria .cr-name").first().click();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator("#s-criteria .au-editor").getByRole("button", { name: "Cancel" }).click();
@@ -5899,7 +5944,7 @@ const SHOTS: Shot[] = [
       await at("#/settings/criteria")(page);
       const sw = page.locator("#s-criteria .cr-row .switch").first();
       await sw.click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (await sw.isChecked()) failures.push("settings-criteria-switch: the criterion stays on until the desk answers");
     },
     after: drop,
@@ -5917,18 +5962,18 @@ const SHOTS: Shot[] = [
       const theirs = page.locator("#s-github .au-row .switch").first();
       const was = await theirs.isChecked();
       await theirs.click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if ((await theirs.isChecked()) === was)
         failures.push("settings-automations-switch: GitHub's automation waits for the desk to switch");
       await page.reload(); // its switch's write still out, the others wait
       await at("#/settings/automations")(page);
       const row = page.locator("#s-automations .au-row").first();
       await row.locator(".s-edit", { hasText: "Run now" }).click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (!(await row.locator(".s-edit", { hasText: "Running…" }).count()))
         failures.push("settings-automations-switch: Run now waits for the desk");
       await row.locator(".switch").click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (await row.locator(".switch").isChecked()) failures.push("settings-automations-switch: yours stays on until the desk answers");
     },
     after: drop,
@@ -5942,7 +5987,7 @@ const SHOTS: Shot[] = [
       const label = await page.locator(".builtin-board .switch:checked").first().getAttribute("aria-label");
       const sw = page.getByRole("switch", { name: label ?? "", exact: true });
       await sw.click();
-      await page.waitForTimeout(150);
+      await settle(page);
       if (await sw.isChecked()) failures.push(`settings-rules-switch: ${label} stays on until the desk answers`);
     },
     after: drop,
@@ -5960,7 +6005,7 @@ const SHOTS: Shot[] = [
       await page.locator("#s-criteria .cr-name").first().click();
       await page.locator("#s-criteria .au-editor input").first().fill("Auth, keys and tokens");
       await page.locator("#s-criteria .au-editor").getByRole("button", { name: "Save" }).click();
-      await page.waitForTimeout(150);
+      await settle(page);
       const name = await page.locator("#s-criteria .cr-name").first().textContent();
       if (name !== "Auth, keys and tokens" || (await page.locator("#s-criteria .au-editor").count()))
         failures.push(`settings-criteria-save-shows: the row reads ${JSON.stringify(name)} with its editor open until the desk answers`);
@@ -5980,7 +6025,7 @@ const SHOTS: Shot[] = [
       const rows = await page.locator("#s-criteria .cr-row").count();
       await page.locator("#s-criteria .cr-name").first().click();
       await page.locator("#s-criteria .au-editor").getByRole("button", { name: "Delete" }).click();
-      await page.waitForTimeout(150);
+      await settle(page);
       const left = await page.locator("#s-criteria .cr-row").count();
       if (left !== rows - 1 || (await page.locator("#s-criteria .au-editor").count()))
         failures.push(`settings-criteria-delete: ${left} of ${rows} rows and the editor still open until the desk answers`);
@@ -6000,7 +6045,7 @@ const SHOTS: Shot[] = [
       await page.locator("#s-automations .s-name").first().click();
       await page.locator(".s-view:not([hidden]) .au-view .actions").getByRole("button", { name: "Edit" }).click();
       await page.locator(".s-view:not([hidden]) .au-editor .au-delete").click();
-      await page.waitForTimeout(400);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       const left = await page.locator("#s-automations .au-row").count();
       if (hash !== "#/settings/automations" || left !== rows - 1)
@@ -6149,7 +6194,7 @@ const SHOTS: Shot[] = [
       await page.reload(); // the toast's gone with it, and Settings opens on the view
       await page.locator(".s-view .au-run").first().waitFor();
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(300);
+      await settle(page);
       const back = await page.evaluate<string>("location.hash");
       if (back !== "#/settings/automations") failures.push(`settings-automations-runs: Esc goes to ${back}, not Automations`);
       await at("#/settings/automations/nope")(page);
@@ -6309,7 +6354,7 @@ const SHOTS: Shot[] = [
         [...f.querySelectorAll(".s-label")].find((l) => l.textContent === "Only when").scrollIntoView({ block: "start" });
         scrollBy(0, -90);
       })()`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator(".s-view .au-editor").getByRole("button", { name: "Cancel" }).click();
@@ -6390,7 +6435,7 @@ const SHOTS: Shot[] = [
         [...f.querySelectorAll(".s-label")].find((l) => l.textContent === "Only when").scrollIntoView({ block: "start" });
         scrollBy(0, -90);
       })()`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: async (page) => {
       await page.locator(".s-view .au-editor").getByRole("button", { name: "Cancel" }).click();
@@ -6418,7 +6463,7 @@ const SHOTS: Shot[] = [
         ["Automations", "automations"],
       ] as const) {
         await side(name).click();
-        await page.waitForTimeout(300);
+        await settle(page);
         if ((await hash()) !== `#/settings/${id}` || (await settingsSays(page)) !== onPart(name))
           failures.push(`settings-nav: ${name} goes to ${await hash()}, reading ${JSON.stringify(await settingsSays(page))}`);
       }
@@ -6426,10 +6471,10 @@ const SHOTS: Shot[] = [
       await page.locator("#s-automations").getByRole("button", { name: "New automation" }).click();
       await page.locator("#s-automations .au-editor input").first().fill("Half written");
       await side("Agent").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       if (await page.locator("#s-automations").isVisible()) failures.push("settings-nav: Your automations shows on Agent");
       await side("Automations").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const kept = await page
         .locator("#s-automations .au-editor input")
         .first()
@@ -6441,16 +6486,16 @@ const SHOTS: Shot[] = [
       // An edit in a view, then the footer's Settings, and its name again: the sidebar marks Your automations in its view.
       const name = "Warden and dotagents issues";
       await page.locator("#s-automations .s-name", { hasText: name }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       if ((await sideOn(page)) !== "Automations") failures.push(`settings-nav: in a view, the sidebar marks ${await sideOn(page)}`);
       await page.locator(".s-view .au-view").getByRole("button", { name: "Edit" }).click();
       await page.locator(".s-view .au-editor input").first().fill("Warden, edited");
       await page.locator(".side-foot .side-item", { hasText: "Settings" }).click();
-      await page.waitForTimeout(400);
+      await settle(page);
       if ((await hash()) !== "#/settings") failures.push(`settings-nav: the footer's Settings goes to ${await hash()}`);
       await side("Automations").click();
       await page.locator("#s-automations .s-name", { hasText: name }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       const edited = await page
         .locator(".s-view .au-editor input")
         .first()
@@ -6460,11 +6505,11 @@ const SHOTS: Shot[] = [
       await page.locator(".s-view .au-editor").getByRole("button", { name: "Cancel" }).click();
       await at("#/settings/automations")(page);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(300);
+      await settle(page);
       if ((await hash()) !== "#/") failures.push(`settings-nav: Esc on Your automations goes to ${await hash()}, not the Inbox`);
       await at("#/settings/agent")(page);
       await side("Inbox").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       if ((await hash()) !== "#/") failures.push(`settings-nav: the sidebar's Inbox goes to ${await hash()}`);
       await at("#/settings/app")(page);
     },
@@ -6497,9 +6542,9 @@ const SHOTS: Shot[] = [
       if (await page.locator("#s-github .au-row", { hasText: "Pick a reviewer" }).locator(".s-help .t-bad").count())
         failures.push("settings-github-automations: a red word on Pick a reviewer");
       await page.locator("#s-github .s-name", { hasText: "Pick a reviewer" }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.locator(".s-view .au-view").getByRole("button", { name: "Copy to your automations" }).click();
-      await page.waitForTimeout(500);
+      await settle(page);
       const copied = await page.evaluate<string>("location.hash");
       if (copied !== "#/settings/automations/pick-a-reviewer") failures.push(`settings-github-automations: Copy goes to ${copied}`);
       await settingsView(page, "settings-github-automations (copy)", "Pick a reviewer", "automations", "980px");
@@ -6696,9 +6741,9 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/archive")(page);
       await page.locator(".g-cleared .group-toggle").click();
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.locator(".g-cleared").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   // The More menu in a review.
@@ -6741,7 +6786,7 @@ const SHOTS: Shot[] = [
       const said = [await page.evaluate<unknown>("window.__copied"), await page.locator(".toast").textContent()];
       if (said[0] !== "inbox://item/acme/worker/875" || said[1] !== "Copied the link to worker#875")
         failures.push(`more-copy-link: copied and said ${JSON.stringify(said)}`);
-      await page.waitForTimeout(300); // the toast in, not fading in
+      await settle(page); // the toast in, not fading in
     },
     after: fresh, // its toast gone, so the next shot doesn't show it
   },
@@ -6771,7 +6816,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await review("acme/api#4127", [MORE, '.more-pop .pop-item:has-text("Request changes")'])(page);
       await page.keyboard.type("The retry loop never gives up: cap it, and add a test for the cap.");
-      await page.waitForTimeout(200);
+      await settle(page);
     },
   },
   {
@@ -6814,7 +6859,7 @@ const SHOTS: Shot[] = [
         await review("me/notes-app#12")(page);
         await page.locator(".side-ask").click();
         await page.locator(".chat .prose").first().waitFor();
-        await page.waitForTimeout(200);
+        await settle(page);
       },
       after: systemTheme,
     },
@@ -6912,7 +6957,7 @@ const SHOTS: Shot[] = [
         })()`);
       const dark = await token();
       await page.evaluate(`(async () => (await import("/src/theme.ts")).omarchyIs(${JSON.stringify(LUPINE)}))()`);
-      await page.waitForTimeout(400);
+      await settle(page);
       const light = await token();
       if (!dark || dark === light)
         failures.push(`theme-omarchy-review-switch: the diff's keyword stays ${String(light)} on Lupine's sheet`);
@@ -6947,7 +6992,7 @@ const SHOTS: Shot[] = [
       const pages: string[] = [];
       for (const n of [2, 3, 4, 1]) {
         await page.keyboard.press(`${mod}+Digit${n}`);
-        await page.waitForTimeout(150);
+        await settle(page);
         pages.push(await hash());
       }
       if (pages.join(" ") !== "#/blocked #/inflight #/archive #/") failures.push(`keys: ${mod}+2,3,4,1 went to ${JSON.stringify(pages)}`);
@@ -6959,7 +7004,7 @@ const SHOTS: Shot[] = [
       const seen: string[] = [];
       for (const key of ["BracketRight", "BracketRight", "BracketRight", "BracketLeft"]) {
         await page.keyboard.press(`${mod}+${key}`);
-        await page.waitForTimeout(250);
+        await settle(page);
         const h = decodeURIComponent(await hash());
         seen.push(
           h === "#/"
@@ -6980,13 +7025,13 @@ const SHOTS: Shot[] = [
       await at(`#/review/${encodeURIComponent(before ?? "")}`)(page);
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
       await page.keyboard.press(`${mod}+BracketRight`);
-      await page.waitForTimeout(400);
+      await settle(page);
       const opened = await page.evaluate<string | null>(`document.querySelector(".queue .line.open")?.dataset.id ?? null`);
       if ((await hash()) !== "#/" || !opened)
         failures.push(`keys: ${mod}+] from ${before} is at ${await hash()} with ${opened} open in place`);
       await at("#/inflight")(page);
       await page.keyboard.press(`${mod}+BracketRight`);
-      await page.waitForTimeout(250);
+      await settle(page);
       const lane = decodeURIComponent(await hash());
       if (lane !== "#/review/acme/api#4122") failures.push(`keys: ${mod}+] on Merging went to ${lane}`);
       const tip = await page.locator(".side-nav .side-item").nth(1).getAttribute("title");
@@ -7004,7 +7049,7 @@ const SHOTS: Shot[] = [
       await page.locator(".line", { hasText: "Drop the legacy v1 auth" }).locator(".row-main").click({ button: "right" });
       await page.locator(".ctx-has-sub").hover();
       await page.locator(".ctx-sub").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const items = await page.evaluate<string[][]>(
         `[...document.querySelectorAll(".ctx > .ctx-group")].map((g) => [...g.querySelectorAll(".ctx-item")].filter((b) => !b.closest(".ctx-sub")).map((b) => b.textContent.trim()))`,
       );
@@ -7035,7 +7080,7 @@ const SHOTS: Shot[] = [
     // Esc goes back to the Inbox it was opened from.
     after: async (page) => {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== "#/") failures.push(`item-log: Esc went to ${JSON.stringify(hash)}, not back to the Inbox`);
     },
@@ -7049,7 +7094,7 @@ const SHOTS: Shot[] = [
       await page.locator(".line.memo", { hasText: "tombstone compaction" }).locator(".row-main").click({ button: "right" });
       await page.locator(".ctx-has-sub").hover();
       await page.locator(".ctx-sub").waitFor();
-      await page.waitForTimeout(200);
+      await settle(page);
       const items = await page.evaluate<string[][]>(
         `[...document.querySelectorAll(".ctx > .ctx-group")].map((g) => [...g.querySelectorAll(".ctx-item")].filter((b) => !b.closest(".ctx-sub")).map((b) => b.textContent.trim()))`,
       );
@@ -7071,7 +7116,7 @@ const SHOTS: Shot[] = [
         });
       });
       await page.locator(".ctx-sub .ctx-item", { hasText: "3 hours" }).click();
-      await page.waitForTimeout(300);
+      await settle(page);
       await page.unroute("**/api/notes/n2");
       if (JSON.stringify(sent) !== JSON.stringify({ text: "Write up the tombstone compaction idea for the sync design doc", remind: "3h" }))
         failures.push(`row-menu-note: Snooze 3 hours sent ${JSON.stringify(sent)}`);
@@ -7090,7 +7135,7 @@ const SHOTS: Shot[] = [
       const said = [await page.evaluate<unknown>("window.__copied"), await page.locator(".toast").textContent()];
       if (said[0] !== "inbox://item/acme/api/4099" || said[1] !== "Copied the link to api#4099")
         failures.push(`row-menu-copy-link: copied and said ${JSON.stringify(said)}`);
-      await page.waitForTimeout(300); // the toast in, not fading in
+      await settle(page); // the toast in, not fading in
     },
     after: fresh, // its toast gone, so the next shot doesn't show it
   },
@@ -7106,7 +7151,7 @@ const SHOTS: Shot[] = [
       await page.keyboard.type("da");
       const offered = await page.locator(".people-pop .people-who").allTextContents();
       if (offered.join(" ") !== "dana jordan dana jordan") failures.push(`filter-people: "da" finds ${JSON.stringify(offered)}`);
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7127,7 +7172,7 @@ const SHOTS: Shot[] = [
       if (words !== "") failures.push(`filter-pick: the search box reads ${JSON.stringify(words)}`);
       await page.keyboard.press("Escape");
       if (await page.locator(".people-pop").count()) failures.push("filter-pick: Esc leaves the popover open");
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7173,7 +7218,7 @@ const SHOTS: Shot[] = [
       const back = (await rows()).ctas.length;
       if (back !== all) failures.push(`filter-kinds: a second click shows ${back} rows of ${all}`);
       await kind("Quick reviews").click(); // on for the shot
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7247,7 +7292,7 @@ const SHOTS: Shot[] = [
       const quick = await offered();
       if (JSON.stringify(quick) !== JSON.stringify({ author: ["ana-k"], involves: ["You", "ana-k"] }))
         failures.push(`filter-narrow: with Quick reviews on, the popover offers ${JSON.stringify(quick)}`);
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7266,7 +7311,7 @@ const SHOTS: Shot[] = [
         })()`);
       const focused = () => page.evaluate<string | null>(`document.activeElement?.closest("[data-id]")?.getAttribute("data-id") ?? null`);
       await paste("https://github.com/acme/api/pull/4127/changes");
-      await page.waitForTimeout(200);
+      await settle(page);
       const ids: (string | null)[] = [];
       for (const row of await page.locator(".queue .line[data-id]").all()) ids.push(await row.getAttribute("data-id"));
       if (ids.join(" ") !== "acme/api#4127") failures.push(`paste-adds: a link the desk has shows ${JSON.stringify(ids)}`);
@@ -7284,7 +7329,7 @@ const SHOTS: Shot[] = [
       if ((await landing.count()) !== 1) failures.push(`paste-adds: ${String(await landing.count())} placeholder rows while it's added`);
       const words = await page.locator(".side-search .search input").inputValue();
       if (words !== link) failures.push(`paste-adds: the search box reads ${JSON.stringify(words)}`);
-      await page.waitForTimeout(400); // the placeholder's bars in, not fading in
+      await settle(page); // the placeholder's bars in, not fading in
     },
     after: drop,
   },
@@ -7304,7 +7349,7 @@ const SHOTS: Shot[] = [
       if (sel !== ids[1]) failures.push(`rows-by-arrows: ↓↓↓↑ selects ${sel}, not the second row ${ids[1]}`);
       const scrolled = await page.evaluate("window.scrollY");
       if (scrolled !== 0) failures.push(`rows-by-arrows: the page scrolled to ${String(scrolled)} for its second row`);
-      await page.waitForTimeout(200);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7342,7 +7387,7 @@ const SHOTS: Shot[] = [
       const said = [await page.evaluate<unknown>("window.__copied"), await page.locator(".toast").textContent()];
       if (said[0] !== "https://github.com/acme/api/pull/4099" || said[1] !== "Copied the GitHub link to api#4099")
         failures.push(`row-menu-copy-github-link: copied and said ${JSON.stringify(said)}`);
-      await page.waitForTimeout(300);
+      await settle(page);
     },
     after: fresh,
   },
@@ -7364,7 +7409,7 @@ const SHOTS: Shot[] = [
           `fyi-more: FYI shows ${await rows()} rows of ${total}, its button reads ${await more.textContent({ timeout: 1 }).catch(() => null)}`,
         );
       else {
-        await page.waitForTimeout(200);
+        await settle(page);
         await more.click();
         if ((await rows()) !== total || (await more.count())) failures.push(`fyi-more: after Show more, ${await rows()} rows of ${total}`);
         // The picture: folded again in a fresh page, scrolled to the button.
@@ -7445,7 +7490,7 @@ const SHOTS: Shot[] = [
       const row = page.locator('.g-standard .line[data-id*="#"]').first();
       const id = await row.getAttribute("data-id");
       await rowMenuPick(page, `.g-standard .line[data-id="${id}"]`, "Move to Urgent");
-      await page.waitForTimeout(200);
+      await settle(page);
       if (!(await page.locator(`.g-urgent .line[data-id="${id}"]`).count()))
         failures.push(`row-menu-move-shows: ${id} isn't in Urgent before the desk answers`);
     },
@@ -7460,7 +7505,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/")(page);
       await page.locator(".queue .line.inq .row-main").first().click({ button: "right" });
-      await page.waitForTimeout(200);
+      await settle(page);
       const items = await page.evaluate<string[][]>(
         `[...document.querySelectorAll(".ctx > .ctx-group")].map((g) => [...g.querySelectorAll(".ctx-item")].map((b) => b.textContent))`,
       );
@@ -7488,7 +7533,7 @@ const SHOTS: Shot[] = [
       const rows = () => page.locator(".queue .line.inq").count();
       const before = await rows();
       if (await pick("Dismiss")) {
-        await page.waitForTimeout(200);
+        await settle(page);
         if ((await rows()) !== before - 1)
           failures.push(`row-menu-question: after Dismiss, ${await rows()} of ${before} questions are listed`);
       }
@@ -7496,7 +7541,7 @@ const SHOTS: Shot[] = [
       await fresh(page);
       await unroute(page);
       if (await pick("Answer")) {
-        await page.waitForTimeout(200);
+        await settle(page);
         const hash = await page.evaluate<string>("location.hash");
         if (hash !== "#/inquiry/q1c0ffee") failures.push(`row-menu-question: Answer went to ${hash}`);
       }
@@ -7510,13 +7555,13 @@ const SHOTS: Shot[] = [
       await at("#/blocked")(page);
       await at(`#/item/${encodeURIComponent("acme/api#4127")}`)(page);
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(600);
+      await settle(page);
       const hash = await page.evaluate<string>("location.hash");
       if (hash !== `#/review/${encodeURIComponent("acme/api#4127")}`) failures.push(`link-pr: the link went to ${hash}`);
     },
     after: async (page) => {
       await page.goBack();
-      await page.waitForTimeout(300);
+      await settle(page);
       const back = await page.evaluate<string>("location.hash");
       if (back !== "#/blocked") failures.push(`link-pr: Back from it goes to ${back}`);
     },
@@ -7527,7 +7572,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       await at("#/blocked")(page);
       await at(`#/item/${encodeURIComponent("acme/worker#860")}`)(page);
-      await page.waitForTimeout(600);
+      await settle(page);
       const seen = await page.evaluate<{ hash: string; open: string | null; inView: boolean }>(`(() => {
         const row = document.querySelector(".line.open");
         const r = row?.getBoundingClientRect();
@@ -7550,7 +7595,7 @@ const SHOTS: Shot[] = [
       const row = ".queue .line:not(.inq, .session, .memo) >> nth=1";
       const next = rowAfter(await rowIds(page), await page.locator(row).getAttribute("data-id"));
       await rowMenuPick(page, row, "Done");
-      await page.waitForTimeout(400);
+      await settle(page);
       const seen = await page.evaluate<{ filled: string[]; focused: string | null }>(`({
         filled: [...document.querySelectorAll(".line.sel")].map((l) => l.dataset.id),
         focused: document.activeElement?.closest(".line")?.dataset.id ?? null,
@@ -7569,15 +7614,14 @@ const SHOTS: Shot[] = [
     name: "session-done-refused",
     go: async (page) => {
       refusing.add("/api/act");
-      await page.route("**/api/act", async (route) => {
-        await page.waitForTimeout(300); // its fill moves on first
-        await route.fulfill({ status: 409, json: { error: "The session is running again", tag: "Conflict" } });
-      });
+      await page.route("**/api/act", stall);
       await at("#/")(page);
       const row = ".queue .line.session >> nth=0";
       const id = await page.locator(row).getAttribute("data-id");
       await rowMenuPick(page, row, "Done");
-      await page.waitForTimeout(1200);
+      await settle(page); // its fill moves on first
+      await unanswered.pop()?.fulfill({ status: 409, json: { error: "The session is running again", tag: "Conflict" } });
+      await settle(page);
       const filled = await page.evaluate<string[]>(`[...document.querySelectorAll(".line.sel")].map((l) => l.dataset.id)`);
       if (filled.join() !== id)
         failures.push(`session-done-refused: after the refusal, ${JSON.stringify(filled)} filled rather than ${id}`);
@@ -7606,7 +7650,7 @@ const SHOTS: Shot[] = [
       page.context().on("page", opened);
       for (const k of ["j", "k", "e", "d", "s", "m", "p", "a", ".", "u", "r", "?", "g", "l", "t", "w", "i", "o"]) {
         await page.keyboard.press(k);
-        await page.waitForTimeout(100);
+        await settle(page);
       }
       page.context().off("page", opened);
       const open = await page.locator(".toast, .ctx, .more-pop, .popover, .chat, .dialog").count();
@@ -7679,21 +7723,22 @@ const SHOTS: Shot[] = [
       const answers: Route[] = [];
       await page.route("**/approve", (route) => {
         answers.push(route);
+        heldBack.add(route.request());
       });
       // Opened from its row, as a click opens it, so it's the row selected.
       await openNext(page, true);
       await page.locator(`.queue .line[data-id="${id}"] .row-main`).click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(900);
+      await settle(page);
       await page.locator('.rv-actions button:has-text("Approve")').click();
-      await page.waitForTimeout(400);
+      await settle(page);
       await page.keyboard.press(`${mod}+BracketRight`);
-      await page.waitForTimeout(400);
+      await settle(page);
       const on = decodeURIComponent(await page.evaluate<string>("location.hash"));
       for (const r of answers.splice(0)) await r.fulfill({ json: { ok: true, url: "", stays: false } });
-      await page.waitForTimeout(600);
+      await settle(page);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
+      await settle(page);
       const sel = await page.evaluate<string | null>(`document.querySelector(".queue .line.sel")?.dataset.id ?? null`);
       if (on !== `#/review/${sel}`) failures.push(`review-approve-moved-on: back from ${on}, the Inbox fills ${sel}`);
     },
@@ -7728,19 +7773,21 @@ const SHOTS: Shot[] = [
         return;
       }
       refusing.add("/approve");
-      await page.route("**/approve", async (route) => {
-        await page.waitForTimeout(1500); // you close the issue first
-        await route.fulfill({ status: 409, json: { error: "GitHub didn't take the approval: it has new commits", tag: "Conflict" } });
-      });
+      await page.route("**/approve", stall);
       await page.locator(`.queue .line[data-id="${id}"] .row-main`).click();
       await page.locator(".rv-diff").first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(900);
+      await settle(page);
       await page.locator('.rv-actions button:has-text("Approve")').click();
-      await page.waitForTimeout(400);
+      await settle(page);
       const opened = await page.locator(`.queue .line.open[data-id="${issue}"]`).count();
       if (!opened) failures.push(`review-approve-refused-closed: approving ${id} didn't open ${issue} in place`);
       await page.locator(`.queue .line[data-id="${issue}"] .row-main`).click();
-      await page.waitForTimeout(1800);
+      await settle(page);
+      // GitHub refuses only now, once you've closed the issue.
+      await unanswered
+        .pop()
+        ?.fulfill({ status: 409, json: { error: "GitHub didn't take the approval: it has new commits", tag: "Conflict" } });
+      await settle(page);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (hash !== "#/") failures.push(`review-approve-refused-closed: after you closed ${issue}, the refusal took you to ${hash}`);
     },
@@ -7757,12 +7804,12 @@ const SHOTS: Shot[] = [
       const id = "acme/api#4127";
       await openNext(page, true);
       refusing.add("/approve");
-      await page.route("**/approve", async (route) => {
-        await page.waitForTimeout(500); // the next item opens first
-        await route.fulfill({ status: 409, json: { error: "GitHub didn't take the approval: it has new commits", tag: "Conflict" } });
-      });
-      await review(id, ['.rv-actions button:has-text("Approve")'])(page);
-      await page.waitForTimeout(800);
+      await page.route("**/approve", stall);
+      await review(id, ['.rv-actions button:has-text("Approve")'])(page); // the next item opens first
+      await unanswered
+        .pop()
+        ?.fulfill({ status: 409, json: { error: "GitHub didn't take the approval: it has new commits", tag: "Conflict" } });
+      await settle(page);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (hash !== `#/review/${id}`) failures.push(`review-approve-refused: after the refusal, ${hash} is open`);
     },
@@ -7787,7 +7834,7 @@ const SHOTS: Shot[] = [
       });
       await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
-      await page.waitForTimeout(300);
+      await settle(page);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (hash !== `#/review/${id}`) failures.push(`review-approve-keeps: approving a merge that's yours opened ${hash}`);
     },
@@ -7804,17 +7851,17 @@ const SHOTS: Shot[] = [
       const words = "Cap the retries, and test the cap.";
       await openNext(page, true);
       refusing.add("/api/github");
-      await page.route("**/api/github", async (route) => {
-        await page.waitForTimeout(500); // the next item opens first
-        await route.fulfill({ status: 409, json: { error: "GitHub didn't take the review: it has new commits", tag: "Conflict" } });
-      });
+      await page.route("**/api/github", stall);
       await review(id, [MORE, '.more-pop .pop-item:has-text("Request changes")'])(page);
       await page.keyboard.type(words);
       await page.locator(".rv-changes .act.primary").click();
-      await page.waitForTimeout(250);
+      await settle(page);
       const away = decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (away === `#/review/${id}`) failures.push("review-request-changes-refused: sending didn't open the next item");
-      await page.waitForTimeout(800);
+      await unanswered
+        .pop()
+        ?.fulfill({ status: 409, json: { error: "GitHub didn't take the review: it has new commits", tag: "Conflict" } });
+      await settle(page);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
       const kept = await page
         .locator(".rv-changes textarea")
@@ -7837,7 +7884,7 @@ const SHOTS: Shot[] = [
       const id = "acme/api#4127";
       await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
-      await page.waitForTimeout(400); // past its row's fade and fold beside it
+      await settle(page); // past its row's fade and fold beside it
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
       if (hash !== `#/review/${id}`) failures.push(`review-approve: approving opened ${hash} with Open the next item off`);
       // Its toast centres on the page's column, beside the list as without it.
@@ -7858,7 +7905,7 @@ function chainOpen(hash: string, head: string, afters: string[]) {
     if (said !== `${afters.length} after this`) failures.push(`chain ${head}: its button says ${JSON.stringify(said)}`);
     await page.click(`${row} .line-chain`);
     await page.evaluate(`document.querySelector('${row}').scrollIntoView({ block: "center" })`);
-    await page.waitForTimeout(200);
+    await settle(page);
     const rows = await page.evaluate<string[]>(`[...document.querySelectorAll(".wait-line .wait-after")].map((x) => x.textContent)`);
     if (rows.join(" | ") !== afters.join(" | ")) failures.push(`chain ${head}: its steps say ${JSON.stringify(rows)}`);
     const hide = (await page.textContent(`${row} .line-chain`))?.trim();
@@ -8190,6 +8237,8 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
   page.on("requestfailed", (r) => asking.delete(r));
   await offline(page);
   if (clock.t0) await page.clock.install({ time: clock.t0 });
+  await page.addInitScript(SOON); // after the clock's, so it counts the page clock's timers
+  await page.addInitScript(INSTANT);
   // A review document's frame runs no script, so the stand-ins above, which Playwright puts in every frame, are refused there.
   const docFrame = (m: string) => m.startsWith("Blocked script execution in") && m.includes("/api/docs/");
   page.on("console", (m) => {
@@ -8208,6 +8257,20 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
 }
 
 // One shot: taken, saved, and the checks every shot gets; then `after` puts back what it changed.
+// The picture once two captures in a row match, so nothing still changing is caught halfway; past 5s it's a failure.
+async function steady(page: Page, file: string): Promise<Buffer> {
+  const end = Date.now() + 5000;
+  for (let was = await page.screenshot(); ;) {
+    const now = await page.screenshot();
+    if (now.equals(was)) return now;
+    if (Date.now() > end) {
+      failures.push(`${file}: still changing after 5s`);
+      return now;
+    }
+    was = now;
+  }
+}
+
 async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): Promise<void> {
   asking.clear(); // what an earlier shot left unanswered for good never comes back
   await windBack(page);
@@ -8221,7 +8284,7 @@ async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): P
   // Endless motion (a spinner, a loading line's breathing) held at its start, so the picture doesn't depend on the moment.
   const endless = "document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity)";
   await page.evaluate(`${endless}.forEach((a) => { a.pause(); a.currentTime = 0; })`);
-  await page.screenshot({ path: path.join(out, file) });
+  fs.writeFileSync(path.join(out, file), await steady(page, file));
   await page.evaluate(`${endless}.forEach((a) => a.play())`);
   files.push(file);
   const sideways = await page.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
