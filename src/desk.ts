@@ -4695,7 +4695,8 @@ export class Desk {
     return c.busy || this.asks(id).some((a) => !a.answer && a.at > since);
   }
 
-  // An item that left the desk (gone, merged, closed or done) takes its agent with it: its session, state and folder.
+  // An item that left the desk (gone, merged or closed) takes its agent with it: its session, state and folder. Done on an
+  // open one keeps it, and its push grant: its next push brings it back to the same conversation.
   private retireAgents(): void {
     if (!this.loaded) return;
     const entries = this.snapshot().entries;
@@ -4703,7 +4704,7 @@ export class Desk {
     const gone = (id: string) => {
       if (isNoteRef(id)) return !notes.has(id);
       const e = entries.get(id);
-      return !e || e.item.state !== "open" || e.status === "done";
+      return !e || e.item.state !== "open";
     };
     for (const id of this.store.byPrefix("push_grant:").keys()) if (gone(id)) this.store.unset(`push_grant:${id}`);
     const saved: string[] = [];

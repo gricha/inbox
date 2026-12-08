@@ -95,6 +95,23 @@ test("an item leaving the desk closes its agent and prunes its state; your agent
   assert.deepEqual(left.sort(), ["Inbox agent", "Inbox coordinator"]);
 });
 
+test("Done on an open PR keeps its agent's session for its next push", posix, async (c) => {
+  const t = await coordinated(c);
+  const api = asking(t);
+  const a = await asked(await api.ask({ text: "is it green?", item_id: "web#3" }));
+  await until(() => t.fake.sessions().length > 0);
+  assert.equal((await api.answer(a.id, "Green.")).status, 200);
+  await quiet(t.desk);
+  const session = t.desk.store.get("agent_bg:acme/web#3");
+  assert.ok(session);
+  runSync(t.desk.act("acme/web#3", "done"));
+  await run(t.desk.sync());
+  await quiet(t.desk);
+  assert.equal(t.desk.itemAgents.has("acme/web#3"), true, "its agent stays");
+  assert.ok(fs.existsSync(path.join(t.home, "agent", "items", "acme+web+3")), "its folder stays");
+  assert.deepEqual(t.desk.store.get("agent_bg:acme/web#3"), session, "the same session resumes");
+});
+
 test("past the cap the least recently used idle item agent is let go, its session kept, and its next ask resumes it", posix, async (c) => {
   const t = await coordinated(c);
   t.desk.itemCap = 2;

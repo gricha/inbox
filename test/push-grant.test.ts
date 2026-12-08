@@ -46,6 +46,14 @@ test("a grant from the window lets someone else's same-repo PR's agent push to i
   assert.equal((await t.place("acme/web#7")).push, null, "off again");
 });
 
+test("Done keeps the grant: the PR's next push comes back with its agent still allowed", async (c) => {
+  const t = await desk(c);
+  assert.equal((await t.req("POST", "/api/items/acme%2Fweb%237/push")).status, 200);
+  runSync(t.desk.act("acme/web#7", "done"));
+  await run(t.desk.sync());
+  assert.deepEqual((await t.place("acme/web#7")).push, { repo: "acme/web", branch: "change-7", granted: true });
+});
+
 test("a fork PR stays read only even with a grant", async (c) => {
   const t = await desk(c);
   assert.equal((await t.req("POST", "/api/items/acme%2Fweb%238/push")).status, 409, "refused");
