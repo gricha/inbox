@@ -3870,7 +3870,13 @@ const SHOTS: Shot[] = [
         if (await page.locator(".rv-next, .rv-files[aria-label='Steps of the review']").count()) bad("Code changes still shows the steps");
         await page.locator(".rv-views").scrollIntoViewIfNeeded();
         // The sidebar's files, as folders: the file you're in is marked, its folders ringed; a folded one is marked in its place,
-        // and scrolling into a folded folder's file opens it.
+        // and scrolling into a folded folder's file opens it. With the list beside it the sidebar is folded over the diff, so
+        // the list folds for these and opens again after: the fold is kept on this device.
+        const listed = (await page.locator(".beside:not(.folded)").count()) > 0;
+        if (listed) {
+          await page.locator(".beside-fold").click();
+          await settle(page);
+        }
         if (await page.locator(".rv-side").isVisible()) {
           await settle(page);
           const tree = page.locator(".rv-tree");
@@ -3890,12 +3896,41 @@ const SHOTS: Shot[] = [
           await settle(page);
           if ((await routes.getAttribute("aria-expanded")) !== "true" || !(await lit()).join().startsWith("query.ts"))
             bad(`scrolled into a folded folder, the files mark ${JSON.stringify(await lit())}`);
-          // Stuck under the head, the hairline above the list has faded.
-          const line = `getComputedStyle(document.querySelector(".rv-tree"), "::before").opacity`;
-          if ((await page.evaluate<string>(line)) !== "0") bad("stuck, the files' hairline still shows");
-          await page.locator(".rv-views").scrollIntoViewIfNeeded();
+          // Scrolled down the diff: a sidebar that fits the window sticks whole under the head, the hairline above the files
+          // still dividing them from the part above. Too tall for it, the parts scroll away and only the files stay, stuck
+          // under the head, where their hairline has faded.
+          const sticking = `(() => {
+            const side = document.querySelector(".rv-side");
+            return {
+              fits: side.classList.contains("rv-side-fits"),
+              side: Math.round(side.getBoundingClientRect().top),
+              files: Math.round(document.querySelector(".rv-tree").getBoundingClientRect().top),
+              line: getComputedStyle(document.querySelector(".rv-tree"), "::before").opacity,
+            };
+          })()`;
+          type Sticking = { fits: boolean; side: number; files: number; line: string };
+          const fitting = await page.evaluate<Sticking>(sticking);
+          if (!fitting.fits || fitting.side !== 60 || fitting.line !== "1")
+            bad(`fitting the window, the sidebar doesn't stick whole: ${JSON.stringify(fitting)}`);
+          const size = page.viewportSize()!;
+          await page.setViewportSize({ width: size.width, height: 360 });
+          await page.evaluate(
+            `document.querySelector('.rv-file-sec[aria-label="src/routes/query.ts"]').scrollIntoView({ block: "start" })`,
+          );
+          await settle(page);
+          const tall = await page.evaluate<Sticking>(sticking);
+          if (tall.fits || tall.side >= 0 || tall.files !== 60 || tall.line !== "0")
+            bad(`taller than the window, the sidebar doesn't scroll away under its stuck files: ${JSON.stringify(tall)}`);
+          await page.setViewportSize(size);
           await settle(page);
         }
+        if (listed) {
+          await page.locator(".beside-fold").click();
+          await settle(page);
+        }
+        // The tabs are in the sticky head, always in view, so back to the review's top by hand.
+        await page.evaluate("scrollTo(0, 0)");
+        await settle(page);
       }
     },
     // xl has room for the sidebar beside the list, where the steps replace the files.

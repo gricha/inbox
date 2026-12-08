@@ -33,7 +33,7 @@ import {
 } from "../../../src/types.ts";
 import { andMore } from "../../../src/stage.ts";
 import { api, runUi } from "../api.ts";
-import { useKeyed } from "../keyed.ts";
+import { useKeyed, useKeyedLayout } from "../keyed.ts";
 import { TEXT_BOX } from "../keys.ts";
 import { RISK_BARS } from "../risk.ts";
 import { Signal } from "./RowIcons.tsx";
@@ -141,6 +141,8 @@ const calm = (c: Card) => cls(`b-${c.bucket}`, (c.status !== "active" || c.resol
 const LINE = 96; // px below the window's top where "the section you're in" is read off
 const REST = "Not worth reviewing"; // the fold's line
 const STACK_SHOWN = 4; // the PR below this one, this one and two above; the rest of a long stack is a click away
+// The page's head above a stuck sidebar and a margin below it, as .rv-steps' max-height leaves.
+const SIDE_BELOW = 80;
 const SIDE: Width = { key: "desk.review.side.width", cssVar: "--rv-side-w-user", min: 220, max: 0.45 };
 const ROOM = 960; // px of the page's column (styles.css's @container pane): narrower, the sidebar opens over the diff, folded
 const ROW = 19; // px: .rv-diff's --diffs-line-height
@@ -241,6 +243,7 @@ export function Review({
   const [room, setRoom] = useState(roomy); // the page's column has room for the sidebar beside the diff
   const [over, setOver] = useState(false); // without room, Files opened it over the diff
   const showSide = (room ? side : over) && !chat; // with room it's always there: no toggle hides it
+  const [sideFits, setSideFits] = useState(false); // the whole sidebar fits the window under the page's head
   const [busy, setBusy] = useState<"ai" | null>(null);
   // Run deep review pressed, and the result on screen then: shown running until the desk's read has it running or a new one.
   const [deepAsked, setDeepAsked] = useState<{ at: string; was: string | null } | null>(null);
@@ -334,6 +337,34 @@ export function Review({
       watch.disconnect();
     };
   }, []);
+
+  // While the sidebar fits the window it sticks whole; taller, its parts scroll away and only the steps stay.
+  useKeyedLayout(showSide && room ? id : null, () => {
+    const aside = document.querySelector<HTMLElement>("#rv-side");
+    const fit = () => {
+      const last = aside?.lastElementChild;
+      const tall = aside && last ? last.getBoundingClientRect().bottom - aside.getBoundingClientRect().top : 0;
+      setSideFits(tall <= window.innerHeight - SIDE_BELOW);
+    };
+    const sizes = new ResizeObserver(fit);
+    const watchParts = () => {
+      sizes.disconnect();
+      for (const part of aside?.children ?? []) sizes.observe(part);
+    };
+    const parts = new MutationObserver(() => {
+      watchParts();
+      fit();
+    });
+    watchParts();
+    if (aside) parts.observe(aside, { childList: true });
+    window.addEventListener("resize", fit);
+    fit();
+    return () => {
+      sizes.disconnect();
+      parts.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  });
 
   useKeyed(`${id} ${loads} ${poke}`, (signal) => {
     const n = ++seq.current;
@@ -1363,7 +1394,11 @@ export function Review({
           />
         )}
         {showSide && (
-          <aside id="rv-side" className="rv-side" aria-label="Status, project, reviewers and files">
+          <aside
+            id="rv-side"
+            className={cls("rv-side", room && sideFits && "rv-side-fits")}
+            aria-label="Status, project, reviewers and files"
+          >
             <div className="rv-side-top" aria-hidden="true" />
             <StatusPart
               ai={ai}
