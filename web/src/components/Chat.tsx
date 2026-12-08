@@ -10,7 +10,8 @@ const aboutName = (item: string) => (isNoteRef(item) ? "this note" : shortId(ite
 import { api, runUi } from "../api.ts";
 import { useKeyed, useKeyedLayout } from "../keyed.ts";
 import { useShown } from "../pending.ts";
-import { cls, copyText, shortId, sinceText } from "../format.ts";
+import { aiName, cls, copyText, shortId, sinceText } from "../format.ts";
+import { attachCommand } from "../groups.ts";
 import { linesLabel } from "../diffLines.ts";
 import { Prose } from "./Prose.tsx";
 
@@ -455,29 +456,45 @@ export function Chat({
 // or stopped without answering, with a way to see it or wake it.
 function Waiting({ ask, live, quiet }: { ask: string; live?: CoordinatorView | undefined; quiet?: boolean }) {
   const [woke, setWoke] = useState<string | null>(null);
-  const watch = live?.url && (
-    <a href={live.url} target="_blank" rel="noreferrer">
-      Watch it on claude.ai
-    </a>
-  );
+  const [copied, setCopied] = useState(false);
   if (!live) return <p className="chat-wait">Waiting for its answer</p>;
   if (live.error) return <p className="chat-wait t-bad">It can't run: {live.error}</p>;
-  if (live.status === "waiting")
+  if (live.status === "waiting") {
+    const id = live.id;
     return (
       <p className="chat-wait">
         Waiting on a permission prompt{" "}
-        {live.url && (
-          <a href={live.url} target="_blank" rel="noreferrer">
-            Answer it on claude.ai
-          </a>
+        {id && (
+          <button
+            type="button"
+            className="link-btn"
+            title={`Answer it in a terminal on this computer: ${attachCommand(id, aiName())}`}
+            onClick={() => {
+              runUi(
+                copyText(attachCommand(id, aiName())).pipe(
+                  Effect.match({
+                    onSuccess: () => {
+                      setCopied(true);
+                    },
+                    onFailure: () => {
+                      setCopied(false);
+                    },
+                  }),
+                ),
+              );
+            }}
+          >
+            {copied ? "Copied" : "Copy attach command"}
+          </button>
         )}
       </p>
     );
+  }
   if (live.queued.includes(ask))
     return (
       <p className="chat-wait">
         <span className="busy" aria-hidden="true" />
-        Queued: it gets this when it's done with what it's on {watch}
+        Queued: it gets this when it's done with what it's on
       </p>
     );
   // Its latest step in place of "On it", each new one swapping in for the last, as Claude Code's spinner line does.
@@ -493,15 +510,14 @@ function Waiting({ ask, live, quiet }: { ask: string; live?: CoordinatorView | u
         <span className="busy" aria-hidden="true" />
         <span key={now} className="chat-step-text">
           {now}
-        </span>{" "}
-        {watch}
+        </span>
       </p>
     );
   if (live.status === "busy" || live.status === "shell")
     return (
       <p className="chat-wait">
         <span className="busy" aria-hidden="true" />
-        On it {watch}
+        On it
       </p>
     );
   return (
@@ -526,8 +542,7 @@ function Waiting({ ask, live, quiet }: { ask: string; live?: CoordinatorView | u
         }}
       >
         Wake it
-      </button>{" "}
-      {watch}
+      </button>
     </p>
   );
 }

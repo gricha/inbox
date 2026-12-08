@@ -231,7 +231,7 @@ With it off, the coordinator uses your own Claude Code permissions, so allow `gi
 
 To watch it:
 
-- Merging's top line: **Watch on claude.ai** (its Remote Control page, also in the Claude phone app) and **Copy attach command** (`claude attach <id>`, `codex resume <id>` or `opencode --session <id>`).
+- Merging's top line: **Copy attach command** (`claude attach <id>`, `codex resume <id>` or `opencode --session <id>`).
 - `claude agents` lists it; `claude logs <id>` shows recent output.
 - `claude stop <id>` stops it until the desk's next check (within 5 minutes); turn it off in Settings to keep it stopped. `claude rm <id>` removes it; the next wake starts a fresh one.
 - Other sessions can message it by name ("Inbox coordinator") or use the desk's MCP tools themselves.

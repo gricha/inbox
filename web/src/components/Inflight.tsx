@@ -217,13 +217,6 @@ function Coordinator({ c, act }: { c: CoordinatorView; act: (k: "copy" | "wake")
       <Dots
         parts={[
           "Your agent",
-          ...(c.url
-            ? [
-                <a key="url" href={c.url} target="_blank" rel="noreferrer">
-                  Watch on claude.ai
-                </a>,
-              ]
-            : []),
           <button
             key="attach"
             type="button"

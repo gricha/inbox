@@ -454,7 +454,7 @@ What you do on a row takes it off. It comes back when the PR it waits on merges.
 
 `#/inflight`: your PRs handed off with Hand off for merge, which your agent is getting merged. Nothing here reaches the Inbox; only a PR your agent hands back goes there, on top.
 
-**The agent line**, above the rows: "Your agent", **Watch on claude.ai**, **Copy attach command** (the command in its tooltip), **Wake it**.
+**The agent line**, above the rows: "Your agent", **Copy attach command** (the command in its tooltip), **Wake it**.
 
 - When it can't run: "**Your agent can't run:**" in red, the reason, and **Try again**.
 - While it can't run and work waits on it (news on a PR here, an ask), it's stuck: the Inbox leads Urgent with "Merging is stuck: your agent can't run (3 PRs waiting)" in red, the reason in its tooltip, **Try again** and **Open Merging** (an ask's agent: **Open chat**). No Done or menu: it goes once a run succeeds. You're notified once, again every 3 hours while it stays stuck (not in quiet hours), and the tray counts it.
@@ -753,7 +753,7 @@ The `+` box and a thread's Reply box each have a quiet **Ask your agent** after 
 - **The spot**, above the box: "On dana's thread on src/auth.ts:42", "On plan.ts:20–23", "On plan.ts:17–18, removed". Full path and commit in its tooltip. A × drops it so the next ask is about the whole PR. Picking another spot replaces it; leaving the review drops it.
 - **Open questions** from your agent about the item: "Your agent asks: … · Answer".
 - **History**: the asks you've sent about this item, oldest first (with no item, every ask, whatever it was about); an item you haven't asked about opens with nothing asked: your words on the right with their time, the PR it was about (a link to its review) and spot; each answer as plain prose (paragraphs, lists, `code`, code blocks, bold; https links shown as URLs; never HTML or images). Each code block has a **Copy** that keeps its ``` fence, ready to paste as a GitHub suggestion.
-- **Under your latest unanswered ask**: "On it", "Queued: …", "Waiting on a permission prompt" (answer it on claude.ai), or "It stopped without answering" with **Wake it**, plus a link to watch it on claude.ai.
+- **Under your latest unanswered ask**: "On it", "Queued: …", "Waiting on a permission prompt" with **Copy attach command** (answer it in a terminal on this computer; the command in its tooltip), or "It stopped without answering" with **Wake it**. Nothing links to claude.ai: it runs on this computer.
 - **While it works**, under your latest unanswered ask: what it's said so far this turn, a message at a time as its agent writes them, a shade quieter than an answer; its answer takes their place. The pane follows its newest words unless you've scrolled up.
 - **Under each answer**: when, and three icon buttons, each named in its tip: **Copy this answer**, **Go to what you asked**, **Go to the top of the conversation**.
 - **New chat** is one bordered button in two halves. The plus ("New chat with Claude Code, about the same thing" in its tip) starts an empty chat with your agent about what this one was about: its session starts afresh on your next ask (on an item, only that item's), and an ask it hadn't answered is let go. The arrow opens "New chat with" and the three agents, yours marked "Your agent"; picking another starts the new chat with it and makes it your agent, as Settings → Agent does.
