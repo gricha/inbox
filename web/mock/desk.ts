@@ -5319,6 +5319,7 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
   }
   if (route === "GET /api/inflight") return inflight();
   if (route === "POST /api/coordinator/wake") return { ok: true };
+  if (/^POST \/api\/asks\/[^/]+\/now$/.test(route)) return { ok: true };
   const grant = /^(POST|DELETE) \/api\/items\/(.+)\/push$/.exec(route);
   if (grant) {
     const id = decodeURIComponent(grant[2]!);

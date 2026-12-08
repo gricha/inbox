@@ -4637,6 +4637,18 @@ export class Desk {
     });
   }
 
+  // POST /api/asks/:id/now, Send now under a queued ask: what its agent is on stops, and the ask goes to it at once.
+  sendNow(askId: string): Effect.Effect<void, NotFound | Conflict> {
+    return Effect.suspend((): Effect.Effect<void, NotFound | Conflict> => {
+      if (!this.settings["agent.coordinator"]) return Effect.fail(new Conflict({ message: "your agent is off: Settings → Agent" }));
+      const a = this.asks().find((x) => x.id === askId && !x.answer);
+      if (!a) return Effect.fail(new NotFound({ message: `no unanswered ask "${askId}"` }));
+      this.log(`send now: ask ${a.id} stops what your agent${a.item_id ? ` for ${a.item_id}` : ""} is on`);
+      this.agentFor(a.item_id).interrupt();
+      return Effect.void;
+    });
+  }
+
   // The loop's: an ask your agent stopped without answering goes to it again, as Wake it sends it, its tries counted.
   resendAsk(a: Ask): void {
     this.log(`your agent didn't answer ask ${a.id}: asking it again`);

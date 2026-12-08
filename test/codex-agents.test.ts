@@ -462,6 +462,26 @@ test(
   },
 );
 
+test("Send now on Codex stops the turn in flight and resumes its thread with the queued ask, not as a failure", posix, async (c) => {
+  const t = await coordinating(c);
+  const agentDir = path.join(t.home, "agent");
+  fs.mkdirSync(agentDir, { recursive: true });
+  t.fake.trust(agentDir);
+  t.fake.file("hold", "");
+  const first = await run(t.desk.ask({ text: "first" }));
+  await until(() => t.desk.yourAgent.view().status === "busy" && t.turns().some((x) => x.args.at(-1)!.includes(first.id)));
+  const second = await run(t.desk.ask({ text: "second" }));
+  assert.deepEqual(t.desk.yourAgent.view().queued, [second.id], "one turn at a time: it waits");
+  runSync(t.desk.sendNow(second.id));
+  await until(() => t.turns().some((x) => x.args.at(-1)!.includes(second.id)));
+  const resumed = t.turns().at(-1)!.args;
+  assert.deepEqual(resumed.slice(0, 2), ["exec", "resume"], "the same thread");
+  assert.equal(t.desk.yourAgent.view().error, null, "stopping it isn't a failure");
+  t.fake.file("hold", null);
+  await until(() => t.desk.yourAgent.view().status === "idle");
+  assert.equal(t.desk.yourAgent.view().error, null);
+});
+
 test("with Let your agent run without asking on, Codex runs with no sandbox and no approvals", posix, async (c) => {
   const t = await coordinating(c, { "agent.coordinator_bypass": true });
   runSync(t.desk.act("web#3", "inflight"));

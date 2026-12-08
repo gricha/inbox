@@ -445,6 +445,9 @@ export class Coordinator {
   session: { sessionId: string; cwd: string } | null = null; // its row's, from the last look
   failure: unknown = null; // the last run's, already reported: the routes' "didn't start" carries it
   turn: ChildProcess | null = null; // on Codex or OpenCode: the wake in flight
+  cut = false; // Send now stopped that turn: its end isn't a failure
+  cutting: Promise<void> | null = null; // Send now's stop, while it runs
+  sendNow = false; // Send now on Claude Code: the next run stops what it's on and resumes it with what's queued
   turnOf: TurnKind | null = null; // and whose it is
   told: { agent: "codex" | "opencode"; text: string; resumed: boolean } | null = null; // what that turn was told
   retry: string | null = null; // a wake its saved session couldn't take: the next run gives it to a fresh one
@@ -730,6 +733,25 @@ export class Coordinator {
     return !!this.flushing || !!this.turn || this.asks().length > 0;
   }
 
+  // Send now: what it's on stops, and what's queued for it goes at once, in the same session. On Codex and OpenCode the
+  // turn's end delivers it; on Claude Code the next run resumes the stopped session with it.
+  interrupt(): void {
+    const flushing = this.flushing;
+    const own = this.own;
+    const go = Effect.gen({ self: this }, function* () {
+      if (flushing) yield* Effect.promise(() => flushing);
+      if (this.turn) {
+        this.cut = true;
+        kill(this.turn);
+        return;
+      }
+      if (!own) this.sendNow = true;
+    });
+    this.cutting = this.fork(go, () => {
+      if (!own) this.flush();
+    });
+  }
+
   // Turned off in Settings: stopped, its history kept for when it's turned on again.
   stop(): void {
     this.desk.store.set(this.seat.news, null);
@@ -850,8 +872,10 @@ export class Coordinator {
       const resume = a ? ["--resume", a.sessionId, "--bg", ...(switching ? ["--name", NAME, "--remote-control", NAME, ...flags] : [])] : [];
       // Stuck on a permission prompt is why bypass gets turned on: it switches now, and the copy gets a turn to carry on.
       const stuck = changing && a?.status === "waiting";
-      // Busy, in a shell or waiting on a permission: it stays queued.
-      if ((waiting && idle) || stuck) {
+      const now = this.sendNow && waiting && !!a;
+      this.sendNow = false;
+      // Busy, in a shell or waiting on a permission: it stays queued, unless you said Send now.
+      if ((waiting && idle) || stuck || now) {
         const text = this.message(news, asks);
         this.asked = false;
         const lent = yield* this.lentMcp();
@@ -1214,9 +1238,11 @@ export class Coordinator {
           closed = true;
           clearTimeout(timer);
           if (rest) read(rest);
-          const why = over
-            ? "your agent's turn ran over an hour, so the desk stopped it"
-            : (said ?? (code === 0 ? null : stderr.trim() || `${path.basename(command)} exited with ${code ?? sig}`));
+          const why = this.cut
+            ? null
+            : over
+              ? "your agent's turn ran over an hour, so the desk stopped it"
+              : (said ?? (code === 0 ? null : stderr.trim() || `${path.basename(command)} exited with ${code ?? sig}`));
           if (id) {
             this.turnEnded(why);
             return;
@@ -1245,6 +1271,7 @@ export class Coordinator {
   turnEnded(why: string | null): void {
     const kind = this.turnOf;
     const told = this.told;
+    this.cut = false;
     this.turn = null;
     this.turnOf = null;
     this.told = null;

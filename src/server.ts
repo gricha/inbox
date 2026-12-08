@@ -768,6 +768,19 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
     ),
   );
   // inbox_answer: local only, so agents may call it.
+  // Send now: from the desk's window only; an agent never stops another's turn.
+  app.post("/api/asks/:id/now", (c) =>
+    respond(
+      c,
+      Effect.gen(function* () {
+        yield* up;
+        yield* hands(c, "send it now from the chat in the desk's window");
+        yield* desk.sendNow(c.req.param("id"));
+        return { ok: true };
+      }),
+      { log },
+    ),
+  );
   app.post("/api/asks/:id/answer", (c) => {
     const answer = Effect.gen(function* () {
       return { ok: true, ask: yield* desk.answer(c.req.param("id"), yield* field(c, "text")) };

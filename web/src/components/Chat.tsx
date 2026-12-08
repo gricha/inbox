@@ -457,6 +457,7 @@ export function Chat({
 function Waiting({ ask, live, quiet }: { ask: string; live?: CoordinatorView | undefined; quiet?: boolean }) {
   const [woke, setWoke] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
   if (!live) return <p className="chat-wait">Waiting for its answer</p>;
   if (live.error) return <p className="chat-wait t-bad">It can't run: {live.error}</p>;
   if (live.status === "waiting") {
@@ -494,7 +495,29 @@ function Waiting({ ask, live, quiet }: { ask: string; live?: CoordinatorView | u
     return (
       <p className="chat-wait">
         <span className="busy" aria-hidden="true" />
-        Queued: it gets this when it's done with what it's on
+        {sent ?? "Queued: it gets this when it's done with what it's on"}{" "}
+        {!sent && (
+          <button
+            type="button"
+            className="link-btn"
+            title="Stop what it's on and give it this now"
+            onClick={() => {
+              setSent("Sending it now");
+              runUi(
+                api.sendNow(ask).pipe(
+                  Effect.match({
+                    onSuccess: () => {},
+                    onFailure: (e) => {
+                      setSent(e.message);
+                    },
+                  }),
+                ),
+              );
+            }}
+          >
+            Send now
+          </button>
+        )}
       </p>
     );
   // Its latest step in place of "On it", each new one swapping in for the last, as Claude Code's spinner line does.

@@ -391,6 +391,32 @@ test(
 
 // ---------------------------------------------------------------- your agent
 
+test("Send now on OpenCode stops the turn in flight and resumes its session with the queued ask, not as a failure", posix, async (c) => {
+  const f = fakeOpencode(c);
+  f.file("config", JSON.stringify({ mcp: { inbox: { type: "remote", url: MCP } } }));
+  const t = await setup([myPr(3, { ci: "pending" })], {
+    settings: { "agent.harness": "opencode", "policy.judge": false, "review.auto_ai": false, "agent.coordinator_bypass": false },
+    desk: { mcpUrl: MCP },
+  });
+  c.after(async () => {
+    t.desk.stop();
+    await t.cleanup();
+  });
+  await run(t.desk.sync());
+  f.file("hold", "");
+  const first = await run(t.desk.ask({ text: "first" }));
+  await until(() => t.desk.yourAgent.view().status === "busy" && f.runs().some((x) => x.args.at(-1)!.includes(first.id)));
+  const second = await run(t.desk.ask({ text: "second" }));
+  assert.deepEqual(t.desk.yourAgent.view().queued, [second.id], "one turn at a time: it waits");
+  runSync(t.desk.sendNow(second.id));
+  await until(() => f.runs().some((x) => x.args.at(-1)!.includes(second.id)));
+  assert.ok(f.runs().at(-1)!.args.includes("--session"), "the same session");
+  assert.equal(t.desk.yourAgent.view().error, null, "stopping it isn't a failure");
+  f.file("hold", null);
+  await until(() => t.desk.yourAgent.view().status === "idle");
+  assert.equal(t.desk.yourAgent.view().error, null);
+});
+
 test(
   "on OpenCode your agent starts as opencode run in its folder, keeps its session, and each wake resumes it; its deny list is bash rules",
   posix,

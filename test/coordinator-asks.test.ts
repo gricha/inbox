@@ -184,6 +184,22 @@ test("your answer to your agent's own question is picked up when the wake hands 
   assert.deepEqual(runSync(t.desk.inflight()).work, []);
 });
 
+test("Send now stops what your agent is on and resumes its session with the queued ask at once", posix, async (c) => {
+  const t = await coordinated(c);
+  const first = await run(t.desk.ask({ text: "first" }));
+  await until(() => t.said().some((s) => s.includes(first.id)));
+  t.fake.busy(true);
+  const second = await run(t.desk.ask({ text: "second" }));
+  await settle();
+  assert.ok(!t.said().some((s) => s.includes(second.id)), "it's busy: the ask waits");
+  assert.deepEqual(t.desk.yourAgent.view().queued, [second.id]);
+  runSync(t.desk.sendNow(second.id));
+  await until(() => t.said().some((s) => s.includes(second.id)));
+  assert.equal(stops(t.fake.calls()).length, 1, "what it was on was stopped");
+  assert.ok(resumes(t.fake.calls()).at(-1)!.at(-1)!.includes(second.id), "the same session resumed with the ask");
+  await until(() => t.desk.yourAgent.view().queued.length === 0);
+});
+
 test("coordinator settings that don't parse fail its folder as their read, in the parser's words", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "desk-deny-"));
   const file = path.join(home, "coordinator", ".claude", "settings.json");

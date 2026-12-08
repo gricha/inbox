@@ -268,6 +268,7 @@ export const api = {
   // With an ask it stopped without answering: that ask goes to it again.
   wakeCoordinator: (ask?: string, seat?: string) =>
     call<{ ok: true }>("POST", "/api/coordinator/wake", { ...(ask && { ask }), ...(seat && { seat }) }),
+  sendNow: (ask: string) => call<{ ok: true }>("POST", `/api/asks/${encodeURIComponent(ask)}/now`),
   pushes: (item: string, on: boolean) =>
     call<{ ok: true; pushes: boolean }>(on ? "POST" : "DELETE", `/api/items/${encodeURIComponent(item)}/push`),
   asks: (item?: string) => call<AsksView>("GET", item ? `/api/asks?item=${encodeURIComponent(item)}` : "/api/asks"),
