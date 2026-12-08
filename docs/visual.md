@@ -309,23 +309,27 @@ on every run: it syncs only when a shot asks, never on a timer, and each shot st
 | wide | 1280×820                                                                                                            | all                                                                      |
 | mid  | 900×700                                                                                                             | all                                                                      |
 | min  | 780×600                                                                                                             | all                                                                      |
-| mac  | 1280×820, the macOS app's shell with traffic lights (a stand-in bridge; only `status()` is faked)                   | all                                                                      |
+| mac  | 1280×820, the macOS app's shell with traffic lights (a stand-in bridge; only `status()` is faked)                   | those that ask for it: `setup`, `queue`, the `beside-*` ones, …          |
 | xl   | 1440×900                                                                                                            | `queue`, `settings-github`, the `beside-*` ones                          |
 | zoom | 1280×820 at 200 % (640×410 at 2x); `zoom-512` is the Inbox at 250 % (512×328), its sidebar row scrolled to Settings | `zoom-queue`, `zoom-review`, `zoom-inquiry`, `zoom-settings`, `zoom-512` |
 
-Each runs in light and dark. Each theme has `theme-<id>`, `-review`, `-ask` and `-inflight` at the four main sizes and
-`-settings` at wide. Omarchy has `theme-omarchy` and `-review` (Hackerman, a theme the desk makes from its colours),
-`-light` (a live switch to Nord, then Lupine) and `-settings`.
+Each runs in light and dark, but a shot that picks its own theme (the `theme-*` ones, `review-verdict`) looks the same
+over either, so it runs in light only. Each theme has `theme-<id>`, `-review`, `-ask` and `-inflight` at wide, mid and
+min, and `-settings` at wide. Omarchy has `theme-omarchy` and `-review` (Hackerman, a theme the desk makes from its
+colours), `-light` (a live switch to Nord, then Lupine) and `-settings`.
 
 While iterating, `npm run shots -- --only queue,beside` runs the shots whose names contain one of those words.
 
 Each theme at each size is a pass, in one page, on a fresh mock: what one pass's shots leave in the mock never reaches
-the next, and every mock starts at the run's one start time. `--jobs 4` (the default) splits the passes over four
+the next, and every mock starts at the run's one start time. `--jobs 2` (the default) splits the passes over two
 processes, the biggest first onto the one with the fewest shots so far; each runs its own mock and Vite, and the first
-also draws the icons, so a pass shoots the same in any job. A full run takes about 17 minutes; `--jobs 1` runs the
-passes one after another (about 65). `--pass light-wide,dark-mid` runs only those passes and keeps what's already in
-`--out`. Against a desk at `--url` it's one process. Job n uses `SHOTS_MOCK_PORT + n` and `SHOTS_VITE_PORT + n` (47830
-and 5190 by default), so keep two checkouts' bases at least `--jobs` apart.
+also draws the icons, so a pass shoots the same in any job. A full run takes about 26 minutes. Each job takes 2 to 3 GB,
+so `--jobs 4` suits only an otherwise idle machine, and `--jobs 1` runs the passes one after another. A run lowers its
+own priority, which all it starts inherit, to leave the processor to what you're doing. `--pass light-wide,dark-mid`
+runs only those passes and keeps what's already in `--out`. Against a desk at `--url` it's one process. Job n uses
+`SHOTS_MOCK_PORT + n` and `SHOTS_VITE_PORT + n` (47830 and 5190 by default), so keep two checkouts' bases at least
+`--jobs` apart. A run stops early if something already answers on its ports. Stopping a run (Ctrl-C, a kill, even of
+only the first process) takes its jobs, mocks, Vites and browsers with it.
 
 ### What to look at
 
@@ -344,8 +348,9 @@ sheet at 100 %, the 16px ones above all.
 
 ### What the shots fail on by themselves
 
-Every shot fails on: the page scrolling sideways, a key chip on screen, a console error, the sidebar's or a head's words
-running past their edge, "Inbox" wrapping, a control under the traffic lights. Beyond that:
+Every shot fails on: an error or running past 30 seconds (the pass goes on from a fresh mock and page, and its picture
+is what it stopped on), the page scrolling sideways, a key chip on screen, a console error, the sidebar's or a head's
+words running past their edge, "Inbox" wrapping, a control under the traffic lights. Beyond that:
 
 | Shot                                                                                      | Checks                                                                                                                                                      |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

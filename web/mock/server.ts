@@ -9,6 +9,10 @@ const server = createServer((req, res) => {
   void handle(req, res);
 });
 
+// Started by the shots with a channel: gone with the job that started it, however that ends.
+process.channel?.unref();
+process.on("disconnect", () => process.exit(0));
+
 server.listen(PORT, "127.0.0.1", () => {
   const at = server.address();
   const port = typeof at === "object" && at ? at.port : PORT;

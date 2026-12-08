@@ -1,10 +1,11 @@
-// npm run shots [-- --url http://localhost:47823] [--out .shots] [--only queue,review] [--jobs 4] [--pass light-wide,dark-mid]
+// npm run shots [-- --url http://localhost:47823] [--out .shots] [--only queue,review] [--jobs 2] [--pass light-wide,dark-mid]
 // [--no-icons]: visual QA. Screenshots every key state in light and dark at its window sizes (SIZES, and a browser at 200 %
 // zoom), and each theme, and fails on sideways scrolling and console errors. docs/visual.md → Checking a design change says
 // what to look at. Without --url it starts the mock API and Vite, so the data is the same on every run. A pass (a theme at a
 // size) runs in one of --jobs processes, each with its own mock and Vite on SHOTS_MOCK_PORT + n and SHOTS_VITE_PORT + n.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Locator, type Page, type Request as Sent, type Route } from "playwright-core";
 import { siGmail } from "simple-icons";
@@ -41,6 +42,35 @@ const MOCK = Number(process.env.SHOTS_MOCK_PORT ?? 47830); // separate ports let
 const VITE = Number(process.env.SHOTS_VITE_PORT ?? 5190);
 const kids: ChildProcess[] = [];
 const failures: string[] = [];
+// One shot's time, past which it's a failure and the pass goes on: the slowest take about 15s.
+const SHOT_MS = 30_000;
+let running: Browser | undefined; // the run's browser, for quit
+// Its signals are ours: stopped from outside, the run closes its browser and then exits (quit).
+const launch = () => chromium.launch({ channel: "chrome", handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+// The run's browser, started again if it went away (a crash, or quit by hand), so the run goes on.
+async function liveBrowser(): Promise<Browser> {
+  if (!running?.isConnected()) running = await launch();
+  return running;
+}
+// Stopped from outside (Ctrl-C, a kill, the run that started this job gone), the run takes its jobs, mocks, Vites and
+// browser with it rather than leave them running.
+const quit = (code: number) => () => {
+  for (const k of kids) k.kill();
+  const closed = running?.close() ?? Promise.resolve();
+  const late = new Promise<void>((done) => {
+    setTimeout(done, 3000);
+  });
+  void Promise.race([closed, late]).finally(() => process.exit(code));
+};
+process.on("SIGINT", quit(130));
+process.on("SIGTERM", quit(143));
+process.on("SIGHUP", quit(129));
+// A job hears its run go through the channel it was started with, which mustn't keep it alive once its passes are done.
+process.channel?.unref();
+process.on("disconnect", quit(1));
+// A run is background work, so it yields the processor to what you're doing; its jobs, mocks, Vites and browsers inherit
+// this.
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 // The mock's clock: each shot starts at the mock's start, t0 (POST /api/mock/clock, and the page's clock with it), so ages
 // read the same however long the run has gone. What a shot makes up is dated by it. Real time against a desk at --url.
 const clock = { t0: 0, from: 0 };
@@ -116,7 +146,8 @@ async function up(url: string, ms = 30_000): Promise<void> {
 }
 
 const node = (args: string[], env: Record<string, string>) => {
-  const kid = spawn(process.execPath, args, { cwd: root, env: { ...process.env, ...env }, stdio: "ignore" });
+  // The channel lets the mock end with the job that started it, however that ends (web/mock/server.ts).
+  const kid = spawn(process.execPath, args, { cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "ignore", "ipc"] });
   kids.push(kid);
   return kid;
 };
@@ -145,6 +176,20 @@ async function freshMock(): Promise<void> {
 }
 
 async function start(): Promise<string> {
+  // Something left on a port would answer for this run's mock or Vite, with another run's data.
+  for (const [at, env] of [
+    [`http://127.0.0.1:${MOCK}/health`, "SHOTS_MOCK_PORT"],
+    [`http://localhost:${VITE}/`, "SHOTS_VITE_PORT"],
+  ] as const)
+    if (
+      await fetch(at).then(
+        () => true,
+        () => false,
+      )
+    )
+      throw new Error(
+        `${at} already answers: another shots run, or one left over (lsof -i :${new URL(at).port}). Stop it, or move this run with ${env}`,
+      );
   await freshMock();
   // Its own deps cache per port, so the jobs' Vites never rewrite one another's.
   node(["node_modules/vite/bin/vite.js", "--config", "web/vite.config.ts", "--port", String(VITE), "--strictPort"], {
@@ -164,6 +209,7 @@ interface Shot {
   after?: (page: Page) => Promise<void>; // puts back what `go` changed in the mock
   writes?: true; // changes the desk's settings or state: only against the mock, never a real desk at --url
   sizes?: string[]; // only at these of SIZES; without it, at every size but the ones a shot must ask for
+  themed?: true; // picks its own theme, so it looks the same over the system's light or dark: shot in the light pass only
   held?: true; // shot with the pointer where `go` left it: a drag in progress
 }
 // The chat's asks, for every item or one (?item=).
@@ -899,7 +945,8 @@ const firstPassShot = (name: string, pass: FirstPass, viewport?: { width: number
 const SYNCING: FirstPass = { step: "sync", done: 4, total: 12, found: 63, line: "Getting your PRs from GitHub… 63 found so far" };
 const SORTING: FirstPass = { step: "sort", done: 40, total: 120, found: 120, line: "Sorting 120 PRs… 40 done" };
 const SHOTS: Shot[] = [
-  setupShot("setup", {}),
+  // No sidebar here: the traffic lights sit over the page itself.
+  { ...setupShot("setup", {}), sizes: ["wide", "mid", "min", "mac"] },
   setupShot("setup-github", { github: false }),
   setupShot("setup-picked", { github: false }, undefined, true),
   setupShot("setup-narrow", {}, { width: 390, height: 760 }),
@@ -2244,39 +2291,49 @@ const SHOTS: Shot[] = [
   {
     name: "review-verdict",
     sizes: ["wide"],
+    themed: true,
     go: async (page) => {
       const want = [
         ["look", "--red"],
         ["skim", "--amber"],
         ["skip", "--green"],
       ] as const;
-      for (const id of THEMES.map((t) => t.id)) {
-        await pickTheme(id)(page);
-        const seen: Record<string, string> = {};
-        for (const [verdict, token] of want) {
-          await unroute(page);
-          await reviewAs((v) => {
-            if (v.ai) v.ai.verdict = verdict;
-          })(page);
-          await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
-          await page.locator(`.rv-ref .rv-tag.v-${verdict}`).waitFor({ timeout: 15_000 });
-          const tag = await page.evaluate<{ color: string; token: string }>(`(() => {
+      const seen = new Map<string, string[]>();
+      for (const [verdict, token] of want) {
+        await unroute(page);
+        await reviewAs((v) => {
+          if (v.ai) v.ai.verdict = verdict;
+        })(page);
+        await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
+        await page.locator(`.rv-ref .rv-tag.v-${verdict}`).waitFor({ timeout: 15_000 });
+        // Each theme as web/src/theme.ts paints one, in place rather than a reload each; no transition between them.
+        const tags = await page.evaluate<[string, { color: string; token: string }][]>(`(() => {
+          const root = document.documentElement, still = document.createElement("style"), out = [];
+          still.textContent = "* { transition: none !important }";
+          document.head.append(still);
+          for (const id of ${JSON.stringify(THEMES.map((t) => t.id))}) {
+            root.dataset.theme = id;
             const probe = document.createElement("span");
             probe.style.color = "var(${token})";
             document.body.append(probe);
-            const token = getComputedStyle(probe).color;
+            out.push([id, { color: getComputedStyle(document.querySelector(".rv-ref .rv-tag")).backgroundColor, token: getComputedStyle(probe).color }]);
             probe.remove();
-            return { color: getComputedStyle(document.querySelector(".rv-ref .rv-tag")).backgroundColor, token };
-          })()`);
+          }
+          delete root.dataset.theme;
+          still.remove();
+          return out;
+        })()`);
+        for (const [id, tag] of tags) {
           if (tag.color !== tag.token) failures.push(`review-verdict: ${id}'s ${verdict} tag is ${tag.color}, not ${token}`);
-          seen[verdict] = tag.color;
+          seen.set(id, [...(seen.get(id) ?? []), tag.color]);
         }
-        if (new Set(Object.values(seen)).size !== 3) failures.push(`review-verdict: ${id}'s tags share a colour ${JSON.stringify(seen)}`);
       }
+      for (const [id, colors] of seen)
+        if (new Set(colors).size !== 3) failures.push(`review-verdict: ${id}'s tags share a colour ${JSON.stringify(colors)}`);
     },
     after: async (page) => {
       await unroute(page);
-      await systemTheme(page);
+      await fresh(page);
     },
   },
   // The top of a review stays short, so the diff starts high: the actions are the sidebar's and your comment's box the
@@ -6689,11 +6746,12 @@ const SHOTS: Shot[] = [
       await at("#/settings/notify")(page);
     },
   },
-  // Each theme picked on this device, over the system's light or dark: the queue, a row selected, a review, the chat, Merging
-  // and Settings. `--only theme-<id>` shoots one theme's.
+  // Each theme picked on this device: the queue, a row selected, a review, the chat, Merging and Settings. `--only theme-<id>`
+  // shoots one theme's.
   ...THEMES.map((t) => t.id).flatMap((id): Shot[] => [
     {
       name: `theme-${id}`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await page.locator(".queue [data-id]").nth(1).locator(".row-main").focus();
@@ -6702,6 +6760,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-review`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await review("acme/api#4127")(page);
@@ -6710,6 +6769,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-ask`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await review("me/notes-app#12")(page);
@@ -6721,6 +6781,7 @@ const SHOTS: Shot[] = [
     },
     {
       name: `theme-${id}-inflight`,
+      themed: true,
       go: async (page) => {
         await pickTheme(id)(page);
         await at("#/inflight")(page);
@@ -6731,6 +6792,7 @@ const SHOTS: Shot[] = [
     // Settings' controls in the theme's colours, on the Agent part: its select, the filled Connect, a switch on and one off.
     {
       name: `theme-${id}-settings`,
+      themed: true,
       go: async (page) => {
         await settingsAs((v) => {
           v.values["agent.coordinator_bypass"] = false;
@@ -6759,6 +6821,7 @@ const SHOTS: Shot[] = [
   // in Lupine's, and This device offering Omarchy with the theme it has on.
   {
     name: "theme-omarchy",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await page.locator(".queue [data-id]").nth(1).locator(".row-main").focus();
@@ -6767,6 +6830,7 @@ const SHOTS: Shot[] = [
   },
   {
     name: "theme-omarchy-review",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await review("acme/api#4127")(page);
@@ -6777,6 +6841,7 @@ const SHOTS: Shot[] = [
     // Omarchy switching while the window's open, as the event stream hands the window a switch: to Nord, which is the
     // desk's own, then to Lupine.
     name: "theme-omarchy-light",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       const switchTo = (o: OmarchyTheme) =>
@@ -6797,6 +6862,7 @@ const SHOTS: Shot[] = [
     // Omarchy switching from a dark theme to a light one with a review open: the diff's code takes the light colours at
     // once, as the sheet does, rather than at the window's next tick.
     name: "theme-omarchy-review-switch",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await review("acme/api#4127")(page);
@@ -6816,6 +6882,7 @@ const SHOTS: Shot[] = [
   },
   {
     name: "theme-omarchy-settings",
+    themed: true,
     go: async (page) => {
       await omarchyAs(HACKERMAN)(page);
       await at("#/settings/app")(page);
@@ -7769,8 +7836,9 @@ const SIZES: { name: string; width: number; height: number; mac: boolean; asked?
   { name: "wide", width: 1280, height: 820, mac: false },
   { name: "mid", width: 900, height: 700, mac: false },
   { name: "min", width: 780, height: 600, mac: false },
-  // What the owner sees: the desktop app on macOS, which pads for the traffic lights.
-  { name: "mac", width: 1280, height: 820, mac: true },
+  // What the owner sees: the desktop app on macOS, which pads for the traffic lights. Only for the shots that ask for it:
+  // elsewhere it's wide with the same sidebar.
+  { name: "mac", width: 1280, height: 820, mac: true, asked: true },
   // A big window: the list beside a review with room, the queue and Settings; only for the shots that ask for it.
   { name: "xl", width: 1440, height: 900, mac: false, asked: true },
 ];
@@ -7853,15 +7921,17 @@ const PASSES = (["light", "dark"] as const).flatMap((theme) =>
     name: `${theme}-${size.name}`,
     theme,
     size,
-    these: shots.filter((shot) => (shot.sizes ? shot.sizes.includes(size.name) : !size.asked)),
+    these: shots.filter((shot) => (shot.sizes ? shot.sizes.includes(size.name) : !size.asked) && !(shot.themed && theme === "dark")),
   })),
 );
+type Pass = (typeof PASSES)[number];
 const picked = arg("--pass")?.split(",");
 for (const p of picked ?? [])
   if (!PASSES.some((x) => x.name === p)) throw new Error(`--pass ${p}: no such pass; they are ${PASSES.map((x) => x.name).join(", ")}`);
 const passes = PASSES.filter((p) => p.these.length && (!picked || picked.includes(p.name)));
 const job = arg("--job");
-const asked = Number(arg("--jobs") ?? (real || picked ? 1 : 4));
+// Each job takes 2 to 3 GB: more than two can make the rest of the machine swap.
+const asked = Number(arg("--jobs") ?? (real || picked ? 1 : 2));
 if (!(asked >= 1)) throw new Error(`--jobs ${arg("--jobs")}: give a count, 1 or more`);
 if (real && asked > 1) throw new Error("--jobs runs a mock per job: drop it with --url");
 const jobs = Math.min(asked, passes.length);
@@ -7887,7 +7957,7 @@ async function fork(): Promise<void> {
         ["--disable-warning=ExperimentalWarning", path.join(root, "scripts/shots.ts"), ...flags, ...(i || !icons ? ["--no-icons"] : [])],
         {
           cwd: root,
-          stdio: "inherit",
+          stdio: ["inherit", "inherit", "inherit", "ipc"],
           env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i), SHOTS_T0: t0 },
         },
       );
@@ -7942,116 +8012,163 @@ if (job === undefined && failures.length) {
 }
 if (job === undefined) console.log("no problems found");
 
+// A pass's page: its size and theme, the macOS app's shell for mac, GitHub offline, the mock's clock, console errors as
+// failures; open on the Inbox.
+async function openPage(browser: Browser, url: string, { theme, size }: Pass): Promise<Page> {
+  const page = await browser.newPage({
+    viewport: { width: size.width, height: size.height },
+    colorScheme: theme,
+    deviceScaleFactor: 2,
+  });
+  // The macOS app's bridge (electron/preload.cjs) with only status() faked: App takes the shell's markers from it, and
+  // Settings → This device draws the app's rows. No theme, so the theme stays in localStorage as in a browser.
+  if (size.mac) {
+    await page.addInitScript(
+      `window.desktop = { platform: "darwin", version: "0.0.0", status: async () => window.__deskStatus ?? { hotkey: { accelerator: "Control+Alt+D", ok: true }, open_at_login: false, source: null } };`,
+    );
+    // The window's traffic lights as the app places them (electron/main.ts: 18,19), drawn only, so the shots show the row
+    // the owner sees beside the mark.
+    await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
+        const lights = document.createElement("div");
+        lights.setAttribute("aria-hidden", "true");
+        lights.style.cssText = "position:fixed;left:18px;top:19px;z-index:2147483647;display:flex;gap:8px;pointer-events:none";
+        for (const c of ["#ff5f57", "#febc2e", "#28c840"]) {
+          const d = document.createElement("span");
+          d.style.cssText = "width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 0.5px rgb(0 0 0 / 18%);background:" + c;
+          lights.append(d);
+        }
+        document.documentElement.append(lights);
+      });`);
+  }
+  await offline(page);
+  if (clock.t0) await page.clock.install({ time: clock.t0 });
+  // A review document's frame runs no script, so the stand-ins above, which Playwright puts in every frame, are refused there.
+  const docFrame = (m: string) => m.startsWith("Blocked script execution in") && m.includes("/api/docs/");
+  page.on("console", (m) => {
+    const from = m.location().url;
+    if (
+      m.type() === "error" &&
+      !from.startsWith("https://avatars.githubusercontent.com/") &&
+      !docFrame(m.text()) &&
+      ![...refusing].some((r) => from.includes(r))
+    )
+      failures.push(`${theme}/${size.name}: console error: ${m.text()}`);
+  });
+  await page.goto(`${url}/#/`);
+  await page.locator(READY).first().waitFor({ timeout: 15_000 });
+  return page;
+}
+
+// One shot: taken, saved, and the checks every shot gets; then `after` puts back what it changed.
+async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): Promise<void> {
+  await windBack(page);
+  await page.keyboard.press("Escape");
+  await shot.go(page);
+  if (!shot.held) await page.mouse.move(0, 0); // no hover state left over from a click
+  // The pictures on screen have loaded, or gone for good: none is a broken box.
+  const box = (await page.waitForFunction(AVATARS_DRAWN, undefined, { timeout: 3000 }).catch(() => null)) === null;
+  if (box) failures.push(`${file}: a person's picture on screen hasn't loaded`);
+  await page.screenshot({ path: path.join(out, file) });
+  files.push(file);
+  const sideways = await page.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+  if (sideways > 0) failures.push(`${file}: the page scrolls sideways by ${sideways}px`);
+  // The window names no key: a button's tooltip names its own.
+  const chips = await page.evaluate<number>(`[...document.querySelectorAll("kbd")].filter((k) => k.getClientRects().length).length`);
+  if (chips) failures.push(`${file}: ${chips} key chip(s) on screen`);
+  // The sidebar's words fit it (in a row, at 640px and below, it scrolls sideways inside itself instead), and so does the head.
+  const spill = await page.evaluate<number>(`(() => {
+      const side = document.querySelector(".side"), head = document.querySelector(".page-head");
+      const over = (el) => (el ? el.scrollWidth - el.clientWidth : 0);
+      const row = !side || getComputedStyle(side).flexDirection === "row";
+      const items = row ? [] : [side, ...side.querySelectorAll(".side-item, .side-name")];
+      return Math.max(over(head), ...items.map(over));
+    })()`);
+  if (spill > 0) failures.push(`${file}: the sidebar or the page head runs ${spill}px past its edge`);
+  // A table cuts a repo to 6 letters' room and a why to 10 at most: who it's from goes first (styles.css @container). A
+  // row beside a review cuts its last fact to 8, its dot included.
+  const squeezed = await page.evaluate<string[]>(`(() => {
+      const out = [];
+      const table = ".lines .line:not(.c-line, .lane-row, .blocked-row) ";
+      for (const [sel, n] of [[table + ".line-ref", 6], [table + ".line-note", 10], [".c-line .c-meta > :last-child", 8]])
+        for (const el of document.querySelectorAll(sel)) {
+          if (!el.getClientRects().length || el.scrollWidth <= el.clientWidth + 1) continue;
+          const room = document.createElement("span"), cs = getComputedStyle(el);
+          room.style.cssText = "position:absolute;visibility:hidden;width:" + n + "ch";
+          for (const k of ["fontFamily", "fontSize", "fontWeight", "fontVariantNumeric"]) room.style[k] = cs[k];
+          document.body.append(room);
+          if (el.getBoundingClientRect().width < room.getBoundingClientRect().width - 1) out.push(el.textContent);
+          room.remove();
+        }
+      return out;
+    })()`);
+  if (squeezed.length) failures.push(`${file}: a table cuts ${squeezed.map((t) => JSON.stringify(t)).join(", ")} to a few letters`);
+  const wraps = await page.evaluate<boolean>(`(() => {
+      const words = document.querySelector(".side-brand span"), r = document.createRange();
+      if (!words?.getClientRects().length) return false;
+      r.selectNodeContents(words);
+      return r.getClientRects().length > 1;
+    })()`);
+  if (wraps) failures.push(`${file}: the sidebar's "Inbox" wraps`);
+  // The macOS app's traffic lights (electron/main.ts: at 18,19) sit over no control.
+  if (size.mac) {
+    const under = await page.evaluate<string[]>(`[...document.querySelectorAll("a, button, input, select, textarea")]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.left < 80 && r.right > 12 && r.top < 38 && r.bottom > 12; })
+        .map((el) => el.textContent.trim() || el.className)`);
+    if (under.length) failures.push(`${file}: the traffic lights sit over ${under.join(", ")}`);
+  }
+  await shot.after?.(page);
+}
+
+// What stopped a shot, or null once it's done: its error's first line and the call it was waiting on, or the time it ran out.
+async function stopped(work: Promise<void>): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((done) => {
+    timer = setTimeout(() => {
+      done(`still going after ${SHOT_MS / 1000}s`);
+    }, SHOT_MS);
+  });
+  const failed = (e: unknown) => {
+    const lines = (e instanceof Error ? e.message : String(e)).split("\n");
+    return [lines[0], lines.find((l) => l.trim().startsWith("- "))?.trim()].filter(Boolean).join(" ");
+  };
+  const why = await Promise.race([work.then(() => null, failed), late]);
+  clearTimeout(timer);
+  return why;
+}
+
 async function shoot(): Promise<void> {
   const url = real ?? (await start());
   if (!real) clock.t0 = Number(field(await (await fetch(`http://127.0.0.1:${MOCK}/api/mock/clock`)).json(), "t0"));
-  const browser = await chromium.launch({ channel: "chrome" });
-  for (const [i, { name, theme, size, these }] of passes.entries()) {
+  for (const [i, pass] of passes.entries()) {
+    const { name, theme, size, these } = pass;
     if (!real && i) await freshMock();
     // A full run takes a while and says nothing until it ends: this line tells slow from stuck.
     console.log(`${name}: ${these.length} shots${job === undefined ? "" : ` in job ${job}`}, from ${new Date().toLocaleTimeString()}`);
-    const page = await browser.newPage({
-      viewport: { width: size.width, height: size.height },
-      colorScheme: theme,
-      deviceScaleFactor: 2,
-    });
-    // The macOS app's bridge (electron/preload.cjs) with only status() faked: App takes the shell's markers from it, and
-    // Settings → This device draws the app's rows. No theme, so the theme stays in localStorage as in a browser.
-    if (size.mac) {
-      await page.addInitScript(
-        `window.desktop = { platform: "darwin", version: "0.0.0", status: async () => window.__deskStatus ?? { hotkey: { accelerator: "Control+Alt+D", ok: true }, open_at_login: false, source: null } };`,
-      );
-      // The window's traffic lights as the app places them (electron/main.ts: 18,19), drawn only, so the shots show the row
-      // the owner sees beside the mark.
-      await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
-          const lights = document.createElement("div");
-          lights.setAttribute("aria-hidden", "true");
-          lights.style.cssText = "position:fixed;left:18px;top:19px;z-index:2147483647;display:flex;gap:8px;pointer-events:none";
-          for (const c of ["#ff5f57", "#febc2e", "#28c840"]) {
-            const d = document.createElement("span");
-            d.style.cssText = "width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 0.5px rgb(0 0 0 / 18%);background:" + c;
-            lights.append(d);
-          }
-          document.documentElement.append(lights);
-        });`);
-    }
-    await offline(page);
-    if (clock.t0) await page.clock.install({ time: clock.t0 });
-    // A review document's frame runs no script, so the stand-ins above, which Playwright puts in every frame, are refused there.
-    const docFrame = (m: string) => m.startsWith("Blocked script execution in") && m.includes("/api/docs/");
-    page.on("console", (m) => {
-      const from = m.location().url;
-      if (
-        m.type() === "error" &&
-        !from.startsWith("https://avatars.githubusercontent.com/") &&
-        !docFrame(m.text()) &&
-        ![...refusing].some((r) => from.includes(r))
-      )
-        failures.push(`${theme}/${size.name}: console error: ${m.text()}`);
-    });
-    await page.goto(`${url}/#/`);
-    await page.locator(READY).first().waitFor({ timeout: 15_000 });
+    let page = await openPage(await liveBrowser(), url, pass);
     for (const shot of these) {
-      await windBack(page);
-      await page.keyboard.press("Escape");
-      await shot.go(page);
-      if (!shot.held) await page.mouse.move(0, 0); // no hover state left over from a click
       const file = `${theme}-${size.name}-${shot.name}.png`;
-      // The pictures on screen have loaded, or gone for good: none is a broken box.
-      const box = (await page.waitForFunction(AVATARS_DRAWN, undefined, { timeout: 3000 }).catch(() => null)) === null;
-      if (box) failures.push(`${file}: a person's picture on screen hasn't loaded`);
-      await page.screenshot({ path: path.join(out, file) });
-      files.push(file);
-      const sideways = await page.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
-      if (sideways > 0) failures.push(`${file}: the page scrolls sideways by ${sideways}px`);
-      // The window names no key: a button's tooltip names its own.
-      const chips = await page.evaluate<number>(`[...document.querySelectorAll("kbd")].filter((k) => k.getClientRects().length).length`);
-      if (chips) failures.push(`${file}: ${chips} key chip(s) on screen`);
-      // The sidebar's words fit it (in a row, at 640px and below, it scrolls sideways inside itself instead), and so does the head.
-      const spill = await page.evaluate<number>(`(() => {
-          const side = document.querySelector(".side"), head = document.querySelector(".page-head");
-          const over = (el) => (el ? el.scrollWidth - el.clientWidth : 0);
-          const row = !side || getComputedStyle(side).flexDirection === "row";
-          const items = row ? [] : [side, ...side.querySelectorAll(".side-item, .side-name")];
-          return Math.max(over(head), ...items.map(over));
-        })()`);
-      if (spill > 0) failures.push(`${file}: the sidebar or the page head runs ${spill}px past its edge`);
-      // A table cuts a repo to 6 letters' room and a why to 10 at most: who it's from goes first (styles.css @container). A
-      // row beside a review cuts its last fact to 8, its dot included.
-      const squeezed = await page.evaluate<string[]>(`(() => {
-          const out = [];
-          const table = ".lines .line:not(.c-line, .lane-row, .blocked-row) ";
-          for (const [sel, n] of [[table + ".line-ref", 6], [table + ".line-note", 10], [".c-line .c-meta > :last-child", 8]])
-            for (const el of document.querySelectorAll(sel)) {
-              if (!el.getClientRects().length || el.scrollWidth <= el.clientWidth + 1) continue;
-              const room = document.createElement("span"), cs = getComputedStyle(el);
-              room.style.cssText = "position:absolute;visibility:hidden;width:" + n + "ch";
-              for (const k of ["fontFamily", "fontSize", "fontWeight", "fontVariantNumeric"]) room.style[k] = cs[k];
-              document.body.append(room);
-              if (el.getBoundingClientRect().width < room.getBoundingClientRect().width - 1) out.push(el.textContent);
-              room.remove();
-            }
-          return out;
-        })()`);
-      if (squeezed.length) failures.push(`${file}: a table cuts ${squeezed.map((t) => JSON.stringify(t)).join(", ")} to a few letters`);
-      const wraps = await page.evaluate<boolean>(`(() => {
-          const words = document.querySelector(".side-brand span"), r = document.createRange();
-          if (!words?.getClientRects().length) return false;
-          r.selectNodeContents(words);
-          return r.getClientRects().length > 1;
-        })()`);
-      if (wraps) failures.push(`${file}: the sidebar's "Inbox" wraps`);
-      // The macOS app's traffic lights (electron/main.ts: at 18,19) sit over no control.
-      if (size.mac) {
-        const under = await page.evaluate<string[]>(`[...document.querySelectorAll("a, button, input, select, textarea")]
-            .filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.left < 80 && r.right > 12 && r.top < 38 && r.bottom > 12; })
-            .map((el) => el.textContent.trim() || el.className)`);
-        if (under.length) failures.push(`${file}: the traffic lights sit over ${under.join(", ")}`);
-      }
-      await shot.after?.(page);
+      const why = await stopped(shootOne(page, shot, pass, file));
+      if (why === null) continue;
+      failures.push(`${file}: stopped: ${why}`);
+      // The picture is what it stopped on. What it left (routes, held requests, a button down, the mock's state) stays out of
+      // the next shot: closing the page ends whatever it still waits on, and the rest goes on from a fresh mock and page.
+      if (
+        !files.includes(file) &&
+        (await page.screenshot({ path: path.join(out, file) }).then(
+          () => true,
+          () => false,
+        ))
+      )
+        files.push(file);
+      held.length = 0;
+      unanswered.length = 0;
+      refusing.clear();
+      await page.close().catch(() => {});
+      if (!real) await freshMock();
+      page = await openPage(await liveBrowser(), url, pass);
     }
     await page.close();
   }
-  if (icons) files.push(...(await iconSheets(browser, url)));
-  await browser.close();
+  if (icons) files.push(...(await iconSheets(await liveBrowser(), url)));
+  await running?.close();
 }
