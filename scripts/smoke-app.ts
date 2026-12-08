@@ -155,8 +155,13 @@ try {
       .first()
       .waitFor({ timeout: 90_000 })
       .catch(() => null);
-    const queue = (await deskJson(`${deskUrl}/api/queue`)) as { sections: Record<string, { id: string; kind: string }[]> };
-    const prs = new Set(Object.values(queue.sections).flatMap((cards) => cards.filter((c) => c.kind === "pr").map((c) => c.id)));
+    const queue = (await deskJson(`${deskUrl}/api/queue`)) as {
+      sections: Record<string, { id: string; kind: string; project?: unknown }[]>;
+    };
+    // A project's row opens its design page, not a review.
+    const prs = new Set(
+      Object.values(queue.sections).flatMap((cards) => cards.filter((c) => c.kind === "pr" && !c.project).map((c) => c.id)),
+    );
     const shown = await page.evaluate<string[]>(`[...document.querySelectorAll(".queue [data-id]")].map((r) => r.dataset.id)`);
     const pr = shown.find((id) => prs.has(id));
     if (pr) {
