@@ -23,9 +23,11 @@ export function PeopleFilter({
 }) {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
+  const [top, setTop] = useState<{ key: FilterKey; login: string }[]>([]); // the picks when it opened, listed first
   const picks = parseFilter(filter).terms.flatMap((t) => (t.done && t.who && t.key !== "is" ? [{ key: t.key, who: t.who }] : []));
   const isYou = (who: string) => who === "you" || who === "me" || (!!me && who === me);
   const picked = (key: FilterKey, login: string) => picks.some((t) => t.key === key && (t.who === login || (login === me && isYou(t.who))));
+  const loginOf = (who: string) => (isYou(who) ? me : who);
 
   function toggle(key: FilterKey, login: string) {
     const next = picked(key, login)
@@ -57,9 +59,20 @@ export function PeopleFilter({
   const fits = (login: string) => !q || login.toLowerCase().includes(q) || (login === me && "you".includes(q));
   // You first, then everyone else as the desk lists them.
   const ordered = [...people.filter((p) => p.login === me), ...people.filter((p) => p.login !== me)];
+  // Who was picked when it opened comes first, there to unpick even with no rows on the page now; the rest stay put while you pick.
+  const list = (key: FilterKey, logins: string[]) => {
+    const first = [...new Set(top.flatMap((t) => (t.key === key && fits(t.login) ? [t.login] : [])))];
+    return [...first, ...logins.filter((l) => fits(l) && !first.includes(l))];
+  };
   const lists: Record<FilterKey, string[]> = {
-    author: ordered.flatMap((p) => (p.author && fits(p.login) ? [p.login] : [])),
-    involves: ordered.flatMap((p) => (fits(p.login) ? [p.login] : [])),
+    author: list(
+      "author",
+      ordered.flatMap((p) => (p.author ? [p.login] : [])),
+    ),
+    involves: list(
+      "involves",
+      ordered.map((p) => p.login),
+    ),
   };
 
   return (
@@ -73,6 +86,7 @@ export function PeopleFilter({
         onClick={() => {
           setOpen((o) => !o);
           setFind("");
+          setTop(picks.map((t) => ({ key: t.key, login: loginOf(t.who) })));
         }}
       >
         <svg className="si" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
