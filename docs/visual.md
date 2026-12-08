@@ -307,9 +307,10 @@ at the mock's start time (`POST /api/mock/clock`, and the page's clock with it),
 throughout. That start is a fixed moment, a Wednesday afternoon in the machine's time zone, so times of day read the
 same from run to run too. A shot waits on the page, never on the clock. After each step it waits for the page to come to
 rest: no request to the desk unanswered, no timer due within a second and no animation shorter than a second still
-running. Scrolls are instant, and the picture is the first of two captures in a row that match. Endless motion (a
-spinner, a loading line's breathing) is held at its start for it. A shot that needs one of the app's longer timers to
-pass (a bubble's fade, "Saved" giving way) moves the page's clock forward.
+running. A page not at rest after 2 seconds fails the shot, naming what it still waits on, so no shot turns slow
+without saying so. Scrolls are instant, and the picture is the first of two captures in a row that match. Endless
+motion (a spinner, a loading line's breathing) is held at its start for it. A shot that needs one of the app's longer
+timers to pass (a bubble's fade, "Saved" giving way) moves the page's clock forward.
 
 So a run with no change to the app shoots the same pictures as the run before. Each run moves the pictures it's about to
 replace to `.shots/last/`, and `changes.html` lists the ones that changed, most pixels first: before, after, and what

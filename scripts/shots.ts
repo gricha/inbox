@@ -378,20 +378,26 @@ const INSTANT = `(() => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", css);
   else css();
 })()`;
-// A timer due within a second, or motion that ends within one. Longer motion is a timer drawn in CSS (a bubble's fade),
+// Timers due within a second, and motion that ends within one. Longer motion is a timer drawn in CSS (a bubble's fade),
 // not one to wait for, and endless motion is held for the picture.
-const RESTLESS = `window.__soon?.size > 0 || document.getAnimations().some((a) => {
-  const t = a.effect?.getComputedTiming();
-  return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
-})`;
+const RESTLESS = `[
+  ...(window.__soon?.size ? [window.__soon.size + " timer(s) due within 1s"] : []),
+  ...document.getAnimations().filter((a) => {
+    const t = a.effect?.getComputedTiming();
+    return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
+  }).map((a) => "the " + (a.animationName ?? a.transitionProperty ?? "scripted") + " animation"),
+]`;
 // The page at rest: nothing it asked the desk still out, but what a shot keeps back on purpose, no timer due within a
-// second and nothing moving, twice a frame apart. Past 2s it goes on as it is.
+// second and nothing moving, twice a frame apart. Past 2s it's a failure, so no shot gets slow without saying so.
 async function settle(page: Page): Promise<void> {
   const end = Date.now() + 2000;
-  for (let calm = 0; calm < 2 && Date.now() < end;) {
+  for (let calm = 0; calm < 2;) {
     await page.waitForTimeout(16);
-    const busy = [...asking].some((r) => !heldBack.has(r)) || (await page.evaluate<boolean>(RESTLESS));
-    calm = busy ? 0 : calm + 1;
+    const asked = [...asking].filter((r) => !heldBack.has(r)).map((r) => `${r.method()} ${new URL(r.url()).pathname}`);
+    const busy = [...asked, ...(await page.evaluate<string[]>(RESTLESS))];
+    if (busy.length && Date.now() > end)
+      throw new Error(`not at rest after 2s: ${busy.join(", ")} (a request kept out on purpose goes through stall or hold)`);
+    calm = busy.length ? 0 : calm + 1;
   }
 }
 const stall = (route: Route) => {
