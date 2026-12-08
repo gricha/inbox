@@ -7088,6 +7088,13 @@ fieldset.au-field > legend {
   }
 }
 
+/* All of it fits the window: the whole sidebar sticks under the page's head, not just the steps. */
+.rv-side.rv-side-fits {
+  position: sticky;
+  top: 60px;
+  align-self: start;
+}
+
 /* The toggle's row, only over the diff, where the toggle is. */
 .rv-side-top {
   display: none;
