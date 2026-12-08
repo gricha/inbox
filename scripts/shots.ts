@@ -85,6 +85,9 @@ os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 // The mock's clock: each shot starts at the mock's start, t0 (POST /api/mock/clock, and the page's clock with it), so ages
 // read the same however long the run has gone. What a shot makes up is dated by it. Real time against a desk at --url.
 const clock = { t0: 0, from: 0 };
+// Every mock starts at the same moment, a Wednesday afternoon in the machine's time zone, so the times of day and
+// weekdays on screen read the same from run to run.
+const START = String(new Date(2026, 2, 4, 15, 30).getTime());
 const mockNow = () => (clock.t0 ? clock.t0 + Date.now() - clock.from : Date.now());
 const windBack = async (page: Page) => {
   if (!clock.t0) return;
@@ -162,7 +165,7 @@ const node = (args: string[], env: Record<string, string>) => {
   kids.push(kid);
   return kid;
 };
-// A fresh mock for each pass, all at the run's one start, so what one pass's shots leave in it never reaches the next and
+// A fresh mock for each pass, all at START, so what one pass's shots leave in it never reaches the next and
 // a pass shoots the same in any job. An AI review that never finishes during the run, so every theme and size shows it
 // being written; no sync on a timer.
 let mock: ChildProcess | undefined;
@@ -181,7 +184,7 @@ async function freshMock(): Promise<void> {
     MOCK_PORT: String(MOCK),
     MOCK_AI_MS: "3600000",
     MOCK_NO_POLL: "1",
-    MOCK_T0: clock.t0 ? String(clock.t0) : (process.env.SHOTS_T0 ?? ""),
+    MOCK_T0: clock.t0 ? String(clock.t0) : START,
   });
   await up(`http://127.0.0.1:${MOCK}/health`);
 }
@@ -349,6 +352,25 @@ const release = (glob: string) => async (page: Page) => {
 };
 // A write the desk (here never) answers, to see what the page draws meanwhile; `drop` throws it away, never to reach the mock.
 const unanswered: Route[] = [];
+// The page's fetches from the desk that haven't come back yet, for settle(): not the event stream, which never ends, nor
+// scripts and pictures.
+const asking = new Set<Sent>();
+// Motion past a second is a timer drawn in CSS (a bubble's fade), not one to wait for; endless motion is held for the picture.
+const MOVING = `document.getAnimations().some((a) => {
+  const t = a.effect?.getComputedTiming();
+  return a.playState === "running" && t && t.iterations !== Infinity && Number(t.activeDuration) <= 1000;
+})`;
+// The page at rest: nothing it asked the desk still out, but what a shot holds back on purpose, and nothing moving, twice
+// a frame apart. A shot that keeps a request out by a route of its own waits the whole 2s.
+async function settle(page: Page): Promise<void> {
+  const kept = new Set([...held, ...unanswered].map((r) => r.request()));
+  const end = Date.now() + 2000;
+  for (let calm = 0; calm < 2 && Date.now() < end;) {
+    await page.waitForTimeout(16);
+    const busy = [...asking].some((r) => !kept.has(r)) || (await page.evaluate<boolean>(MOVING));
+    calm = busy ? 0 : calm + 1;
+  }
+}
 const stall = (route: Route) => {
   unanswered.push(route);
 };
@@ -486,6 +508,11 @@ const linesInChat = async (page: Page) => {
   await page.locator(".rv-inline").waitFor();
   await page.locator(".rv-inline button", { hasText: "Ask your agent" }).click();
   await page.locator(".chat-input").waitFor();
+  // The chat narrows the diff, which wraps again and leaves it scrolled wherever the timing did: the range back in the middle.
+  await settle(page);
+  await planLine(page, 21).evaluate((el: { scrollIntoView: (o: { block: "center" }) => void }) => {
+    el.scrollIntoView({ block: "center" });
+  });
 };
 const LINES = { path: "src/planner/plan.ts", line: 23, side: "new", start: { line: 20, side: "new" } };
 // A Settings view: the head is its way back to Settings' part `part`, named so, the view names itself, and the column is
@@ -1557,7 +1584,7 @@ const SHOTS: Shot[] = [
     // What you send shows at once, before the desk answers (it never does here), as your turn, sending.
     name: "session-send-shows",
     go: async (page) => {
-      await page.route("**/message", () => {});
+      await page.route("**/message", stall);
       await at("#/session/session%3Ac47b9e12-3a6d-4f0e-b8d2-7e1a5c9f0b63")(page);
       const text = "By area, and put the export API first.";
       await page.locator(".ses-compose textarea").fill(text);
@@ -1895,7 +1922,7 @@ const SHOTS: Shot[] = [
       await queueAs((q) => {
         q.notes.urgent.unshift({
           id: "stuck-merging",
-          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          at: new Date(mockNow() - 2 * 3_600_000).toISOString(),
           text: "Merging is stuck: your agent can't run (3 PRs waiting)",
           remind_at: null,
           reminded_at: null,
@@ -2495,7 +2522,7 @@ const SHOTS: Shot[] = [
     go: async (page) => {
       type Edge = { left: number; top: number; bottom: number };
       const mod = process.platform === "darwin" ? "Meta" : "Control";
-      await page.route("**/comment", () => {}); // GitHub never answers here, so the mock's PR stays as it was
+      await page.route("**/comment", stall); // GitHub never answers here, so the mock's PR stays as it was
       await review("acme/api#4127")(page);
       await talk(page);
       const box = page.locator(".rv-comment-input");
@@ -3091,7 +3118,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#4127") return;
         v.card.handed_back = {
           reason: "getsentry CI needs a collaborator's 'Trigger: getsentry tests' label on a bot's PR",
-          at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+          at: new Date(mockNow() - 2 * 3_600_000).toISOString(),
         };
       })(page);
       await at(`#/review/${encodeURIComponent("acme/api#4127")}`)(page);
@@ -3314,7 +3341,7 @@ const SHOTS: Shot[] = [
           if (c.id === "acme/api#3051")
             Object.assign(c, {
               cta: "reviewers",
-              handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+              handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
               group: "back",
               why: "nobody's asked to review it: add reviewers",
             });
@@ -3336,7 +3363,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#3051") return;
         Object.assign(v.card, {
           cta: "reviewers",
-          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
           why: "nobody's asked to review it: add reviewers",
         });
         delete v.card.hands_off;
@@ -3367,7 +3394,7 @@ const SHOTS: Shot[] = [
         if (v.card.id !== "acme/api#3051") return;
         Object.assign(v.card, {
           cta: "reviewers",
-          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+          handed_back: { reason: "nobody's asked to review it: add reviewers", at: new Date(mockNow() - 3 * 3_600_000).toISOString() },
           why: "nobody's asked to review it: add reviewers",
           review: "none",
           hands_off: true,
@@ -3416,7 +3443,7 @@ const SHOTS: Shot[] = [
   {
     name: "review-ready-sent",
     go: async (page) => {
-      await page.route("**/ready", () => {});
+      await page.route("**/ready", stall);
       await review("acme/web#2303", ['.rv-actions button:has-text("Ready for review")'])(page);
       await page.waitForTimeout(300);
     },
@@ -4284,7 +4311,8 @@ const SHOTS: Shot[] = [
     name: "handoff-sent",
     go: async (page) => {
       await page.route("**/api/act", async (route) => {
-        if (field(route.request().postDataJSON(), "action") !== "inflight") await route.continue();
+        if (field(route.request().postDataJSON(), "action") === "inflight") stall(route);
+        else await route.continue();
       });
       await review("acme/worker#875")(page);
       await page.getByRole("button", { name: "Hand off for merge" }).click();
@@ -4369,7 +4397,7 @@ const SHOTS: Shot[] = [
     // A click picks the agent's answer: the page stays and says so while it's sent. Held, so the mock's question waits for the next size.
     name: "inquiry-answered",
     go: async (page) => {
-      await page.route("**/api/inquiries/*/answer", () => {});
+      await page.route("**/api/inquiries/*/answer", stall);
       await at("#/inquiry/q1c0ffee")(page);
       await page.locator(".inquiry .inq-option").first().click();
       await page.locator(".inq-answered").waitFor();
@@ -5288,7 +5316,7 @@ const SHOTS: Shot[] = [
   {
     name: "draft-cta-sent",
     go: async (page) => {
-      await page.route("**/ready", () => {});
+      await page.route("**/ready", stall);
       await at("#/")(page);
       await page.locator('.line[data-id="acme/web#2303"] .line-cta').click();
       await page.waitForTimeout(500); // past the row's fade and fold
@@ -7456,7 +7484,7 @@ const SHOTS: Shot[] = [
         if (said[0] !== "inbox://question/q1c0ffee" || said[1] !== "Copied the link to your agent's question")
           failures.push(`row-menu-question: Copy link copied and said ${JSON.stringify(said)}`);
       }
-      await page.route("**/api/inquiries/*/answer", () => {});
+      await page.route("**/api/inquiries/*/answer", stall);
       const rows = () => page.locator(".queue .line.inq").count();
       const before = await rows();
       if (await pick("Dismiss")) {
@@ -7515,7 +7543,8 @@ const SHOTS: Shot[] = [
     name: "row-done-next",
     go: async (page) => {
       await page.route("**/api/act", async (route) => {
-        if (field(route.request().postDataJSON(), "action") !== "done") await route.continue();
+        if (field(route.request().postDataJSON(), "action") === "done") stall(route);
+        else await route.continue();
       });
       await at("#/")(page);
       const row = ".queue .line:not(.inq, .session, .memo) >> nth=1";
@@ -7625,7 +7654,7 @@ const SHOTS: Shot[] = [
       const id = "acme/api#4127";
       await openNext(page, true);
       const next = rowAfter(await rowIds(page), id);
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       const hash = await page.evaluate<string>("location.hash");
       if (!next || hash !== `#/review/${encodeURIComponent(next)}`)
@@ -7756,7 +7785,7 @@ const SHOTS: Shot[] = [
         if (isRecord(v)) Object.assign(v, { approve: { ok: true, reason: null, keeps: true } });
         await route.fulfill({ response: res, json: v });
       });
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       await page.waitForTimeout(300);
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
@@ -7806,7 +7835,7 @@ const SHOTS: Shot[] = [
     name: "review-approve",
     go: async (page) => {
       const id = "acme/api#4127";
-      await page.route("**/approve", () => {});
+      await page.route("**/approve", stall);
       await review(id, ['.rv-actions button:has-text("Approve")'])(page);
       await page.waitForTimeout(400); // past its row's fade and fold beside it
       const hash = decodeURIComponent(await page.evaluate<string>("location.hash"));
@@ -7958,8 +7987,6 @@ async function fork(): Promise<void> {
     least.n += p.these.length;
   }
   for (const [i, b] of buckets.entries()) console.log(`job ${i}: ${b.passes.join(", ")} (${b.n} shots)`);
-  // One start for every job's mock, so a time of day on screen reads the same in each, as in one process.
-  const t0 = process.env.SHOTS_T0 ?? String(Date.now());
   const ended = await Promise.all(
     buckets.map((b, i) => {
       const flags = ["--job", String(i), "--pass", b.passes.join(","), "--out", out, ...(only ? ["--only", only.join(",")] : [])];
@@ -7969,7 +7996,7 @@ async function fork(): Promise<void> {
         {
           cwd: root,
           stdio: ["inherit", "inherit", "inherit", "ipc"],
-          env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i), SHOTS_T0: t0 },
+          env: { ...process.env, SHOTS_MOCK_PORT: String(MOCK + i), SHOTS_VITE_PORT: String(VITE + i) },
         },
       );
       kids.push(child);
@@ -7999,21 +8026,117 @@ async function fork(): Promise<void> {
   files.sort((a, b) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size));
 }
 
+// The latest picture of each shot before this run, to say what changed: last/, and where each changed, diff/. A run that
+// shot nothing leaves them as they were.
+const last = path.join(out, "last");
+const diffs = path.join(out, "diff");
+function keepLast(): void {
+  const whole = !only && !picked;
+  const shooting = new Set(passes.flatMap((p) => p.these.map((s) => `${p.name}-${s.name}.png`)));
+  fs.rmSync(diffs, { recursive: true, force: true });
+  fs.rmSync(path.join(out, "changes.html"), { force: true });
+  fs.mkdirSync(last, { recursive: true });
+  for (const f of fs.readdirSync(out)) {
+    if (f === "last") continue;
+    if (f.endsWith(".png") && (whole || shooting.has(f) || (icons && f.startsWith("icons-"))))
+      fs.renameSync(path.join(out, f), path.join(last, f));
+    else if (whole) fs.rmSync(path.join(out, f), { recursive: true, force: true });
+  }
+}
+// Each picture that isn't the same as the run before's, by how many of its pixels differ (-1: new), with its diff/ picture:
+// the new one faded, what changed in magenta.
+const DIFF = `async (before, after) => {
+  const load = async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    return img;
+  };
+  const [a, b] = await Promise.all([load(before), load(after)]);
+  const c = new OffscreenCanvas(b.width, b.height).getContext("2d", { willReadFrequently: true });
+  const pixels = (img) => {
+    c.clearRect(0, 0, b.width, b.height);
+    c.drawImage(img, 0, 0);
+    return c.getImageData(0, 0, b.width, b.height);
+  };
+  const was = pixels(a).data, now = pixels(b);
+  let n = 0;
+  for (let i = 0; i < was.length; i += 4) {
+    const same = a.width === b.width && a.height === b.height && was[i] === now.data[i] && was[i + 1] === now.data[i + 1] && was[i + 2] === now.data[i + 2] && was[i + 3] === now.data[i + 3];
+    if (!same) n++;
+    const d = now.data;
+    if (same) for (let k = 0; k < 3; k++) d[i + k] = 255 - (255 - d[i + k]) / 4;
+    else [d[i], d[i + 1], d[i + 2], d[i + 3]] = [255, 0, 255, 255];
+  }
+  c.putImageData(now, 0, 0);
+  const bytes = new Uint8Array(await (await c.canvas.convertToBlob()).arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { n, mask: btoa(s) };
+}`;
+interface Change {
+  file: string;
+  pixels: number;
+}
+async function compare(): Promise<Change[]> {
+  const same = (f: string) =>
+    fs.existsSync(path.join(last, f)) && fs.readFileSync(path.join(last, f)).equals(fs.readFileSync(path.join(out, f)));
+  const todo = files.filter((f) => !same(f));
+  const changes: Change[] = todo.filter((f) => !fs.existsSync(path.join(last, f))).map((file) => ({ file, pixels: -1 }));
+  const differ = todo.filter((f) => fs.existsSync(path.join(last, f)));
+  if (!differ.length) return changes;
+  fs.mkdirSync(diffs, { recursive: true });
+  const chrome = await liveBrowser();
+  // Pages on a made-up origin that serves --out, so the pictures can be read back from a canvas.
+  const site = "http://shots.invalid/";
+  await Promise.all(
+    Array.from({ length: Math.min(jobs, differ.length) }, async () => {
+      const page = await chrome.newPage();
+      await page.route(`${site}**`, (route) => {
+        const file = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
+        return file ? route.fulfill({ path: path.join(out, file) }) : route.fulfill({ body: "" });
+      });
+      await page.goto(site);
+      for (let f = differ.shift(); f; f = differ.shift()) {
+        const seen = await page.evaluate<{ n: number; mask: string }>(`(${DIFF})("last/${f}", "${f}")`);
+        fs.writeFileSync(path.join(diffs, f), Buffer.from(seen.mask, "base64"));
+        changes.push({ file: f, pixels: seen.n });
+      }
+    }),
+  );
+  await chrome.close();
+  return changes.sort((a, b) => b.pixels - a.pixels);
+}
+function changesPage(changes: Change[]): string {
+  const rows = changes.map(({ file, pixels }) => {
+    const pics =
+      pixels < 0
+        ? [`<img src="${file}" loading="lazy">`]
+        : [`last/${file}`, file, `diff/${file}`].map((src) => `<img src="${src}" loading="lazy">`);
+    return `<section><h2>${file} <small>${pixels < 0 ? "new" : `${pixels} pixels`}</small></h2><div>${pics.join("")}</div></section>`;
+  });
+  return `<!doctype html><meta charset="utf-8"><title>Inbox shots: what changed</title><style>body{font:13px system-ui;margin:24px}h2{font-size:13px;margin:24px 0 8px}small{color:#666;font-weight:400}div{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}img{width:100%;border:1px solid #ccc}</style><p>Before, after, and what changed in magenta.</p>${rows.join("\n")}`;
+}
+
 const files: string[] = [];
 try {
   if (job === undefined) installChromium();
-  if (!only && !picked) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
+  if (job === undefined) keepLast();
   if (jobs > 1) await fork();
   else await shoot();
   if (job !== undefined) fs.writeFileSync(path.join(out, `.pass-${job}.json`), JSON.stringify({ files, failures }));
   else {
+    const changes = await compare();
+    if (changes.length) fs.writeFileSync(path.join(out, "changes.html"), changesPage(changes));
+    const head = changes.length ? `<p><a href="changes.html">${changes.length} changed since the last run</a></p>` : "";
     const sheet = files.map((f) => `<figure><img src="${f}" loading="lazy"><figcaption>${f}</figcaption></figure>`).join("\n");
     fs.writeFileSync(
       path.join(out, "index.html"),
-      `<!doctype html><meta charset="utf-8"><title>Inbox shots</title><style>body{font:13px system-ui;margin:24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:24px}img{width:100%;border:1px solid #ccc}figure{margin:0}</style>${sheet}`,
+      `<!doctype html><meta charset="utf-8"><title>Inbox shots</title><style>body{font:13px system-ui;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:24px}img{width:100%;border:1px solid #ccc}figure{margin:0}</style>${head}<main>${sheet}</main>`,
     );
     console.log(`${files.length} shots in ${out} (open index.html)`);
+    console.log(changes.length ? `${changes.length} changed since the last run (open changes.html)` : "none changed since the last run");
   }
 } finally {
   for (const k of kids) k.kill();
@@ -8052,6 +8175,19 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
         document.documentElement.append(lights);
       });`);
   }
+  asking.clear();
+  page.on("request", (r) => {
+    if (r.resourceType() === "fetch" || r.resourceType() === "xhr") asking.add(r);
+  });
+  // A new document (a load or reload, not a hash change): what the old one asked never reports its end.
+  let shown = "";
+  page.on("framenavigated", (f) => {
+    if (f !== page.mainFrame()) return;
+    if (f.url() === shown || f.url().split("#")[0] !== shown.split("#")[0]) asking.clear();
+    shown = f.url();
+  });
+  page.on("requestfinished", (r) => asking.delete(r));
+  page.on("requestfailed", (r) => asking.delete(r));
   await offline(page);
   if (clock.t0) await page.clock.install({ time: clock.t0 });
   // A review document's frame runs no script, so the stand-ins above, which Playwright puts in every frame, are refused there.
@@ -8073,6 +8209,7 @@ async function openPage(browser: Browser, url: string, { theme, size }: Pass): P
 
 // One shot: taken, saved, and the checks every shot gets; then `after` puts back what it changed.
 async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): Promise<void> {
+  asking.clear(); // what an earlier shot left unanswered for good never comes back
   await windBack(page);
   await page.keyboard.press("Escape");
   await shot.go(page);
@@ -8080,7 +8217,12 @@ async function shootOne(page: Page, shot: Shot, { size }: Pass, file: string): P
   // The pictures on screen have loaded, or gone for good: none is a broken box.
   const box = (await page.waitForFunction(AVATARS_DRAWN, undefined, { timeout: 3000 }).catch(() => null)) === null;
   if (box) failures.push(`${file}: a person's picture on screen hasn't loaded`);
+  await settle(page);
+  // Endless motion (a spinner, a loading line's breathing) held at its start, so the picture doesn't depend on the moment.
+  const endless = "document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity)";
+  await page.evaluate(`${endless}.forEach((a) => { a.pause(); a.currentTime = 0; })`);
   await page.screenshot({ path: path.join(out, file) });
+  await page.evaluate(`${endless}.forEach((a) => a.play())`);
   files.push(file);
   const sideways = await page.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
   if (sideways > 0) failures.push(`${file}: the page scrolls sideways by ${sideways}px`);
