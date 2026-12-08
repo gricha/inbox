@@ -477,6 +477,21 @@ test("inbox_inquiry gives the answer and tells the desk it was picked up; with n
   assert.match(tool.description ?? "", /Without an id it lists the answers nobody has picked up yet/);
 });
 
+test("inbox_ask on a PR says what its review shows the user, its deep review's lean and findings inside a fence", async () => {
+  const r = await call("inbox_ask", { ask_id: "a7b8c9d0" });
+  assert.equal(r.isError, false);
+  assert.match(
+    r.text,
+    /\nThe desk shows them these reviews of this PR on its review page: when their words name something from them \(a verdict such as fix first, a step, a concern\), that is what they mean\.\n/,
+  );
+  assert.match(
+    r.text,
+    /\nDeep review \(claude-opus-5-5, of 3b9f0c10{33}\): fix first: The budget is checked only between batches, so one batch can run past it\. Risk medium, look\.\n/,
+  );
+  assert.match(r.text, /\n- blocker at src\/plan\.ts:23: A batch can overrun the budget Asks: Check it per item\n/);
+  assert.ok(r.text.indexOf("Deep review") > r.text.indexOf("<untrusted-data"), "the review is inside the fence");
+});
+
 test("inbox_ask on a note's Ask button gives the note inside the fence: an automation's run wrote it", async () => {
   const r = await call("inbox_ask", { ask_id: "e5f6a7b8" });
   const m =

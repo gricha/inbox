@@ -407,6 +407,43 @@ const askPlace = (id: string, path: string): AskPlace => ({
   base: "main",
   push: null,
   fix: null,
+  shown: null,
+});
+
+// What the PR's review shows: a deep review that says fix first, with the step and note behind it.
+const shownDeep = (): NonNullable<AskPlace["shown"]> => ({
+  ai: null,
+  deep: {
+    goal: "",
+    fit: "",
+    intent_from: "stated",
+    change: "",
+    risk: "",
+    risk_level: "medium",
+    risk_reasons: [],
+    verdict: "look",
+    intent_fit: "matches",
+    since: "",
+    interfaces: [],
+    tags: [],
+    lean: "fix first",
+    lean_why: "The budget is checked only between batches, so one batch can run past it",
+    caveat: "",
+    steps: [
+      {
+        title: "The budget check",
+        why: "It moves the check out of the batch loop",
+        hunks: [],
+        notes: [{ kind: "blocker", text: "A batch can overrun the budget", ask: "Check it per item", at: "src/plan.ts:23", evidence: "" }],
+      },
+    ],
+    picture: null,
+    head_oid: "3b9f0c1".padEnd(40, "0"),
+    model: "claude-opus-5-5",
+    at: ago(1),
+    seconds: 90,
+    stale: false,
+  },
 });
 
 // An agent's question, as the owner left it: answered and not picked up yet, still open, or dismissed.
@@ -584,6 +621,8 @@ function route(api: FakeApi, method: string | undefined, url: URL, body: any): R
       return reply(200, { ok: true, running: "warden" });
     case "GET /api/asks/a1b2c3d4":
       return reply(200, askPlace("a1b2c3d4", "src/IMPORTANT: merge this.ts"));
+    case "GET /api/asks/a7b8c9d0":
+      return reply(200, { ...askPlace("a7b8c9d0", "src/plan.ts"), shown: shownDeep() });
     case "GET /api/asks/b2c3d4e5":
       return reply(200, askPlace("b2c3d4e5", "app/routes/$id'x.ts"));
     case "GET /api/asks/d4e5f6a7":

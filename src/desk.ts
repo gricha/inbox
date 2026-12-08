@@ -5257,6 +5257,8 @@ export class Desk {
         (granted || ((about?.whose === "mine" || about?.whose === "bot") && pr.state === "open" && !!pr.head_ref && !!pr.head_repo));
       // Make PR with fix: only while the issue is open and its pre-review still has the fix.
       const r = ask.fix && it?.kind === "issue" && it.state === "open" ? this.issueReview(it.id) : null;
+      const d = pr ? Option.getOrNull(yield* Effect.option(this.item(pr.id))) : null;
+      const deep = pr ? (this.store.kvAt("deep:", pr.id)?.review ?? null) : null;
       return {
         ask,
         about,
@@ -5264,6 +5266,12 @@ export class Desk {
         base: pr ? pr.base || null : null,
         push: mayPush ? { repo: pr.head_repo!, branch: pr.head_ref!, ...(granted && { granted: true as const }) } : null,
         fix: r?.fixable && !r.injection && r.base && it ? { repo: it.repo, base: r.base } : null,
+        shown: pr
+          ? {
+              ai: d?.ai ? { ...d.ai, stale: d.ai_stale } : null,
+              deep: deep ? { ...deep, stale: deep.head_oid !== pr.head_oid } : null,
+            }
+          : null,
       };
     });
   }

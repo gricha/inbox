@@ -16,6 +16,7 @@ import { fakeAgent } from "./helpers/fake-agent.ts";
 import { posix } from "./helpers/platform.ts";
 import { run } from "./helpers/run.ts";
 import { until } from "./helpers/wait.ts";
+import { stubAgents } from "./helpers/coordinator.ts";
 
 const ID = "acme/api#1";
 const ANSWER = {
@@ -151,6 +152,10 @@ test("a deep review answers at once, runs on in the PR's checkout, and keeps wha
   );
   assert.equal((await run(t.desk.reviewView(ID))).generating, false, "a review of this commit isn't run again");
   assert.ok(t.removed(), "its checkout is removed once it's done");
+  stubAgents(t.desk, () => {});
+  const ask = await run(t.desk.ask({ text: "is fix first right here?", item_id: ID }));
+  const shown = (await run(t.desk.askPlace(ask.id))).shown;
+  assert.deepEqual([shown?.deep?.lean, shown?.deep?.stale], ["fix first", false], "an ask about it carries what its review shows");
 });
 
 test(

@@ -1615,6 +1615,8 @@ export interface AskPlace {
   // Only your own open PR's branch, or an adoptable() bot's, in Merging or not, or someone else's same-repo one you allowed pushes to; else null.
   push: { repo: string; branch: string; granted?: true } | null;
   fix: { repo: string; base: string } | null; // Make PR with fix on an open issue: a new branch off base and a draft PR in repo; else null
+  // What the PR's review page in the desk shows you, so "this" in your words can be read: its AI and deep reviews, if any.
+  shown: { ai: (AiReview & { stale: boolean }) | null; deep: (DeepReview & { stale: boolean }) | null } | null;
 }
 
 // The note an Ask button was pressed on, kept with the ask (the note itself is done): untrusted, an automation's run wrote it.

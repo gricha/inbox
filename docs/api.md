@@ -685,6 +685,9 @@ interface AskPlace {
   base: string | null; // removed lines are numbered there
   push: { repo: string; branch: string; granted?: true } | null; // your own open PR, or someone else's you allowed pushes to (granted)
   fix: { repo: string; base: string } | null; // Make PR with fix: a new branch off base and a draft PR in repo
+  // A PR's AI and deep reviews as its review page shows them (each with `stale`), so "fix first" in your words can be read;
+  // inbox_ask gives them fenced, as data. null on anything but a PR.
+  shown: { ai: (AiReview & { stale: boolean }) | null; deep: (DeepReview & { stale: boolean }) | null } | null;
 }
 
 interface StackRef {
