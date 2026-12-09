@@ -416,6 +416,8 @@ const laneOwned = (e: Entry) => e.inflight && e.status === "active";
 
 // The queue's sections, most urgent first: a project's row is its PR in the first.
 const ROW_RANK = ["now", "today", "blocked", "later", "fyi"] as const;
+// What a project's row (Desk.act on its link) does to every PR it stands for.
+const PROJECT_ACTIONS = ["done", "snooze", "mute", "urgent", "standard", "fyi"] as const;
 
 // Whom a row says it's by: you, the person a bot opened it for, or its author.
 const byOf = (e: Entry): string => {
@@ -3951,8 +3953,9 @@ export class Desk {
     });
   }
 
-  // A project's row, by its link: done, snooze and mute take every PR it stands for off your queue, as one action that
-  // one undo takes back. A PR's own action, as from its review, is its own, and another of its PRs stands for it then.
+  // A project's row, by its link: done, snooze and mute take every PR it stands for off your queue, and a move puts them
+  // all in that section, so the row stays there whichever of them stands for it; as one action that one undo takes back.
+  // A PR's own action, as from its review, is its own, and another of its PRs stands for the project then.
   private projectAct(
     ref: string,
     action: Action,
@@ -3960,8 +3963,11 @@ export class Desk {
     agent: string | undefined,
   ): Effect.Effect<{ state: ItemState; undo_seq: number }, ActError> {
     return Effect.gen({ self: this }, function* () {
-      if (action !== "done" && action !== "snooze" && action !== "mute")
-        return yield* new BadRequest({ message: `a project's row takes done, snooze and mute; ${action} one of its PRs instead` });
+      const did = oneOf(PROJECT_ACTIONS, action);
+      if (!did)
+        return yield* new BadRequest({
+          message: `a project's row takes done, snooze, mute, urgent, standard and fyi; ${action} one of its PRs instead`,
+        });
       const snap = this.snapshot();
       const p = yield* this.findProject(ref, snap);
       // Its open PRs on your queue, the one in the most urgent place first, as oneLinePerProject() picks the row's.
@@ -3978,9 +3984,9 @@ export class Desk {
       // Every PR's change first: one a snooze can't wait on refuses the row's, and nothing is written.
       for (const id of ids) {
         const before = this.store.state(id);
-        changes.push({ id, before, after: yield* this.stateAfter(snap.entries.get(id)!, before, action, until, now) });
+        changes.push({ id, before, after: yield* this.stateAfter(snap.entries.get(id)!, before, did, until, now) });
       }
-      const seq = this.writeStates(action, changes, now, agent);
+      const seq = this.writeStates(did, changes, now, agent);
       return { state: stateOf(changes[0]!.after), undo_seq: seq };
     });
   }
@@ -4157,17 +4163,24 @@ export class Desk {
       const r = rankAt(view.inbox[section], cardOrder(snap, section), id, after, before);
       if (r === null) return yield* new BadRequest({ message: `${after ?? before} isn't in ${SECTION_WORD[section]} on the Inbox` });
       const was = this.store.state(id);
-      const s: StateRow = {
-        ...was,
-        section: from === section ? was.section : section,
-        place: r ? { section, ...r, at: now, seen: entry.activityAt } : null,
-      };
-      this.store.putState(s);
-      const auto = agent?.startsWith("automation:") ? agent : undefined;
-      const undo_seq = this.store.logAction(id, section, was, now, auto);
-      if (!auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
-      this.changed();
-      return { undo_seq };
+      const changes = [
+        {
+          id,
+          before: was,
+          after: {
+            ...was,
+            section: from === section ? was.section : section,
+            place: r ? { section, ...r, at: now, seen: entry.activityAt } : null,
+          },
+        },
+      ];
+      // A project's row: the PRs it stands for go to that section too, so it stays there whichever of them stands for it.
+      if (from !== section)
+        for (const m of view.inbox[from].find((c) => c.id === id)?.project?.folded ?? []) {
+          const had = this.store.state(m);
+          changes.push({ id: m, before: had, after: { ...had, section, place: null } });
+        }
+      return { undo_seq: this.writeStates(section, changes, new Date(now), agent) };
     });
   }
 

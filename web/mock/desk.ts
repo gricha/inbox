@@ -3773,10 +3773,10 @@ function act(r: Rec, action: Action, until?: string, partOf?: number): { ok: tru
   return { ok: true, state: st, undo_seq: action === "seen" ? 0 : seq };
 }
 
-// A project's row by its link, as Desk.act takes it: done, snooze and mute for every PR it stands for, one undo for all.
+// A project's row by its link, as Desk.act takes it: done, snooze, mute and a move for every PR it stands for, one undo for all.
 function actProject(id: string, action: Action, until?: string): { ok: true; state: ItemState; undo_seq: number } {
-  if (action !== "done" && action !== "snooze" && action !== "mute")
-    throw new HttpError(400, `a project's row takes done, snooze and mute; ${action} one of its PRs instead`);
+  if (!["done", "snooze", "mute", "urgent", "standard", "fyi"].includes(action))
+    throw new HttpError(400, `a project's row takes done, snooze, mute, urgent, standard and fyi; ${action} one of its PRs instead`);
   const row = Object.values(queue().sections)
     .flat()
     .find((c) => c.project?.id === id);
@@ -3844,9 +3844,17 @@ function placeRow(b: Record<string, unknown>): { ok: true; undo_seq: number } {
   const was = { ...rec.state };
   if (from !== section) rec.state.section = section;
   rec.state.place = r ? { section, ...r, at, seen: rec.activity_at } : null;
-  events.push({ seq: ++seq, id: rec.id, before: was, fresh: rec.fresh });
+  const lead = ++seq;
+  events.push({ seq: lead, id: rec.id, before: was, fresh: rec.fresh });
+  // A project's row, as Desk.place: the PRs it stands for go to that section too.
+  if (from !== section)
+    for (const m of inbox[from].find((c) => c.id === id)?.project?.folded ?? []) {
+      const other = resolve(m);
+      events.push({ seq: ++seq, id: m, before: { ...other.state }, fresh: other.fresh, part_of: lead });
+      Object.assign(other.state, { section, place: null });
+    }
   bump();
-  return { ok: true, undo_seq: seq };
+  return { ok: true, undo_seq: lead };
 }
 
 function undo(want?: number): string {

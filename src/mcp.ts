@@ -644,7 +644,7 @@ export function createMcpServer(
     "inbox_act",
     {
       description:
-        "Local triage on an item (never touches GitHub): done (hide until someone else acts), snooze, mute, unmute, pin, unpin, restore; urgent, standard, fyi move it to that section of the Inbox until it's done, snoozed or muted. With after or before (ids from inbox_list board 'inbox'), urgent, standard or fyi also places it right there in that section's order, as the user's drag does, until its next activity. A note (note:<id>) takes done (it's gone), snooze (a reminder at a time), urgent, standard and fyi. A project's link (inbox://project/…) takes done, snooze and mute for every PR its row stands for, as one action.",
+        "Local triage on an item (never touches GitHub): done (hide until someone else acts), snooze, mute, unmute, pin, unpin, restore; urgent, standard, fyi move it to that section of the Inbox until it's done, snoozed or muted. With after or before (ids from inbox_list board 'inbox'), urgent, standard or fyi also places it right there in that section's order, as the user's drag does, until its next activity. A note (note:<id>) takes done (it's gone), snooze (a reminder at a time), urgent, standard and fyi. A project's link (inbox://project/…) takes done, snooze, mute, urgent, standard and fyi for every PR its row stands for, as one action.",
       inputSchema: {
         ref: z.string().describe(REF),
         action: z.enum(ACTIONS),

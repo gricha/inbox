@@ -105,8 +105,10 @@ interface Took {
 }
 
 const LEAVES = new Set<Action>(["done", "snooze", "mute"]);
-// A project's row (a queue's card with project.folded) takes done, snooze and mute for every PR it stands for, by its link.
-const actRef = (c: Card, action: Action) => (LEAVES.has(action) && c.project?.folded ? permalink({ project: c.project.id }) : c.id);
+// A project's row (a queue's card with project.folded) takes done, snooze, mute and a move for every PR it stands for, by its link.
+const MOVES = new Set<Action>(["urgent", "standard", "fyi"]);
+const actRef = (c: Card, action: Action) =>
+  (LEAVES.has(action) || MOVES.has(action)) && c.project?.folded ? permalink({ project: c.project.id }) : c.id;
 const VERB: Partial<Record<Action, string>> = {
   done: "Done",
   mute: "Muted",

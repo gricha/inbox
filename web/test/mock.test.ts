@@ -207,7 +207,7 @@ test("act, undo and the cap reflow", async () => {
   await call("POST", "/api/act", { id: "acme/api#4099", action: "restore" });
 });
 
-test("a project's row, by its link, takes done for every PR it stands for, and one undo brings them back", async () => {
+test("a project's row, by its link, takes done and a move for every PR it stands for, and one undo takes either back", async () => {
   const rows = async () => Object.values((await call<QueueView>("GET", "/api/queue")).data.sections).flat();
   const row = (await rows()).find((c) => c.project?.folded?.length);
   assert.ok(row?.project?.folded, "the mock has a project's row standing for others");
@@ -224,6 +224,14 @@ test("a project's row, by its link, takes done for every PR it stands for, and o
     (await rows()).filter((c) => ids.has(c.id)).map((c) => c.id),
     [row.id],
   );
+  const { data: m } = await call<{ ok: true; undo_seq: number }>("POST", "/api/act", { id: link, action: "fyi" });
+  const { data: q } = await call<QueueView>("GET", "/api/queue");
+  assert.deepEqual(
+    q.inbox.fyi.filter((c) => ids.has(c.id)).map((c) => c.id),
+    [row.id],
+    "a move takes its row there",
+  );
+  await call("POST", "/api/undo", { seq: m.undo_seq });
 });
 
 test("config preview reports moves and errors; save applies", async () => {

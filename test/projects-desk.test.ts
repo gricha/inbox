@@ -235,3 +235,27 @@ test("a project's row waits only on what each of its PRs can wait on, and a snoo
   await run(t.desk.act(row, "snooze", "push"));
   assert.deepEqual(status(), ["snoozed", "snoozed"]);
 });
+
+test("a move or a drag of a project's row holds for the project, whichever of its PRs stands for it, and one undo takes it back", async (tc) => {
+  const t = await projectDesk(() => Effect.succeed(DESIGN));
+  tc.after(t.cleanup);
+  const row = "inbox://project/acme/api/1";
+  const where = () =>
+    Object.entries(runSync(t.desk.queue()).inbox).flatMap(([s, cs]) =>
+      cs.flatMap((c) => (c.id === API || c.id === WEB ? [[s, c.id] as const] : [])),
+    );
+  const [start, lead] = where()[0]!;
+  const other = lead === API ? WEB : API;
+
+  const moved = await run(t.desk.act(row, "fyi"));
+  assert.deepEqual(where(), [["fyi", lead]]);
+  const done = await run(t.desk.act(lead, "done"));
+  assert.deepEqual(where(), [["fyi", other]], "the other PR stands for it in FYI");
+  await run(t.desk.undo(done.undo_seq));
+  await run(t.desk.undo(moved.undo_seq));
+  assert.deepEqual(where(), [[start, lead]], "one undo takes the move back from both");
+
+  await run(t.desk.place(lead, "standard", {}));
+  await run(t.desk.act(lead, "done"));
+  assert.deepEqual(where(), [["standard", other]], "a drag to another section is the project's too");
+});
