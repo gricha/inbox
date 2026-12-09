@@ -164,6 +164,7 @@ Ready for review with nobody asked isn't done: the PR comes back ready, with Add
 ### Clicking a row
 
 - A PR opens its [review](#the-review-view), and a project's row its [page](#a-projects-page).
+- A project's or stack's row that stands for other open PRs has a chevron by its count ("2 PRs", "2/5"): it opens those PRs under the row, one level in, each a row of its own (its title, ref, stage, author) that opens its own review; a second click folds them back.
 - An issue opens in place under its row; a session opens its page ([A session's page](#a-sessions-page)).
 - A question opens its [page](#an-agents-question).
 

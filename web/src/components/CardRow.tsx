@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Card, ItemDetail, ProjectRef } from "../../../src/types.ts";
 import { age, byOf, clearedText, cls } from "../format.ts";
 import type { Guide, Variant } from "../groups.ts";
@@ -69,6 +70,9 @@ export function CardRow({
   drag?: RowDrag | undefined; // on the Inbox: it drags to another place
 }) {
   const open = ctx.expanded === card.id;
+  // A project's or stack's row opens the PRs it stands for under it, each a row to open and judge there.
+  const [unfolded, setUnfolded] = useState(false);
+  const rows = ctx.compact ? [] : (card.project?.rows ?? []);
   const sel = ctx.selected === card.id || !!ctx.picked?.has(card.id);
   const reason = card.reason ?? "";
   const note = why ? noteOf(card, variant) : reason.charAt(0).toUpperCase() + reason.slice(1);
@@ -88,8 +92,9 @@ export function CardRow({
         {card.repo.split("/")[1]}
       </span>
       <span className="line-num">#{card.number}</span>
-      {/* One line stands for its project: how many PRs land together; for a project that's one stack, where it sits in it. */}
-      {card.project && !(card.stack && card.project.open === card.stack.size) ? (
+      {/* One line stands for its project: how many PRs land together; for a project that's one stack, where it sits in it.
+          With PRs folded under it, its button outside says so instead. */}
+      {rows.length > 0 ? null : card.project && !(card.stack && card.project.open === card.stack.size) ? (
         <span className="line-stack" data-tip={projectTip(card.project)}>
           {card.project.open} PRs
         </span>
@@ -205,6 +210,26 @@ export function CardRow({
             )}
           </button>
           {chained && <ChainButton head={card.id} steps={steps} ctx={chained} />}
+          {rows.length > 0 && (
+            <button
+              type="button"
+              className="line-chain line-fold"
+              aria-expanded={unfolded}
+              data-tip={
+                unfolded
+                  ? "Fold its PRs back into this row"
+                  : `Its other ${rows.length === 1 ? "PR" : `${rows.length} PRs`}, each to open here`
+              }
+              onClick={() => {
+                setUnfolded(!unfolded);
+              }}
+            >
+              <svg className="i fold-chev" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 4l4 4-4 4" />
+              </svg>
+              {card.stack && card.project?.open === card.stack.size ? `${card.stack.pos}/${card.stack.size}` : `${card.project!.open} PRs`}
+            </button>
+          )}
           {cta}
           {/* Columns on the right, so who and what stage line up from row to row. */}
           {!ctx.compact && (
@@ -217,6 +242,18 @@ export function CardRow({
         </div>
         {open && <Detail card={card} detail={ctx.details[card.id]} ctx={ctx} />}
       </div>
+      {unfolded &&
+        // Under its project's row, a PR is itself: its own icon and title, and a click opens its own review.
+        rows.map(({ project: _of, ...m }, i) => (
+          <CardRow
+            key={m.id}
+            card={m}
+            variant={variant}
+            ctx={ctx}
+            why={!!why}
+            tree={[...(tree ?? []), i === rows.length - 1 ? "end" : "tee"]}
+          />
+        ))}
       {chained?.open.has(card.id) && (
         <WaitingRows steps={steps} head={tree ?? []} ctx={chained} me={ctx.me} now={ctx.now} selected={ctx.selected} />
       )}

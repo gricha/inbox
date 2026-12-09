@@ -255,11 +255,13 @@ export function oneLinePerProject<K extends string>(sections: Record<K, Card[]>,
   const at = (id: string) => p.list.get(p.of.get(id)!)!.members.indexOf(id);
   const lead = new Map<string, { card: Card; rank: number }>();
   const members = new Map<string, string[]>();
+  const cards = new Map<string, Card>();
   order.forEach((k, rank) => {
     for (const c of sections[k]) {
       if (!c.project) continue;
       const pid = c.project.id;
       members.set(pid, [...(members.get(pid) ?? []), c.id]);
+      cards.set(c.id, c);
       const cur = lead.get(pid);
       if (!cur || (cur.rank === rank && at(c.id) < at(cur.card.id))) lead.set(pid, { card: c, rank });
     }
@@ -271,7 +273,7 @@ export function oneLinePerProject<K extends string>(sections: Record<K, Card[]>,
       .get(card.project!.id)!
       .filter((id) => id !== card.id)
       .toSorted((a, b) => at(a) - at(b));
-    card.project = { ...card.project!, folded };
+    card.project = { ...card.project!, folded, rows: folded.map((id) => cards.get(id)!) };
     const root = s.nodes.get(card.id)?.root;
     const stacked = folded.filter((id) => root !== undefined && s.nodes.get(id)?.root === root);
     if (card.stack) card.stack = { ...card.stack, folded: stacked };

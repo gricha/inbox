@@ -85,7 +85,13 @@ test("a project across repos is one row, its view starts its design, and your ma
 
   const [row, ...rest] = cards(t).filter((c) => c.id === API || c.id === WEB);
   assert.equal(rest.length, 0, "one row for both");
-  assert.deepEqual(row?.project, {
+  const { rows, ...ref } = row!.project!;
+  assert.deepEqual(
+    rows?.map((c) => [c.id, c.project?.id]),
+    [[row!.id === API ? WEB : API, API]],
+    "its row carries the PR it stands for, to open under it",
+  );
+  assert.deepEqual(ref, {
     id: API,
     title: "Change 1",
     open: 2,
