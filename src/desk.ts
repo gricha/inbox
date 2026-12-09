@@ -3939,8 +3939,29 @@ export class Desk {
       if (agent && action === "inflight") return yield* new Forbidden({ message: "hand a PR off for merge from the desk's window" });
       const now = this.now();
       const before = this.store.state(id);
+      const s = yield* this.stateAfter(this.snapshot().entries.get(id)!, before, action, until, now);
+      this.store.putState(s);
+      const auto = agent?.startsWith("automation:") ? agent : undefined;
+      const seq = action === "seen" ? 0 : this.store.logAction(id, action, before, now.toISOString(), auto);
+      // An automation's sort was its opinion too, and its why for what it did: what you do with the item ends both.
+      if (action !== "seen" && !auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
+      this.changed();
+      if (action === "inflight") this.coordinator.wake(id, "handed off");
+      return { state: stateOf(s), undo_seq: seq };
+    });
+  }
+
+  // What an action makes of an item's state, or why the item can't take it.
+  private stateAfter(
+    entry: Entry,
+    before: StateRow,
+    action: Exclude<Action, "undo">,
+    until: string | undefined,
+    now: Date,
+  ): Effect.Effect<StateRow, ActError> {
+    return Effect.gen({ self: this }, function* () {
+      const id = entry.item.id;
       const s: StateRow = { ...before };
-      const entry = this.snapshot().entries.get(id)!;
       // The coordinator keeps working on it whatever its status, so it comes back to the desk first.
       if (entry.inflight && (action === "done" || action === "snooze" || action === "mute"))
         return yield* new Conflict({ message: `${id} is in Merging, so your agent has it; bring it back to the desk first` });
@@ -4051,14 +4072,7 @@ export class Desk {
       // An automation's pin was its opinion; once you deal with the item it's yours, and undo brings the pin back.
       if (["done", "snooze", "mute", "inflight"].includes(action) && s.pinned && this.store.lastPin(id)?.agent?.startsWith("automation:"))
         s.pinned = false;
-      this.store.putState(s);
-      const auto = agent?.startsWith("automation:") ? agent : undefined;
-      const seq = action === "seen" ? 0 : this.store.logAction(id, action, before, now.toISOString(), auto);
-      // An automation's sort was its opinion too, and its why for what it did: what you do with the item ends both.
-      if (action !== "seen" && !auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
-      this.changed();
-      if (action === "inflight") this.coordinator.wake(id, "handed off");
-      return { state: stateOf(s), undo_seq: seq };
+      return s;
     });
   }
 
