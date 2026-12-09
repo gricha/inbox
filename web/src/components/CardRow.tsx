@@ -80,7 +80,7 @@ export function CardRow({
   const since = variant === "blocked" ? card.waiting_since : (card.resolved_at ?? card.done_at ?? card.waiting_since);
   // A project's row says so in place of a PR's icon, and has its name: the PR it stands for is its ref.
   const kindIcon = card.project ? (
-    <KindIcon kind="project" tip="Project: pull requests that make one change" />
+    <KindIcon kind="project" tip="Stack: pull requests that make one change" />
   ) : (
     <KindIcon kind={card.kind} tip={card.kind === "pr" ? "Pull request" : "Issue"} />
   );

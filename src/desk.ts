@@ -2216,6 +2216,24 @@ export class Desk {
     return pid ? snap.projects.list.get(pid) : undefined;
   }
 
+  // An open PR of a stack with two or more open PRs: the stack gets the deep review, and its own is the quick one, grounded
+  // in the stack's.
+  private stackOf(id: string, snap: Snapshot): Project | null {
+    const p = snap.projects.of.has(id) ? this.projectOf(id, snap) : undefined;
+    if (!p || snap.entries.get(id)?.item.state !== "open") return null;
+    return p.members.filter((m) => snap.entries.get(m)?.item.state === "open").length >= 2 ? p : null;
+  }
+
+  // Its stack's review is written (or failed) for the PRs it has now, so its own review can read it; else it's started.
+  private stackReady(id: string, snap: Snapshot): boolean {
+    const p = this.stackOf(id, snap);
+    if (!p || !this.review?.design) return true;
+    const kept = this.store.kvAt("design:", p.id);
+    if (kept?.design?.key === p.key || kept?.error?.key === p.key) return true;
+    if (this.autoAi() && this.designing.size === 0 && this.wantsDesign(p)) this.startDesign(p); // one at a time, as the pump's
+    return false;
+  }
+
   // A project by its id, its link (inbox://project/…) or any of its PRs.
   private findProject(ref: string, snap: Snapshot): Effect.Effect<Project, RefError> {
     return Effect.gen({ self: this }, function* () {
@@ -2393,6 +2411,7 @@ export class Desk {
           Effect.sync(() => {
             this.designing.delete(p.id);
             this.changed();
+            this.pumpAi(); // its PRs' reviews waited for it
           }),
         ),
       ),
@@ -3215,7 +3234,7 @@ export class Desk {
         const checkout = this.review.checkout?.bind(this.review);
         let written: AiReview;
         let found: DeepNote[];
-        if (checkout && this.deeply()) {
+        if (checkout && this.deeply() && !this.stackOf(id, snap)) {
           const deep = yield* this.runDeep(e.item, e.analysis.signals.me.author, pr, own.own?.extra ?? "", checkout);
           written = { ...deepGuide(deep, pr.files, null), skill: own.hash };
           found = deep.steps.flatMap((x) => x.notes).filter((n) => n.kind === "blocker" || n.kind === "issue");
@@ -3386,6 +3405,8 @@ export class Desk {
               (c) =>
                 `contract ${c.kind} ${c.name}: defined in ${c.defined_in}, read by ${c.used_in.join(", ")}${c.holds ? "" : `; breaks: ${c.concern}`}`,
             ),
+            ...(design.lean ? [`the stack's review: ${design.lean}: ${design.lean_why ?? ""}`] : []),
+            ...design.concerns.map((c) => `stack risk${c.ids.length ? ` (${c.ids.join(", ")})` : ""}: ${c.body}`),
             ...(design.rollout.length
               ? [
                   `deploy order: ${deployGroups(this.rollout(p, snap, design))
@@ -3443,7 +3464,7 @@ export class Desk {
   // Its head has the desk's review; where reviews are deep, an AI review from before them still wants its deep review.
   private reviewed(it: Item, snap: Snapshot): boolean {
     if (snap.reviews.get(it.id)?.head_oid !== it.head_oid) return false;
-    return !this.deeply() || this.store.kvAt("deep:", it.id)?.review?.head_oid === it.head_oid;
+    return !this.deeply() || !!this.stackOf(it.id, snap) || this.store.kvAt("deep:", it.id)?.review?.head_oid === it.head_oid;
   }
 
   // A reviewable PR with no AI review of its head yet, nor a job for it: one that failed retries on its own, or waits for you.
@@ -3452,7 +3473,8 @@ export class Desk {
     if (!this.reviewable(e) || this.generating.has(it.id)) return false;
     if (this.reviewed(it, snap)) return false;
     const j = this.jobs.get("ai_review", it.id);
-    return !(j && j.head === it.head_oid && j.state !== "done");
+    if (j && j.head === it.head_oid && j.state !== "done") return false;
+    return this.stackReady(it.id, snap);
   }
 
   // A try to come doesn't start while AI reviews are paused: its retry_at is no sooner than the pause's end.
@@ -3525,10 +3547,16 @@ export class Desk {
         }
       }
     };
-    want([...top.now, ...top.today].map((c) => c.id));
+    // A stack's row stands for its PRs: each of them is reviewed, linked ones not on your boards too.
+    const stacked = (ids: string[]) =>
+      ids.flatMap((id) => {
+        const p = this.stackOf(id, snap);
+        return p ? [id, ...p.members.filter((m) => m !== id)] : [id];
+      });
+    want(stacked([...top.now, ...top.today].map((c) => c.id)));
     if (room <= 0) return;
     const inbox = Effect.runSync(Effect.option(this.queue()));
-    if (Option.isSome(inbox)) want([...inbox.value.inbox.urgent, ...inbox.value.inbox.standard].map((c) => c.id));
+    if (Option.isSome(inbox)) want(stacked([...inbox.value.inbox.urgent, ...inbox.value.inbox.standard].map((c) => c.id)));
   }
 
   // ---------------------------------------------------------------- issues

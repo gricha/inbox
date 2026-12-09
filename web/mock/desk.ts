@@ -2071,6 +2071,8 @@ const DESIGNS: Record<string, MockDesign> = {
       },
     ],
     questions: ["Should a partial table say how many rows it stopped at?"],
+    lean: "fix first",
+    lean_why: "Load all sends no cap, so the console can still ask for the unbounded scan the API now refuses to run.",
     diagrams: PARTIAL_FLOW.ok
       ? [
           {

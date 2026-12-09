@@ -1397,7 +1397,7 @@ export function Review({
           <aside
             id="rv-side"
             className={cls("rv-side", room && sideFits && "rv-side-fits")}
-            aria-label="Status, project, reviewers and files"
+            aria-label="Status, stack, reviewers and files"
           >
             <div className="rv-side-top" aria-hidden="true" />
             <StatusPart

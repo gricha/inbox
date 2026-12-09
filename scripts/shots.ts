@@ -2579,10 +2579,10 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await at(PROJECT)(page);
       await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
-      await page.locator(".pj-acts .act", { hasText: "Mark design reviewed" }).click();
-      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Design reviewed" });
+      await page.locator(".pj-acts .act", { hasText: "Mark stack reviewed" }).click();
+      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Stack reviewed" });
       await marked.waitFor({ timeout: 2000 }).catch(() => {});
-      if (!(await marked.count())) failures.push("project-shows: Mark design reviewed doesn't show it marked");
+      if (!(await marked.count())) failures.push("project-shows: Mark stack reviewed doesn't show it marked");
       const text = "Should Load all cap the budget it asks for?";
       await page.locator(".pj-talk .rv-comment-input").fill(text);
       await page.locator(".pj-talk .cv-send").click();

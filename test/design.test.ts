@@ -228,3 +228,13 @@ test("a rollout that sends a PR out before its stack's base or what it needs is 
     ].join("\n"),
   );
 });
+
+test("the stack's verdict is kept only as ship, fix first or rethink, with the line that decides it", () => {
+  const base = { title: "Pick the model", approach: "Seer takes a model field." };
+  const kept = designOf({ ...base, lean: "fix first", lean_why: "  Sentry sends it before Seer reads it " }, []);
+  assert.ok(!("error" in kept));
+  assert.deepEqual([kept.design.lean, kept.design.lean_why], ["fix first", "Sentry sends it before Seer reads it"]);
+  const odd = designOf({ ...base, lean: "maybe", lean_why: "x" }, []);
+  assert.ok(!("error" in odd));
+  assert.deepEqual([odd.design.lean, odd.design.lean_why], [undefined, undefined], "a verdict it can't name is none");
+});
