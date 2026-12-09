@@ -3940,15 +3940,31 @@ export class Desk {
       const now = this.now();
       const before = this.store.state(id);
       const s = yield* this.stateAfter(this.snapshot().entries.get(id)!, before, action, until, now);
-      this.store.putState(s);
-      const auto = agent?.startsWith("automation:") ? agent : undefined;
-      const seq = action === "seen" ? 0 : this.store.logAction(id, action, before, now.toISOString(), auto);
-      // An automation's sort was its opinion too, and its why for what it did: what you do with the item ends both.
-      if (action !== "seen" && !auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
-      this.changed();
+      const seq = this.writeStates(action, [{ id, before, after: s }], now, agent);
       if (action === "inflight") this.coordinator.wake(id, "handed off");
       return { state: stateOf(s), undo_seq: seq };
     });
+  }
+
+  // Writes what an action made of each item's state, and logs it; its undo seq, 0 for "seen", which isn't logged.
+  private writeStates(
+    action: Exclude<Action, "undo">,
+    changes: { id: string; before: StateRow; after: StateRow }[],
+    now: Date,
+    agent?: string,
+  ): number {
+    const auto = agent?.startsWith("automation:") ? agent : undefined;
+    let first = 0;
+    for (const { id, before, after } of changes) {
+      this.store.putState(after);
+      if (action === "seen") continue;
+      const seq = this.store.logAction(id, action, before, now.toISOString(), auto);
+      first ||= seq;
+      // An automation's sort was its opinion too, and its why for what it did: what you do with the item ends both.
+      if (!auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
+    }
+    this.changed();
+    return first;
   }
 
   // What an action makes of an item's state, or why the item can't take it.
