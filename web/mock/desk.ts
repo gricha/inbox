@@ -43,6 +43,7 @@ import {
   type Projects,
 } from "../../src/projects.ts";
 import { CHUNK_FIELDS, FIELDS, plainWhy, waitable, weekdayHours } from "../../src/signals.ts";
+import { placeOf } from "../../src/links.ts";
 import { mergeLine, peopleOf, stage, standings } from "../../src/stage.ts";
 import { CLAUDE_MODELS, type AgentModels } from "../../src/models.ts";
 import { agentDefs, agentName, checkSetting, DEFAULTS, masked, SECTIONS, settingDef } from "../../src/settings.ts";
@@ -3702,6 +3703,7 @@ interface Event {
   id: string;
   before: ItemState;
   fresh: boolean;
+  part_of?: number; // a project's row: its lead's action, which undo takes back with it
 }
 const events: Event[] = [];
 let seq = 0;
@@ -3720,7 +3722,7 @@ function snoozeUntil(until: string): Pick<ItemState, "snooze_until" | "snooze_on
   return { snooze_until: new Date(until).toISOString(), snooze_on_activity: false };
 }
 
-function act(r: Rec, action: Action, until?: string): { ok: true; state: ItemState; undo_seq: number } {
+function act(r: Rec, action: Action, until?: string, partOf?: number): { ok: true; state: ItemState; undo_seq: number } {
   if (action === "undo") {
     const e = events.findLast((x) => x.id === r.id);
     if (!e) throw new HttpError(404, "nothing to undo for this item");
@@ -3766,9 +3768,28 @@ function act(r: Rec, action: Action, until?: string): { ok: true; state: ItemSta
   if (["done", "snooze", "mute", "urgent", "standard", "fyi"].includes(action)) st.place = null;
   const fresh = r.fresh;
   if (action === "seen") r.fresh = false;
-  else events.push({ seq: ++seq, id: r.id, before, fresh });
+  else events.push({ seq: ++seq, id: r.id, before, fresh, ...(partOf && { part_of: partOf }) });
   bump();
   return { ok: true, state: st, undo_seq: action === "seen" ? 0 : seq };
+}
+
+// A project's row by its link, as Desk.act takes it: done, snooze and mute for every PR it stands for, one undo for all.
+function actProject(id: string, action: Action, until?: string): { ok: true; state: ItemState; undo_seq: number } {
+  if (action !== "done" && action !== "snooze" && action !== "mute")
+    throw new HttpError(400, `a project's row takes done, snooze and mute; ${action} one of its PRs instead`);
+  const row = Object.values(queue().sections)
+    .flat()
+    .find((c) => c.project?.id === id);
+  if (!row) throw new HttpError(409, `none of its PRs is on your Inbox, so ${id} has no row to take off it`);
+  const rs = [row.id, ...(row.project?.folded ?? [])].map(resolve);
+  if (until && isKeyOf(UNTIL, until)) {
+    const stuck = rs.find((r) => !waitable(signals(r), itemOf(r), ME).includes(until));
+    if (stuck) throw new HttpError(409, `${stuck.id} can't wait until ${UNTIL[until]}`);
+  }
+  const [lead, ...rest] = rs;
+  const first = act(lead!, action, until);
+  for (const r of rest) act(r, action, until, first.undo_seq);
+  return first;
 }
 
 // POST /api/place, as Desk.place(): a row put between two of its kind in a section.
@@ -3832,12 +3853,16 @@ function undo(want?: number): string {
   const i = want ? events.findIndex((e) => e.seq === want) : events.length - 1;
   const e = events[i];
   if (!e) throw new HttpError(404, "nothing to undo");
-  events.splice(i, 1);
-  const r = recs.find((x) => x.id === e.id)!;
-  r.state = e.before;
-  r.fresh = e.fresh;
+  // One of a project's PRs: its row's action, which takes them all.
+  const head = events.find((x) => x.seq === e.part_of) ?? e;
+  for (const x of events.filter((y) => y === head || y.part_of === head.seq)) {
+    events.splice(events.indexOf(x), 1);
+    const r = recs.find((y) => y.id === x.id)!;
+    r.state = x.before;
+    r.fresh = x.fresh;
+  }
   bump();
-  return e.id;
+  return head.id;
 }
 
 function resolve(ref: string): Rec {
@@ -5070,7 +5095,10 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     }
     if (typeof body.action !== "string" || !isKeyOf(ACTIONS, body.action))
       throw new HttpError(400, `unknown action ${String(body.action)}`);
-    return act(resolve(String(body.id)), body.action, typeof body.until === "string" ? body.until : undefined);
+    const until = typeof body.until === "string" ? body.until : undefined;
+    const link = placeOf(String(body.id));
+    if (link && "project" in link) return actProject(link.project, body.action, until);
+    return act(resolve(String(body.id)), body.action, until);
   }
   // A session's page, your message and your answers: refused where the desk refuses them; else off the Inbox at once, and the
   // desk's turn streams into its page.

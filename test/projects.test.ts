@@ -143,6 +143,22 @@ test("a queue view lists a project once: its member in the most urgent section, 
   );
 });
 
+test("a project's row waits only on what every PR it stands for can wait on", () => {
+  const items = [pr("acme/api", 1, ["acme/web#5"]), pr("acme/web", 5), pr("acme/web", 6, ["acme/web#5"])];
+  const p = buildProjects(items, buildStacks(items));
+  const card = (id: string, wake_on?: Card["wake_on"]): Card => {
+    const ref = projectRef(p.list.get(p.of.get(id)!)!, (x) => items.find((i) => i.id === x), id, "Picker");
+    return { id, bucket: "now", project: ref, ...(wake_on && { wake_on }) } as Card;
+  };
+  const one = { now: [card("acme/api#1", ["ci", "push"]), card("acme/web#5", ["push", "ci"]), card("acme/web#6", ["push"])] };
+  assert.deepEqual(
+    oneLinePerProject(one, ["now"], p, buildStacks(items)).map((c) => c.wake_on),
+    [["push"]],
+  );
+  const none = { now: [card("acme/api#1", ["ci"]), card("acme/web#5"), card("acme/web#6", ["ci"])] };
+  assert.equal(oneLinePerProject(none, ["now"], p, buildStacks(items))[0]?.wake_on, undefined, "nothing they all wait on: times only");
+});
+
 test("a listed PR's links are followed through the PRs the desk holds, in its own org only, up to three hops", () => {
   const items = [
     pr("acme/api", 1, ["acme/web#2", "other/lib#9", "acme/api#404", "ACME-5"]),

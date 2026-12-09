@@ -414,6 +414,9 @@ const AT: Record<Bucket, string> = { now: "Now", today: "Today", blocked: "Block
 // In Merging rather than anywhere in the queue: handed off, and not snoozed, muted or done.
 const laneOwned = (e: Entry) => e.inflight && e.status === "active";
 
+// The queue's sections, most urgent first: a project's row is its PR in the first.
+const ROW_RANK = ["now", "today", "blocked", "later", "fyi"] as const;
+
 // Whom a row says it's by: you, the person a bot opened it for, or its author.
 const byOf = (e: Entry): string => {
   const person = e.analysis.attribution?.person;
@@ -2666,7 +2669,7 @@ export class Desk {
           }
         }
       }
-      const leads = oneLinePerProject(sections, ["now", "today", "blocked", "later", "fyi"], snap.projects, snap.stacks);
+      const leads = oneLinePerProject(sections, ROW_RANK, snap.projects, snap.stacks);
       // What the rules or Claude hid, an urgent criterion still brings to the Inbox.
       const lifted = hidden.filter((c) => this.urgency.urgent(snap.entries.get(c.id)!));
       const kept = hidden.filter((c) => !lifted.includes(c));
@@ -3928,6 +3931,8 @@ export class Desk {
   act(ref: string, action: Action, until?: string, agent?: string): Effect.Effect<{ state: ItemState; undo_seq: number }, ActError> {
     if (isSessionRef(ref)) return this.sessionAct(ref, action, until, agent);
     if (isNoteRef(ref)) return this.noteAct(ref, action, until, agent);
+    const place = placeOf(ref);
+    if (place && "project" in place) return this.projectAct(ref, action, until, agent);
     return Effect.gen({ self: this }, function* () {
       const id = yield* this.resolve(ref);
       if (action === "undo") {
@@ -3946,7 +3951,42 @@ export class Desk {
     });
   }
 
-  // Writes what an action made of each item's state, and logs it; its undo seq, 0 for "seen", which isn't logged.
+  // A project's row, by its link: done, snooze and mute take every PR it stands for off your queue, as one action that
+  // one undo takes back. A PR's own action, as from its review, is its own, and another of its PRs stands for it then.
+  private projectAct(
+    ref: string,
+    action: Action,
+    until: string | undefined,
+    agent: string | undefined,
+  ): Effect.Effect<{ state: ItemState; undo_seq: number }, ActError> {
+    return Effect.gen({ self: this }, function* () {
+      if (action !== "done" && action !== "snooze" && action !== "mute")
+        return yield* new BadRequest({ message: `a project's row takes done, snooze and mute; ${action} one of its PRs instead` });
+      const snap = this.snapshot();
+      const p = yield* this.findProject(ref, snap);
+      // Its open PRs on your queue, the one in the most urgent place first, as oneLinePerProject() picks the row's.
+      const rank = (id: string) => ROW_RANK.findIndex((b) => b === snap.best.get(id)?.bucket);
+      const ids = p.members
+        .filter((id) => {
+          const e = snap.entries.get(id);
+          return e?.item.state === "open" && !e.inflight && !e.resolved && rank(id) >= 0;
+        })
+        .toSorted((a, b) => rank(a) - rank(b));
+      if (!ids.length) return yield* new Conflict({ message: `none of its PRs is on your Inbox, so ${ref} has no row to take off it` });
+      const now = this.now();
+      const changes: { id: string; before: StateRow; after: StateRow }[] = [];
+      // Every PR's change first: one a snooze can't wait on refuses the row's, and nothing is written.
+      for (const id of ids) {
+        const before = this.store.state(id);
+        changes.push({ id, before, after: yield* this.stateAfter(snap.entries.get(id)!, before, action, until, now) });
+      }
+      const seq = this.writeStates(action, changes, now, agent);
+      return { state: stateOf(changes[0]!.after), undo_seq: seq };
+    });
+  }
+
+  // Writes what an action made of each item's state, and logs it as part of the first's, so one undo takes back all;
+  // its undo seq, 0 for "seen", which isn't logged.
   private writeStates(
     action: Exclude<Action, "undo">,
     changes: { id: string; before: StateRow; after: StateRow }[],
@@ -3958,7 +3998,7 @@ export class Desk {
     for (const { id, before, after } of changes) {
       this.store.putState(after);
       if (action === "seen") continue;
-      const seq = this.store.logAction(id, action, before, now.toISOString(), auto);
+      const seq = this.store.logAction(id, action, before, now.toISOString(), auto, first || undefined);
       first ||= seq;
       // An automation's sort was its opinion too, and its why for what it did: what you do with the item ends both.
       if (!auto) for (const k of [`sorted:${id}`, `acted:${id}`]) this.store.unset(k);
@@ -4378,14 +4418,17 @@ export class Desk {
   // `agent`: not the desk's own window. Hand-offs are yours.
   undo(seq?: number, agent?: string): Effect.Effect<{ id: string; state: ItemState; action: string }, NotFound | Conflict> {
     return Effect.gen({ self: this }, function* () {
-      const ev = this.store.lastAction(seq);
-      if (!ev) return yield* new NotFound({ message: "nothing to undo" });
+      const last = this.store.lastAction(seq);
+      if (!last) return yield* new NotFound({ message: "nothing to undo" });
+      // One of a project's PRs: its row's action, which takes them all.
+      const ev = (last.part_of === null ? null : this.store.lastAction(last.part_of)) ?? last;
       if (agent && (ev.action === "inflight" || ev.action === "takeback"))
         return yield* new Conflict({
           message: `undo ${ev.action === "inflight" ? "a hand-off for merge" : "bringing a PR back to the desk"} in the desk's window`,
         });
-      if (this.store.hasLaterAction(ev.item_id, ev.seq))
-        return yield* new Conflict({ message: `undo the later action on ${ev.item_id} first` });
+      const evs = [ev, ...this.store.partsOf(ev.seq)];
+      const later = evs.find((x) => this.store.hasLaterAction(x.item_id, x.seq));
+      if (later) return yield* new Conflict({ message: `undo the later action on ${later.item_id} first` });
       if (isNoteRef(ev.item_id)) {
         const kept = this.store.read(`note-undo:${ev.seq}`, NoteUndoSchema);
         if (!kept) return yield* new NotFound({ message: `nothing kept to undo for ${ev.item_id}` });
@@ -4397,12 +4440,15 @@ export class Desk {
         this.changed();
         return { id: ev.item_id, state: stateOf(emptyState(ev.item_id)), action: ev.action };
       }
-      const cur = this.store.state(ev.item_id);
-      const restored = { ...ev.before, inflight_at: ev.before.inflight_at ?? null, seen_at: cur.seen_at };
-      this.store.putState(restored);
-      this.store.markUndone(ev.seq);
+      const restored: StateRow[] = [];
+      for (const x of evs) {
+        const s = { ...x.before, inflight_at: x.before.inflight_at ?? null, seen_at: this.store.state(x.item_id).seen_at };
+        this.store.putState(s);
+        this.store.markUndone(x.seq);
+        restored.push(s);
+      }
       this.changed();
-      return { id: ev.item_id, state: stateOf(restored), action: ev.action };
+      return { id: ev.item_id, state: stateOf(restored[0]!), action: ev.action };
     });
   }
 

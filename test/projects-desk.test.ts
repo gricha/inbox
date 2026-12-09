@@ -190,3 +190,48 @@ test("a PR on its own isn't in a project, and a closed one doesn't keep a pair t
   await run(t.desk.sync());
   assert.equal(cards(t).find((c) => c.id === API)?.project, undefined, "one open PR left: no project on its row");
 });
+
+test("done, a snooze or a mute on a project's row takes every PR it stands for off the queue, and one undo brings them all back", async (tc) => {
+  const t = await projectDesk(() => Effect.succeed(DESIGN));
+  tc.after(t.cleanup);
+  const row = "inbox://project/acme/api/1";
+  const rows = () => cards(t).flatMap((c) => (c.id === API || c.id === WEB ? [c.id] : []));
+  const status = () => [API, WEB].map((id) => t.desk.snapshot().entries.get(id)!.status);
+  assert.equal(rows().length, 1);
+
+  const done = await run(t.desk.act(row, "done"));
+  assert.deepEqual([rows(), status()], [[], ["done", "done"]], "neither PR stands for it");
+  const twice = await Effect.runPromise(Effect.flip(t.desk.act(row, "done")));
+  assert.match(twice.message, /none of its PRs is on your Inbox/);
+  await run(t.desk.undo(done.undo_seq));
+  assert.deepEqual(status(), ["active", "active"], "one undo takes back both");
+
+  await run(t.desk.act(row, "snooze", "tomorrow"));
+  assert.deepEqual(status(), ["snoozed", "snoozed"]);
+  await run(t.desk.undo());
+  assert.deepEqual(status(), ["active", "active"], "the last action is the row's, whichever PR's came last");
+
+  await run(t.desk.act(row, "mute"));
+  await run(t.desk.act(WEB, "undo"));
+  assert.deepEqual(status(), ["active", "active"], "undo on either PR takes back the row's");
+
+  const [lead] = rows();
+  await run(t.desk.act(lead!, "done"));
+  assert.deepEqual(rows(), [lead === API ? WEB : API], "a PR's own Done, as from its review, leaves the other to stand for it");
+});
+
+test("a project's row waits only on what each of its PRs can wait on, and a snooze until anything else is refused", async (tc) => {
+  const t = await projectDesk(() => Effect.succeed(DESIGN));
+  tc.after(t.cleanup);
+  const api = t.gh.items.get(API)!;
+  t.gh.items.set(API, { ...api, ci: "red", updated_at: new Date(Date.parse(api.updated_at) + 60_000).toISOString() });
+  await run(t.desk.sync());
+  const row = "inbox://project/acme/api/1";
+  const status = () => [API, WEB].map((id) => t.desk.snapshot().entries.get(id)!.status);
+  assert.deepEqual(cards(t).find((c) => c.project)?.wake_on, ["push"], "web#2's CI passes already");
+  const refused = await Effect.runPromise(Effect.flip(t.desk.act(row, "snooze", "ci")));
+  assert.match(refused.message, /acme\/web#2 can't wait until CI passes/);
+  assert.deepEqual(status(), ["active", "active"], "nothing written");
+  await run(t.desk.act(row, "snooze", "push"));
+  assert.deepEqual(status(), ["snoozed", "snoozed"]);
+});
