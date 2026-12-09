@@ -1,6 +1,7 @@
 // The desk: runs the connectors, keeps the event log, and serves the classified views and local actions.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Cache, Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Result, Schema } from "effect";
 import { stopAll } from "./children.ts";
@@ -507,7 +508,7 @@ export interface ReviewDeps {
     agent: agents.DriverId,
     runs: AgentRuns,
     again?: (answer: unknown) => string | null, // a follow-up in the same conversation, once: its rollout sent back
-  ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a project's design, tool-less, on your agent
+  ): Effect.Effect<ClaudeAnswer, CommandError | ClaudeError>; // a project's design on your agent, in a scratch folder it may clone into
   loggedIn?(agent: agents.DriverId): Effect.Effect<boolean>; // the CLI's own status command; absent: nothing checks it
   installed?(agent: agents.DriverId): boolean; // its CLI is on PATH; absent: none is
 }
@@ -2401,7 +2402,7 @@ export class Desk {
   }
 
   // Each member's description and diff (cached per commit, as its review reads them), then your agent's read of them all,
-  // tool-less. What fails is kept beside the last design, for these members.
+  // which may clone their repos to settle what it can. What fails is kept beside the last design, for these members.
   private runDesign(p: Project): Effect.Effect<void> {
     const started = Date.now();
     return Effect.gen({ self: this }, function* () {
@@ -2420,9 +2421,17 @@ export class Desk {
         { concurrency: 3 },
       );
       const review = this.review;
-      const out = yield* review?.design
-        ? review.design(designPrompt(this.me(), members), this.agentDir(), DESIGN_SCHEMA, this.agent(), this.agentRuns(), (a) =>
-            rolloutAgain(a, members),
+      const ask = review?.design?.bind(review);
+      // A scratch folder of its own, for the repos it clones to answer what it can; gone once it's written.
+      const out = yield* ask
+        ? Effect.acquireUseRelease(
+            Effect.sync(() => fs.mkdtempSync(path.join(os.tmpdir(), "inbox-design-"))),
+            (work) =>
+              ask(designPrompt(this.me(), members), work, DESIGN_SCHEMA, this.agent(), this.agentRuns(), (a) => rolloutAgain(a, members)),
+            (work) =>
+              Effect.sync(() => {
+                fs.rmSync(work, { recursive: true, force: true });
+              }),
           )
         : Effect.fail(new Conflict({ message: "Designs need your agent, which this desk doesn't run" }));
       if (out.again) {

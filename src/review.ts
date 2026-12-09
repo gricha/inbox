@@ -981,7 +981,8 @@ export const askAgent = (prompt: string, opts: { command?: string } & AskOpts): 
 export const askDeep = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
   askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs) });
 
-// A project's design on your agent: tool-less, as the judge is, since it reads only the PRs' text and diffs.
+// A project's design on your agent, in a scratch folder: it may clone the PRs' repos and read what their diffs don't show,
+// behind the deep review's fence (never a push or a GitHub write), so it answers what it can instead of asking you.
 export const askDesign = (
   prompt: string,
   dir: string,
@@ -989,7 +990,7 @@ export const askDesign = (
   agent: DriverId,
   runs: AgentRuns,
   again?: (answer: unknown) => string | null,
-) => askAgent(prompt, { dir, schema, agent, ...runsOf(agent, runs), ...(again && { again }) }).pipe(as("review"));
+) => askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs), ...(again && { again }) }).pipe(as("review"));
 
 // The owner's own codex, as claude is: DESK_CODEX points tests and QA at a fake.
 export const codexCommand = () => (process.env.DESK_CODEX?.trim() ? process.env.DESK_CODEX : "codex");
