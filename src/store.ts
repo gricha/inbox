@@ -41,6 +41,7 @@ export interface ActionEvent {
   before: StateRow;
   undone: boolean;
   agent: string | null; // an agent's hand-back, or the old desk-run coordinator's; null: you, from the UI, the CLI or your own agent
+  part_of: number | null; // the action this one is part of (a project's row: its lead's), which undo takes back with it
 }
 
 export const emptyState = (id: string): StateRow => ({
@@ -138,6 +139,7 @@ export class Store {
     const cols = new Set(columns("state"));
     if (!cols.has("section")) this.db.exec("ALTER TABLE state ADD COLUMN section TEXT");
     if (!cols.has("place")) this.db.exec("ALTER TABLE state ADD COLUMN place TEXT");
+    if (!columns("events").includes("part_of")) this.db.exec("ALTER TABLE events ADD COLUMN part_of INTEGER");
     // kept() runs once per board a recompute places: this reads only the few kept rows.
     this.db.exec("CREATE INDEX IF NOT EXISTS hits_kept ON hits (item_id) WHERE kept = 1");
   }
@@ -352,11 +354,19 @@ export class Store {
 
   // --- undo log
 
-  logAction(itemId: string, action: string, before: StateRow, at: string, agent?: string): number {
+  logAction(itemId: string, action: string, before: StateRow, at: string, agent?: string, partOf?: number): number {
     const r = this.db
-      .prepare("INSERT INTO events (at, item_id, action, before, agent) VALUES (?, ?, ?, ?, ?)")
-      .run(at, itemId, action, JSON.stringify(before), agent ?? null);
+      .prepare("INSERT INTO events (at, item_id, action, before, agent, part_of) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(at, itemId, action, JSON.stringify(before), agent ?? null, partOf ?? null);
     return Number(r.lastInsertRowid);
+  }
+
+  // The actions logged as part of this one, not yet undone.
+  partsOf(seq: number): ActionEvent[] {
+    return this.db
+      .prepare("SELECT * FROM events WHERE part_of = ? AND undone = 0 ORDER BY seq")
+      .all(seq)
+      .flatMap((r) => rowToAction(r) ?? []);
   }
 
   // What can't be undone goes in the same log, stored as undone: GitHub writes (approve, ready).
@@ -649,6 +659,7 @@ function rowToAction(r: Record<string, unknown>): ActionEvent | null {
     before,
     undone: r.undone === 1,
     agent: textOrNull(r.agent),
+    part_of: r.part_of === null ? null : int(r.part_of),
   };
 }
 

@@ -105,6 +105,10 @@ interface Took {
 }
 
 const LEAVES = new Set<Action>(["done", "snooze", "mute"]);
+// A project's row (a queue's card with project.folded) takes done, snooze, mute and a move for every PR it stands for, by its link.
+const MOVES = new Set<Action>(["urgent", "standard", "fyi"]);
+const actRef = (c: Card, action: Action) =>
+  (LEAVES.has(action) || MOVES.has(action)) && c.project?.folded ? permalink({ project: c.project.id }) : c.id;
 const VERB: Partial<Record<Action, string>> = {
   done: "Done",
   mute: "Muted",
@@ -963,7 +967,7 @@ export function App() {
       if (to) setDrops((x) => [...x.filter((y) => y.id !== c.id), to]);
       return Effect.gen(function* () {
         const started = Date.now();
-        const res = yield* api.act(c.id, action, until);
+        const res = yield* api.act(actRef(c, action), action, until);
         if (to) yield* load();
         undoSeq.current = res.undo_seq ? [res.undo_seq] : []; // before the animation, so a quick Undo undoes this action
         undoWrite.current = null;
@@ -1041,7 +1045,7 @@ export function App() {
       const results = yield* Effect.forEach(
         cs,
         (c) =>
-          api.act(c.id, action, until).pipe(
+          api.act(actRef(c, action), action, until).pipe(
             Effect.map((r) => ({ c, seq: r.undo_seq })),
             Effect.catch((e) => Effect.as(failed(e), null)),
           ),

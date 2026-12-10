@@ -273,7 +273,12 @@ export function oneLinePerProject<K extends string>(sections: Record<K, Card[]>,
       .get(card.project!.id)!
       .filter((id) => id !== card.id)
       .toSorted((a, b) => at(a) - at(b));
-    card.project = { ...card.project!, folded, rows: folded.map((id) => cards.get(id)!) };
+    const rows = folded.map((id) => cards.get(id)!);
+    card.project = { ...card.project!, folded, rows };
+    // Its row's snooze takes them all (Desk.act on its link), so it waits only on what each of them can.
+    const wake = card.wake_on?.filter((u) => rows.every((c) => c.wake_on?.includes(u)));
+    if (wake?.length) card.wake_on = wake;
+    else delete card.wake_on;
     const root = s.nodes.get(card.id)?.root;
     const stacked = folded.filter((id) => root !== undefined && s.nodes.get(id)?.root === root);
     if (card.stack) card.stack = { ...card.stack, folded: stacked };
