@@ -1074,6 +1074,8 @@ export interface InlineAt {
 export interface AiReview {
   verdict: "look" | "skim" | "skip";
   risk: "low" | "medium" | "high";
+  lean?: "ship" | "fix first" | "rethink"; // whether it can land as it is (none: a review from before it said)
+  lean_why?: string; // the one line that decides it
   summary: string;
   since?: string; // a re-review: what changed since your last review, and whether it settles the concerns
   concerns: string[]; // each also a note on its line (written since evidence: the first notes)

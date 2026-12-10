@@ -136,6 +136,8 @@ export const AiReviewSchema = schemaOf<AiReview>()(
   Schema.Struct({
     verdict: Schema.Literals(["look", "skim", "skip"]),
     risk: Schema.Literals(["low", "medium", "high"]),
+    lean: opt(Schema.Literals(["ship", "fix first", "rethink"])),
+    lean_why: opt(Schema.String),
     summary: Schema.String,
     since: opt(Schema.String),
     concerns: arrayOf(Schema.String),

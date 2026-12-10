@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { LEAN } from "./DeepSection.tsx";
 import { JOB_ATTEMPTS, type AiReview, type Job } from "../../../src/types.ts";
 import { blocks, inline, lead, unlinked } from "../../../src/prose.ts";
 import { FIT } from "../../../src/sections.ts";
@@ -8,7 +9,9 @@ import { ProseBlocks, spans, withCode } from "./Prose.tsx";
 
 // The AI review's read, from the review or, until it lands, from its row's preflight (no model or time yet).
 export type AiShown = Pick<AiReview, "verdict" | "risk" | "summary" | "since" | "concerns"> &
-  Partial<Pick<AiReview, "model" | "at" | "intent" | "risk_reasons" | "interfaces" | "improvements" | "diagrams" | "guide">>;
+  Partial<
+    Pick<AiReview, "model" | "at" | "intent" | "risk_reasons" | "interfaces" | "improvements" | "diagrams" | "guide" | "lean" | "lean_why">
+  >;
 
 export function AiSection({
   ai,
@@ -106,6 +109,13 @@ export function AiSection({
       {ai && (
         <>
           {first.length > 0 && <p className="rv-gist">{spans(unlinked(first))}</p>}
+          {/* Whether it can land as it is, as a deep review and a stack's review say it. */}
+          {ai.lean && (
+            <div className={cls("dp-verdict", `dp-${ai.lean.replace(" ", "-")}`)}>
+              <b className="dp-lean">{LEAN[ai.lean]}</b>
+              <span>{withCode(ai.lean_why ?? "")}</span>
+            </div>
+          )}
           {ai.intent?.stack && <Named name="In the stack">{spans(unlinked(inline(ai.intent.stack)))}</Named>}
           {ai.intent && FIT[ai.intent.fit] && ai.intent.gap && (
             <Named name={FIT[ai.intent.fit] ?? ""}>{spans(unlinked(inline(ai.intent.gap)))}</Named>

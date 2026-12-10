@@ -387,6 +387,8 @@ export const deepGuide = (deep: DeepReview, files: ReviewFile[], ai: AiReview | 
     ...base,
     verdict: deep.verdict,
     risk: deep.risk_level,
+    lean: deep.lean,
+    lean_why: deep.lean_why,
     risk_reasons: deep.risk_reasons,
     intent: { goal: deep.goal, fit: deep.intent_fit, gap: deep.fit, stack: "" },
     ...(deep.since && { since: deep.since }),

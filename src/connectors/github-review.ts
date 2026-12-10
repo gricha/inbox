@@ -80,6 +80,11 @@ const SECTIONS: readonly { id: string; text: (c: SkillContext) => string }[] = [
         : `- verdict: "look" (read it closely), "skim" (glance at it) or "skip" (trivial, or not theirs to review). High risk is never "skip".`,
   },
   {
+    id: "lean",
+    text: (c) =>
+      `- lean and lean_why: whether it can land as it is, "ship", "fix first" or "rethink", and the one line that decides it. Ship when nothing you found must change; fix first when a concern you'd bet on must change before it lands; rethink when the change is wrong for what it's for. Risk is how bad it would be if wrong, lean is whether it is: low risk can need fixing and high risk can ship.${c.stacked ? " In a stack, judge it for its part, weighed against the stack's verdict when there is one." : ""}`,
+  },
+  {
     id: "summary",
     text: () =>
       `- summary: how it does it, naming the main functions or files; two sentences when the risk is low, at most three otherwise.`,

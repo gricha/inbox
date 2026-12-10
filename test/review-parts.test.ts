@@ -52,6 +52,10 @@ test("the risk the reviewer judged sets every cap: low keeps one concern and thr
   assert.equal(high.improvements!.length, 1);
   assert.equal(high.notes.length, 5);
   assert.equal(parseReview({ ...answer("high"), verdict: "skip" }, [FILE]).verdict, "skim", "high risk is never skip");
+  const lean = parseReview({ ...answer("low"), lean: "fix first", lean_why: "The retry never stops." }, [FILE]);
+  assert.deepEqual([lean.lean, lean.lean_why], ["fix first", "The retry never stops."], "low risk can still need a fix");
+  const none = parseReview({ ...answer("low"), lean: "maybe", lean_why: "x" }, [FILE]);
+  assert.equal("lean" in none, false, "no lean it doesn't know");
 });
 
 test("a look range is clipped to its hunk and 15 lines, and lands on its hunk in the reading order; one whose quote isn't in the diff is out", () => {

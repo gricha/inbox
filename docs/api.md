@@ -541,8 +541,10 @@ interface Checks {
 }
 
 interface AiReview {
-  verdict: "look" | "skim" | "skip";
-  risk: "low" | "medium" | "high";
+  verdict: "look" | "skim" | "skip"; // how much of your attention it needs
+  risk: "low" | "medium" | "high"; // how bad it would be if wrong
+  lean?: "ship" | "fix first" | "rethink"; // whether it can land as it is, as a deep review and a stack's review say it
+  lean_why?: string; // the one line that decides it
   summary: string;
   since?: string; // a re-review: what changed since your review
   concerns: string[]; // each also a note on its line

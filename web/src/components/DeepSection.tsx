@@ -2,7 +2,7 @@ import type { DeepReview } from "../../../src/types.ts";
 import { ago, cls } from "../format.ts";
 import { withCode } from "./Prose.tsx";
 
-const LEAN = { ship: "Ship", "fix first": "Fix first", rethink: "Rethink" } as const;
+export const LEAN = { ship: "Ship", "fix first": "Fix first", rethink: "Rethink" } as const;
 
 // The review's top (src/deep.ts): the intent under its heading and how the PR fits it; the lean, the line that decides it
 // and a link to its step; then how behaviour changes, its blast radius and what it couldn't settle. Findings are in the steps.
