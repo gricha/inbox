@@ -183,6 +183,7 @@ export const api = {
   queue: () => call<QueueView>("GET", "/api/queue"),
   item: (id: string) => call<ItemDetail>("GET", `/api/item?id=${encodeURIComponent(id)}`),
   project: (id: string) => call<ProjectView>("GET", `/api/projects/${encodeURIComponent(id)}`),
+  testNotify: () => call<{ apps: number }>("POST", "/api/notify/test", {}),
   writeDesign: (id: string) => call<{ ok: true; running: string }>("POST", `/api/projects/${encodeURIComponent(id)}/design`, {}),
   // A PR or an issue the desk doesn't have, from a pasted link: fetched and pinned (inbox add). Nothing goes to GitHub.
   add: (id: string) => call<{ ok: true; item: ItemDetail; undo_seq: number }>("POST", "/api/add", { id }),

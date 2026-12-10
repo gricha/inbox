@@ -857,6 +857,15 @@ export class Desk {
     for (const fn of this.notifyListeners) fn(title, body);
   }
 
+  // POST /api/notify/test: one notification now, the way a receipt goes, quiet hours or not. `apps`: the desktop apps showing
+  // it; 0 means the desk showed it itself (osascript, notify-send), as no app follows it.
+  testNotify(): { apps: number } {
+    const apps = this.notifyListeners.size;
+    this.log(`test notification: to ${apps ? `${apps} ${apps === 1 ? "app" : "apps"}` : "the desk's own notifier"}`);
+    this.notify("Inbox", "Notifications from your desk show here.");
+    return { apps };
+  }
+
   mayNotify(): boolean {
     return this.settings["notify.enabled"] && !inQuietHours(this.settings["notify.quiet"], this.now());
   }

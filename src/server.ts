@@ -593,6 +593,14 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       { log },
     ),
   );
+  // A notification now, to see that they reach you: it writes nothing.
+  app.post("/api/notify/test", (c) =>
+    respond(
+      c,
+      Effect.andThen(up, () => Effect.sync(() => desk.testNotify())),
+      { log },
+    ),
+  );
   // Its design written again, as a review is: your window or your own agent may start one; it writes nothing outward.
   app.post("/api/projects/:id{.+}/design", (c) =>
     respond(

@@ -5033,6 +5033,7 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     if (Result.isFailure(got)) throw new HttpError(404, got.failure.message);
     return got.success;
   }
+  if (route === "POST /api/notify/test") return { apps: 1 };
   if (route === "GET /api/item") return detail(resolve(url.searchParams.get("id") ?? ""));
   const project = /^\/api\/projects\/(.+?)(\/design)?$/.exec(url.pathname);
   if (project) {

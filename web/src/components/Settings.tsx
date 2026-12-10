@@ -425,6 +425,8 @@ const AFTER: Record<string, (p: PartProps) => ReactNode> = {
       </div>
     );
   },
+  // A notification now, the way a receipt goes: to see that they reach you.
+  "notify.quiet": (p) => <TestNotify flash={p.flash} />,
   // The items whose own agent runs now: each ask about an item goes to that item's session.
   "agent.coordinator": ({ view }) =>
     view.item_agents.length > 0 && (
@@ -449,6 +451,49 @@ const AFTER: Record<string, (p: PartProps) => ReactNode> = {
       </div>
     ),
 };
+
+function TestNotify({ flash }: { flash: (text: string, error?: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="setting s-status">
+      <div className="s-label-col">
+        <p className="s-label">Test notification</p>
+        <p className="s-help">
+          One now, quiet hours or not, the way the desk sends them. None showing: allow Inbox in macOS System Settings, under Notifications.
+        </p>
+      </div>
+      <div className="s-control">
+        <button
+          type="button"
+          className="act"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            runUi(
+              api.testNotify().pipe(
+                Effect.match({
+                  onSuccess: ({ apps }) => {
+                    flash(apps ? "Sent to the Inbox app" : "Sent: no Inbox app follows this desk, so the desk showed it itself");
+                  },
+                  onFailure: (e) => {
+                    flash(e.message, true);
+                  },
+                }),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    setBusy(false);
+                  }),
+                ),
+              ),
+            );
+          }}
+        >
+          Send one
+        </button>
+      </div>
+    </div>
+  );
+}
 
 // A view's own head under the page's: its name and one line.
 function ViewHead({ id, line }: { id: string; line: string }) {
