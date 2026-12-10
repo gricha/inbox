@@ -94,6 +94,8 @@ const unborrowable = (clone: string) =>
     return promisor.trim() ? "it's partial" : null;
   });
 
+export const CHECKOUT_FAILED = "couldn't check out this PR's head";
+
 // The PR's head from your clone of its repo, or GitHub's, or why not, in words its review shows.
 export const checkoutFor = (
   home: string,
@@ -105,7 +107,7 @@ export const checkoutFor = (
   const found = find(item.repo);
   const failed = (clone: string | null) => (cause: unknown) =>
     new NoCheckout({
-      message: `couldn't check out this PR's head ${clone ? `from your clone at ${clone}` : "from GitHub"}: ${messageOf(cause)}`,
+      message: `${CHECKOUT_FAILED} ${clone ? `from your clone at ${clone}` : "from GitHub"}: ${messageOf(cause)}`,
       cause,
     });
   const from = (clone: string | null) =>

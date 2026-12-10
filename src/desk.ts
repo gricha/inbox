@@ -3349,10 +3349,11 @@ export class Desk {
   private aiFailed(id: string, err: unknown): void {
     if (this.stopped) return; // killed with the desk
     const message = messageOf(err);
-    // No checkout of this PR (no clone, a fetch that failed): its own, said on it, never a reason to pause the rest.
+    // No checkout of this PR (no clone, a fetch that failed): said on it, never a reason to pause the rest. It costs no
+    // agent call and is usually the machine's (git broken, offline), so it spends no try and is retried later.
     if (err instanceof NoCheckout) {
       this.log(`AI review of ${id} not written: ${message}`);
-      this.jobs.tried("ai_review", id, message);
+      this.jobs.held("ai_review", id, message, this.now().getTime() + AI_RETRY);
       return;
     }
     report(err, "ai_review", id);

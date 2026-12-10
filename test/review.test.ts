@@ -2176,6 +2176,12 @@ test("a PR with no checkout to read gets no review, says why on it, and pauses n
     assert.equal(v.ai_error, NONE, "said on it, in words its review shows");
   }
   assert.equal(t.desk.aiPaused, null, "two in a row pause nothing");
+  const job = t.desk.jobs.get("ai_review", "acme/api#1");
+  assert.deepEqual(
+    [job?.state, job?.attempts, job?.retry_at],
+    ["queued", 0, new Date(NOW.getTime() + 30 * 60_000).toISOString()],
+    "a checkout costs no agent call and is usually the machine's: no try spent, tried again in half an hour",
+  );
   assert.ok(t.logs.includes(`AI review of acme/api#1 not written: ${NONE}`));
   await t.f.release("acme/api#3");
   assert.equal((await run(t.desk.reviewView("acme/api#3"))).ai?.verdict, "skim");
