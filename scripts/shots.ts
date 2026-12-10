@@ -3856,7 +3856,7 @@ const SHOTS: Shot[] = [
         hs.filter((h, i) => i === 0 || h.path !== hs[i - 1]!.path || h.level !== hs[i - 1]!.level).map((h) => tests(h.path));
       const steps = o.steps ?? [];
       const want = steps.flatMap((st, i) => [
-        `# ${i + 1} of ${steps.length} ${st.title}${st.body ? ` ${st.body.replaceAll("`", "")}` : ""}${st.check ? ` Check: ${st.check}` : ""}${st.note ? ` ${st.note}` : ""}`,
+        `# ${i + 1} of ${steps.length} ${st.title}${st.body ? ` ${st.body.replaceAll("`", "")}` : ""}${st.check ? ` Checked: ${st.check}` : ""}${st.note ? ` ${st.note}` : ""}`,
         ...runs(st.hunks),
       ]);
       if (steps.length < 2) bad(`the review has ${steps.length} steps`);

@@ -1331,7 +1331,7 @@ export function Review({
                             {steps[k]!.body && <p className="rv-step-body">{spans(unlinked(inline(steps[k]!.body)))}</p>}
                             {steps[k]!.check && (
                               <p className="rv-step-body">
-                                <b>Check:</b> {spans(unlinked(inline(steps[k]!.check)))}
+                                <b>Checked:</b> {spans(unlinked(inline(steps[k]!.check)))}
                               </p>
                             )}
                             {steps[k]!.note && <p className="rv-step-body rv-step-note">{spans(unlinked(inline(steps[k]!.note)))}</p>}

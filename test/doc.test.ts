@@ -108,7 +108,7 @@ test("the page has every part, draws the diagram as SVG, and runs nothing", asyn
     "Lease.renew()",
     "1 of 2",
     "The lease",
-    "Check:",
+    "Checked:",
     "Look here, lines 2–4:",
     "A renewal after expiry should be refused, not thrown.",
     "Takes a lease before running.",

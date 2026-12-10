@@ -312,7 +312,7 @@ function diffs(
           { class: "rv-step", id: `rv-step-${k}` },
           el("h2", { class: "rv-step-head" }, el("span", { class: "rv-step-n" }, `${k + 1} of ${steps.length}`), " ", st.title),
           st.body && el("p", { class: "rv-step-body" }, words(st.body)),
-          st.check && el("p", { class: "rv-step-body" }, el("b", {}, "Check:"), " ", words(st.check)),
+          st.check && el("p", { class: "rv-step-body" }, el("b", {}, "Checked:"), " ", words(st.check)),
           st.note && el("p", { class: "rv-step-body rv-step-note" }, words(st.note)),
           st.diagram && figure(st.diagram),
         ),
