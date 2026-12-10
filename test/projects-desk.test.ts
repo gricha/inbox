@@ -45,7 +45,7 @@ const DESIGN = {
   parts: [{ ref: "api#1", role: "core", does: "Picks the model" }],
   review_order: ["api#1", "web#2"],
   concerns: [],
-  questions: ["Which default?"],
+  questions: [{ ask: "Which default?", checked: "neither PR's description nor its config says" }],
   diagrams: [],
 };
 
@@ -98,11 +98,10 @@ test("a project across repos is one row, its view starts its design, and your ma
     open: 2,
     size: 2,
     repos: 2,
-    design: "unread",
     folded: [row!.id === API ? WEB : API],
   });
   const signals = (await run(t.desk.item(WEB))).signals.pr;
-  assert.deepEqual([signals.project, signals.project_prs, signals.project_repos, signals.project_reviewed], [API, 2, 2, false]);
+  assert.deepEqual([signals.project, signals.project_prs, signals.project_repos], [API, 2, 2]);
 
   const first = await run(t.desk.projectView(WEB));
   assert.equal(first.design_running !== null || first.design !== null, true, "opening it starts its design");
@@ -130,16 +129,10 @@ test("a project across repos is one row, its view starts its design, and your ma
   assert.match(t.asked[0]!, /## api#1 \(open[^\n]*, needs web#2 first,[\s\S]*Needs acme\/web#2[\s\S]*\+export const model = pick\(\);/);
   assert.equal(v.lead, API, "the PR that names the other gets the comments");
 
-  await run(t.desk.markDesign(API, true));
-  assert.equal(cards(t).find((c) => c.project)?.project?.design, "reviewed");
-  assert.equal((await run(t.desk.item(API))).signals.pr.project_reviewed, true);
-  assert.equal((await run(t.desk.item(WEB))).project?.reviewed !== null, true);
-
-  // A third PR naming the API one makes it a new set of PRs: its design is stale and your mark is gone.
+  // A third PR naming the API one makes it a new set of PRs: its design is stale.
   t.gh.items.set("acme/api#3", reviewAsk(3, { links: [API], created_at: "2026-10-22T00:00:00Z" }));
   await run(t.desk.sync());
   const grown = await run(t.desk.projectView(API));
-  assert.equal(grown.reviewed, null);
   assert.equal(grown.members.length, 3);
   await until(async () => Object.keys((await run(t.desk.projectView(API))).design?.heads ?? {}).length === 3);
   assert.equal(t.asked.length, 2, "written again for the three");

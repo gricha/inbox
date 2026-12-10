@@ -119,7 +119,11 @@ test("of the agent's answer, only what names members and quotes their diffs is k
       ],
       concerns: [{ refs: ["#133418", "getsentry/sentry#133418"], body: "No default" }],
       review_order: ["sentry#133418", "getsentry/seer#10138", "seer#10135", "seer#10135", "other/repo#1"],
-      questions: ["Why not a header?", ""],
+      questions: [
+        { ask: "Why not a header?", checked: "seer#10135's description and src/seer/models.py say nothing of a header" },
+        { ask: "Is the default right?", checked: "" },
+        "Unchecked, from before",
+      ],
       diagrams: [
         { id: "flow", title: "Who sends what", caption: "", source: 'flowchart LR\n  S["Sentry"] --> R["Seer"]\n  R --> M[("Model")]' },
         { id: "bad", title: "", caption: "", source: "graph TD\nA-->B" },
@@ -153,7 +157,11 @@ test("of the agent's answer, only what names members and quotes their diffs is k
   );
   assert.deepEqual(d.concerns, [{ ids: ["getsentry/sentry#133418"], body: "No default" }]);
   assert.deepEqual(d.review, ["getsentry/sentry#133418", "getsentry/seer#10135"], "open members, each once, as the agent ordered them");
-  assert.deepEqual(d.questions, ["Why not a header?"]);
+  assert.deepEqual(
+    d.asks,
+    [{ ask: "Why not a header?", checked: "seer#10135's description and src/seer/models.py say nothing of a header" }],
+    "only a question that says where it looked: one it could have answered isn't the author's",
+  );
   assert.deepEqual(
     d.diagrams.map((x) => x.id),
     ["flow"],

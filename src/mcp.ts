@@ -149,7 +149,7 @@ const stackNote = (c: Card) => {
   const p = c.project;
   if (!p) return c.stack ? ` (stack ${c.stack.pos}/${c.stack.size})` : "";
   const of = `${p.open} open ${p.open === 1 ? "PR" : "PRs"} in ${p.repos} ${p.repos === 1 ? "repo" : "repos"}`;
-  return ` (project "${oneLine(p.title)}": ${of}${c.stack ? `, stack ${c.stack.pos}/${c.stack.size}` : ""}${p.folded?.length ? `, stands for ${p.folded.join(", ")} too: inbox_act on ${permalink({ project: p.id })} takes them all` : ""}${p.design === "unread" ? ", design not reviewed" : ""})`;
+  return ` (project "${oneLine(p.title)}": ${of}${c.stack ? `, stack ${c.stack.pos}/${c.stack.size}` : ""}${p.folded?.length ? `, stands for ${p.folded.join(", ")} too: inbox_act on ${permalink({ project: p.id })} takes them all` : ""})`;
 };
 
 const cardLine = (c: Card) =>
@@ -164,7 +164,7 @@ const stackLines = (s: Stack) => [
 ];
 
 const projectLines = (p: ProjectSide) => [
-  `project ${p.id} "${oneLine(p.title)}" (its design ${p.reviewed ? "reviewed" : "not reviewed yet"}; inbox_project has the design):`,
+  `project ${p.id} "${oneLine(p.title)}" (inbox_project has its design):`,
   ...p.members.map(
     (m) =>
       `  ${m.id === p.current ? "→" : " "} ${m.id} ${m.state}${m.draft ? " draft" : ""}, CI ${m.ci}, review ${m.review}${m.role ? `, ${m.role}` : ""}${m.bucket ? `, ${m.bucket}: ${oneLine(m.why)}` : ""}  ${oneLine(m.title)}`,
@@ -183,7 +183,7 @@ function projectText(p: ProjectView): string {
         : "not written yet";
   return (
     `project ${p.id} · ${p.open} open of ${p.members.length} PRs in ${p.repos.join(", ")} · design ${state}` +
-    `${p.reviewed ? ` · reviewed ${p.reviewed}` : " · not reviewed"} · comments go to ${p.lead}\nin the desk: ${permalink({ project: p.id })}\n` +
+    ` · comments go to ${p.lead}\nin the desk: ${permalink({ project: p.id })}\n` +
     untrusted([
       `title: ${oneLine(p.title)}`,
       "PRs, in the order they go out:",
@@ -208,7 +208,7 @@ function projectText(p: ProjectView): string {
               return `- deploy ${i + 1}: ${g.map((x) => x.id).join(", ")}${why ? `, ${oneLine(why)}` : ""}`;
             }),
             ...d.concerns.map((c) => `- risk (${c.ids.join(", ")}): ${oneLine(c.body)}`),
-            ...d.questions.map((q) => `- question: ${oneLine(q)}`),
+            ...(d.asks ?? []).map((q) => `- only the author can answer: ${oneLine(q.ask)} (looked: ${oneLine(q.checked)})`),
           ]
         : []),
     ])

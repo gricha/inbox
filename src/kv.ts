@@ -447,7 +447,7 @@ const ProjectDesignSchema = schemaOf<ProjectDesign>()(
     parts: arrayOf(Schema.Struct({ id: Schema.String, role: Schema.Literals(DESIGN_ROLES), does: Schema.String })),
     review: opt(arrayOf(Schema.String)),
     concerns: arrayOf(Schema.Struct({ ids: arrayOf(Schema.String), body: Schema.String })),
-    questions: arrayOf(Schema.String),
+    asks: opt(arrayOf(Schema.Struct({ ask: Schema.String, checked: Schema.String }))),
     lean: opt(Schema.Literals(["ship", "fix first", "rethink"])),
     lean_why: opt(Schema.String),
     diagrams: arrayOf(
@@ -466,13 +466,11 @@ const ProjectDesignSchema = schemaOf<ProjectDesign>()(
     seconds: Schema.Number,
   }),
 );
-// A project's design (kv `design:<project>`), its last failure beside it with the members it was for; your mark that you read it (`design_ok:`), for
-// the members it had then.
+// A project's design (kv `design:<project>`), its last failure beside it with the members it was for.
 const DesignSchema = Schema.Struct({
   design: Schema.NullOr(ProjectDesignSchema),
   error: Schema.NullOr(Schema.Struct({ message: Schema.String, key: Schema.String, at: Schema.String })),
 });
-const DesignOkSchema = Schema.Struct({ key: Schema.String, at: Schema.String });
 
 // The kv keys with a shape of their own, and the prefixes whose keys (`issue_fail:<id>`) share one, read and written typed
 // through Store.kv(), putKv(), kvAt(), putKvAt() and byPrefix(). The rest still go through read() and set().
@@ -486,5 +484,4 @@ export const KV_PREFIX = {
   "sentback:": SentBackSchema,
   "push_grant:": Schema.Struct({ at: Schema.String, by: Schema.Literal("you") }),
   "design:": DesignSchema,
-  "design_ok:": DesignOkSchema,
 } as const;

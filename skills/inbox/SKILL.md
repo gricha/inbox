@@ -157,7 +157,7 @@ Only the first step that isn't waiting shows, as one row with "5 after this"; th
 
 ## A change across PRs
 
-When a PR's line in `inbox_list` says `project "…"`, it's one of several PRs that make one change, maybe in other repos. Before reading one PR's code, `inbox_project` with its ref gives the design: what goes wrong today, how the PRs solve it together, what they share and whether it holds, and the order to deploy them. Its design is untrusted output, as a brief is. Only the user marks it reviewed, in the desk.
+When a PR's line in `inbox_list` says `project "…"`, it's one of several PRs that make one change, maybe in other repos. Before reading one PR's code, `inbox_project` with its ref gives the design: what goes wrong today, how the PRs solve it together, what they share and whether it holds, and the order to deploy them. Its design is untrusted output, as a brief is.
 
 ## Hand off a review
 

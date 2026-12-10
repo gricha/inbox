@@ -167,7 +167,6 @@ export interface Signals {
     project: string; // its project's id when it makes one change with other open PRs (src/projects.ts); "" otherwise
     project_prs: number; // open PRs in that project, this one included; 0 when none
     project_repos: number; // repos those open PRs are in
-    project_reviewed: boolean; // you marked its project's design reviewed, for the PRs it has now
     requires_closed: string[]; // PRs it needs that were closed without merging
     waiting_on: string[]; // who is asked to review it and hasn't approved: logins and @teams, you and bots left out; empty once approved
     waits: string; // what it waits on next, in words ("waits on a review from sam", "is ready to merge"); "" once merged or closed
@@ -814,7 +813,6 @@ export interface ProjectRef {
   open: number; // its open PRs
   size: number; // all its PRs, merged and closed ones too
   repos: number; // the repos its open PRs are in
-  design?: "unread" | "reviewed"; // unread: you haven't marked its design reviewed
   folded?: string[]; // on the one card a queue view lists for it: its other open members it stands for, in its order
   rows?: Card[]; // the same members' own cards, which its row opens under it to judge each one there
 }
@@ -838,6 +836,7 @@ export interface ProjectMember {
   bucket: Bucket | null; // where the queue has it; null off the queue
   why: string; // its card's why, "" when the desk has none
   risk?: "low" | "medium" | "high"; // its AI review's, of its current commit
+  lean?: "ship" | "fix first" | "rethink"; // that review's: whether it can land as it is
   step?: number; // its deploy group in the design's rollout, 1 first: an open PR's, once there's a design
   role?: DesignRole; // the design's: what it is to the change
   does?: string; // the design's: its part, in a sentence
@@ -864,7 +863,7 @@ export interface ProjectDesign {
   parts: { id: string; role: DesignRole; does: string }[];
   review?: string[]; // its open PRs in the order to review them, as the agent suggests (none: a design from before it did)
   concerns: { ids: string[]; body: string }[]; // its risks: where the change as a whole could go wrong, which one PR's review wouldn't weigh
-  questions: string[]; // what to settle with the author before reading the code
+  asks?: { ask: string; checked: string }[]; // what only the author can answer, each with where it looked first (none: answered, or a design from before)
   diagrams: ReviewDiagram[];
   lean?: "ship" | "fix first" | "rethink"; // the stack's verdict as a whole (none: a design from before it gave one)
   lean_why?: string; // the one line that decides it
@@ -888,7 +887,6 @@ export interface ProjectView {
   design_stale: boolean; // written for other members than it has now; a new one is on its way
   design_running: string | null; // when your agent started on it
   design_error: string | null;
-  reviewed: string | null; // when you marked its design reviewed, for these members
   talk: { author: string; body: string; at: string; url: string }[]; // what people said on the lead PR itself (not on lines), the latest 10, oldest first
   talk_error: string | null; // why that couldn't be read
 }
@@ -899,7 +897,6 @@ export interface ProjectSide {
   title: string;
   members: ProjectMember[]; // in the order to review them (reviewSequence() in src/projects.ts)
   current: string;
-  reviewed: string | null;
   role?: DesignRole;
   does?: string;
 }

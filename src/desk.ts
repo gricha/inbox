@@ -1735,7 +1735,6 @@ export class Desk {
     }
     for (const p of projects.list.values()) {
       const ref = (id: string) => projectRef(p, (x) => entries.get(x)?.item, id, "");
-      const reviewed = !!this.designReviewed(p);
       for (const id of p.members) {
         const r = ref(id);
         if (r)
@@ -1743,7 +1742,6 @@ export class Desk {
             project: p.id,
             project_prs: r.open,
             project_repos: r.repos,
-            project_reviewed: reviewed,
           });
       }
     }
@@ -2264,16 +2262,9 @@ export class Desk {
     return this.store.kvAt("design:", p.id)?.design?.title ?? snap.entries.get(p.lead)?.item.title ?? "";
   }
 
-  // When you marked its design reviewed, for the members it has now; a new member makes it unread again.
-  designReviewed(p: Project): string | null {
-    const ok = this.store.kvAt("design_ok:", p.id);
-    return ok?.key === p.key ? ok.at : null;
-  }
-
   projectRef(id: string, snap: Snapshot): ProjectRef | undefined {
     const p = this.projectOf(id, snap);
-    const ref = p && projectRef(p, (x) => snap.entries.get(x)?.item, id, this.projectTitle(p, snap));
-    return ref && { ...ref, design: this.designReviewed(p) ? "reviewed" : "unread" };
+    return p && projectRef(p, (x) => snap.entries.get(x)?.item, id, this.projectTitle(p, snap));
   }
 
   private projectMember(id: string, snap: Snapshot, design: ProjectDesign | null): ProjectMember {
@@ -2296,7 +2287,7 @@ export class Desk {
       size: { add: it.additions, del: it.deletions },
       bucket: at.bucket,
       why: at.why,
-      ...(ai?.head_oid === it.head_oid && { risk: ai.risk }),
+      ...(ai?.head_oid === it.head_oid && { risk: ai.risk, ...(ai.lean && { lean: ai.lean }) }),
       ...(part && { role: part.role, does: part.does }),
     };
   }
@@ -2312,7 +2303,6 @@ export class Desk {
       title: this.projectTitle(p, snap),
       members: this.reviewing(p, snap, design).map((m) => this.projectMember(m, snap, design)),
       current: id,
-      reviewed: this.designReviewed(p),
       ...(part && { role: part.role, does: part.does }),
     };
   }
@@ -2373,7 +2363,6 @@ export class Desk {
         design_stale: !!design && design.key !== p.key,
         design_running: running,
         design_error: running || kept?.error?.key !== p.key ? null : kept.error.message,
-        reviewed: this.designReviewed(p),
         talk,
         talk_error: said.conversation_error,
       };
@@ -2388,21 +2377,6 @@ export class Desk {
       if (!this.review?.design) return yield* new Conflict({ message: "Designs need your agent, which this desk doesn't run" });
       this.startDesign(p);
       return { ok: true as const, running: this.designing.get(p.id) ?? this.now().toISOString() };
-    });
-  }
-
-  // POST /api/projects/:id/reviewed: you read its design, for the members it has now (`reviewed: false` takes it back).
-  // Nothing is written to GitHub.
-  markDesign(ref: string, reviewed: boolean): Effect.Effect<{ ok: true; reviewed: string | null }, RefError> {
-    return Effect.gen({ self: this }, function* () {
-      const snap = this.snapshot();
-      const p = yield* this.findProject(ref, snap);
-      const at = this.now().toISOString();
-      if (reviewed) this.store.putKvAt("design_ok:", p.id, { key: p.key, at });
-      else this.store.unset(`design_ok:${p.id}`);
-      this.log(`design of ${p.id}: ${reviewed ? "marked reviewed" : "marked unread"}`);
-      this.changed();
-      return { ok: true as const, reviewed: reviewed ? at : null };
     });
   }
 

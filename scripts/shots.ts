@@ -2577,18 +2577,27 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // Your mark on its design and your comment on its lead PR show at once, before the desk answers (it never does here).
+    // The stack under The approach, every PR with its part and its own verdict; no mark to press; and your comment on its lead
+    // PR shows at once, before the desk answers (it never does here).
     name: "project-shows",
     go: async (page) => {
-      await page.route("**/reviewed", stall);
       await page.route("**/comment", stall);
       await at("#/")(page);
       await at(PROJECT)(page);
       await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
-      await page.locator(".pj-acts .act", { hasText: "Mark stack reviewed" }).click();
-      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Stack reviewed" });
-      await marked.waitFor({ timeout: 2000 }).catch(() => {});
-      if (!(await marked.count())) failures.push("project-shows: Mark stack reviewed doesn't show it marked");
+      const order = await page.locator(".project .pj-part .d-head").allTextContents();
+      const after = order.findIndex((h) => h.startsWith("The approach"));
+      if (after < 0 || !order[after + 1]?.startsWith("The stack"))
+        failures.push(`project-shows: The stack isn't right under The approach: ${JSON.stringify(order)}`);
+      const rows = page.locator('.pj-part[aria-label="The stack"] .pj-pr');
+      const n = await rows.count();
+      const parts = await page.locator('.pj-part[aria-label="The stack"] .pj-pr .pj-does').count();
+      if (n < 2 || parts !== n) failures.push(`project-shows: the stack lists ${n} PRs, ${parts} with their part`);
+      if (!(await page.locator('.pj-part[aria-label="The stack"] .pj-lean').count()))
+        failures.push("project-shows: no PR in the stack says its own verdict");
+      if (await page.locator(".pj-acts .act", { hasText: "reviewed" }).count()) failures.push("project-shows: a mark to press is back");
+      if (!(await page.locator('.pj-part[aria-label="Only the author can answer"]').count()))
+        failures.push("project-shows: the question only the author can answer isn't there");
       const text = "Should Load all cap the budget it asks for?";
       await page.locator(".pj-talk .rv-comment-input").fill(text);
       await page.locator(".pj-talk .cv-send").click();

@@ -184,8 +184,6 @@ export const api = {
   item: (id: string) => call<ItemDetail>("GET", `/api/item?id=${encodeURIComponent(id)}`),
   project: (id: string) => call<ProjectView>("GET", `/api/projects/${encodeURIComponent(id)}`),
   writeDesign: (id: string) => call<{ ok: true; running: string }>("POST", `/api/projects/${encodeURIComponent(id)}/design`, {}),
-  markDesign: (id: string, reviewed: boolean) =>
-    call<{ ok: true; reviewed: string | null }>("POST", `/api/projects/${encodeURIComponent(id)}/reviewed`, { reviewed }),
   // A PR or an issue the desk doesn't have, from a pasted link: fetched and pinned (inbox add). Nothing goes to GitHub.
   add: (id: string) => call<{ ok: true; item: ItemDetail; undo_seq: number }>("POST", "/api/add", { id }),
   act: (id: string, action: Action, until?: string) =>

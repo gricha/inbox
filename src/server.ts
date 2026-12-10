@@ -16,7 +16,7 @@ import { refreshSkills, SKILL_MD } from "./agents.ts";
 import { createClient } from "./client.ts";
 import { createGitHub } from "./github/index.ts";
 import { createWriter, type GitHubWriter } from "./github/write.ts";
-import { Desk, type RefError } from "./desk.ts";
+import { Desk } from "./desk.ts";
 import {
   BadRequest,
   Conflict,
@@ -599,12 +599,6 @@ export function createApp(desk: Desk, port: number, remote: Remote = new Remote(
       c,
       Effect.andThen(up, () => desk.writeDesign(c.req.param("id"))),
       { log },
-    ),
-  );
-  // You read its design: { reviewed }. It writes nothing to GitHub, but it changes your rows, so only your hands mark it.
-  app.post("/api/projects/:id{.+}/reviewed", (c) =>
-    write(c, "mark a project's design reviewed in the desk's window", (b): Effect.Effect<{ ok: true }, RefError | BadRequest> =>
-      typeof b.reviewed === "boolean" ? desk.markDesign(c.req.param("id"), b.reviewed) : bad("need { reviewed: true or false }"),
     ),
   );
   // Hunks of a PR you marked viewed, or unmarked: { marks, viewed }. It writes nothing to GitHub, but a mark folds code away,

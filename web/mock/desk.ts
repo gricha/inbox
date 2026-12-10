@@ -1765,7 +1765,6 @@ function signals(r: Rec): Signals {
       project: "",
       project_prs: 0,
       project_repos: 0,
-      project_reviewed: false,
       requires_closed: [],
       waiting_on: s.asked2 ?? [],
       reviewers: (s.reviews ?? []).map(([who]) => who).filter((who, i, all) => who !== ME && who !== s.author && all.indexOf(who) === i),
@@ -2071,7 +2070,12 @@ const DESIGNS: Record<string, MockDesign> = {
         body: "Nothing caps the budget Load all sends, so a user who keeps pressing it gets back the unbounded scan this change set out to stop.",
       },
     ],
-    questions: ["Should a partial table say how many rows it stopped at?"],
+    asks: [
+      {
+        ask: "Should a partial table say how many rows it stopped at, or is that left for a follow-up?",
+        checked: "Neither PR's description, the console's table component nor the planner's issue says",
+      },
+    ],
     lean: "fix first",
     lean_why: "Load all sends no cap, so the console can still ask for the unbounded scan the API now refuses to run.",
     diagrams: PARTIAL_FLOW.ok
@@ -2104,17 +2108,13 @@ const itemAt = (id: string) => {
   const r = recs.find((x) => x.id === id);
   return r && itemOf(r);
 };
-// Your mark on a project's design (Desk.markDesign), by its id: for which PRs, and when.
-const designOk = new Map<string, { key: string; at: string }>();
 const designRunning = new Map<string, string>(); // Write again, as the desk runs it: for a few seconds
 const projectTitle = (p: Project) => DESIGNS[p.id]?.title ?? itemAt(p.lead)?.title ?? "";
-const reviewedAt = (p: Project) => (designOk.get(p.id)?.key === p.key ? designOk.get(p.id)!.at : null);
 
-// As Desk.projectRef(): an open PR's project, by its design's name, and whether you marked that design reviewed.
+// As Desk.projectRef(): an open PR's project, by its design's name.
 function projectCard(id: string): ProjectRef | undefined {
   const p = projectOf(id);
-  const ref = p && projectRef(p, itemAt, id, projectTitle(p));
-  return ref && { ...ref, design: reviewedAt(p) ? "reviewed" : "unread" };
+  return p && projectRef(p, itemAt, id, projectTitle(p));
 }
 
 function projectMember(id: string, design: MockDesign | undefined): ProjectMember {
@@ -2136,7 +2136,10 @@ function projectMember(id: string, design: MockDesign | undefined): ProjectMembe
     size: { add: it.additions, del: it.deletions },
     bucket: status(r) === "active" && at ? shownAt(r, at).bucket : null,
     why: at ? shownAt(r, at).why : "",
-    ...(reviews.get(r.id)?.head_oid === it.head_oid && { risk: reviews.get(r.id)!.risk }),
+    ...(reviews.get(r.id)?.head_oid === it.head_oid && {
+      risk: reviews.get(r.id)!.risk,
+      ...(reviews.get(r.id)!.lean && { lean: reviews.get(r.id)!.lean }),
+    }),
     ...(part && { role: part.role, does: part.does }),
   };
 }
@@ -2155,7 +2158,6 @@ function projectSide(id: string): ProjectSide | null {
       design?.review ?? [],
     ).map((m) => projectMember(m, design)),
     current: id,
-    reviewed: reviewedAt(p),
     ...(part && { role: part.role, does: part.does }),
   };
 }
@@ -2194,7 +2196,6 @@ function projectView(ref: string): ProjectView {
     design_stale: false,
     design_running: running,
     design_error: null,
-    reviewed: reviewedAt(p),
     talk: (TALK.get(p.lead) ?? [])
       .filter((c) => c.path === null)
       .flatMap((c) => c.comments.filter((k) => !k.bot))
@@ -5033,20 +5034,11 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
     return got.success;
   }
   if (route === "GET /api/item") return detail(resolve(url.searchParams.get("id") ?? ""));
-  const project = /^\/api\/projects\/(.+?)(\/design|\/reviewed)?$/.exec(url.pathname);
+  const project = /^\/api\/projects\/(.+?)(\/design)?$/.exec(url.pathname);
   if (project) {
     const ref = decodeURIComponent(project[1]!);
     if (req.method === "GET" && !project[2]) return projectView(ref);
     const p = projectOf(projectView(ref).id)!;
-    if (req.method === "POST" && project[2] === "/reviewed") {
-      const { reviewed } = await readBody(req);
-      if (typeof reviewed !== "boolean") throw new HttpError(400, "need { reviewed: true or false }");
-      const at = new Date(now()).toISOString();
-      if (reviewed) designOk.set(p.id, { key: p.key, at });
-      else designOk.delete(p.id);
-      bump();
-      return { ok: true, reviewed: reviewed ? at : null };
-    }
     if (req.method === "POST" && project[2] === "/design") {
       const at = new Date(now()).toISOString();
       designRunning.set(p.id, at);

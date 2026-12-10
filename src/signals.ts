@@ -69,7 +69,6 @@ export const FIELDS: FieldDoc[] = [
   },
   { path: "pr.project_prs", type: "number", doc: "open PRs in its project, this one included; 0 when it's in none" },
   { path: "pr.project_repos", type: "number", doc: "repos those open PRs are in; 0 when it's in no project" },
-  { path: "pr.project_reviewed", type: "boolean", doc: "you marked its project's design reviewed, for the PRs it has now" },
   { path: "pr.blocks", type: "string[]", doc: "open PRs that need this one merged first, directly or through others, as repo#number" },
   { path: "pr.requires_closed", type: "string[]", doc: "PRs it needs that were closed without merging" },
   {
@@ -376,7 +375,6 @@ export function analyze(item: Item, ctx: Context, cfg: Config, now: Date, read?:
       project: "",
       project_prs: 0,
       project_repos: 0,
-      project_reviewed: false,
       requires_closed: [],
       waiting_on: waitingOn,
       waits: "",

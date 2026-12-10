@@ -5019,8 +5019,39 @@ a.c-cta {
   font-size: var(--text-sm);
 }
 
+.pj-start {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
+.pj-pr-top .rv-marks,
+.pj-risk {
+  flex: none;
+}
+
+/* A PR's own verdict in the stack's list: its word in the verdict's colour, nothing boxed. */
+.pj-lean {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.pj-lean.dp-ship {
+  color: var(--green);
+}
+
+.pj-lean.dp-fix-first {
+  color: var(--amber);
+}
+
+.pj-lean.dp-rethink {
+  color: var(--red);
+}
+
+/* Each PR's part in the change is what the list is for: ink, not pencil. */
 .pj-does {
-  color: var(--pencil);
+  color: var(--ink);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }

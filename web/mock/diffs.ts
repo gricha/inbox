@@ -228,6 +228,8 @@ const CANNED: Record<string, Canned> = {
     ai: {
       verdict: "look",
       risk: "medium",
+      lean: "fix first",
+      lean_why: "A non-numeric `?budget=` turns the budget off: it should be refused, not read as no budget.",
       summary:
         "Adds a streaming scan (`streamRows`) and uses it in `runPlan`, so a query that runs past its time budget returns the rows found so far, marked partial. The `/v2/query` route passes an optional `?budget=` through and sets `X-Partial-Results`.",
       concerns: [

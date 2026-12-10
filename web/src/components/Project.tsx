@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ProjectDesign, ProjectMember, ProjectSide, ProjectView } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
 import { age, cls, shortRef } from "../format.ts";
@@ -77,7 +77,7 @@ export function ProjectList({ project, page = false }: { project: ProjectSide; p
 export function DesignLink({ project }: { project: ProjectSide }) {
   return (
     <a className="rv-project-design" href={routeHash({ name: "project", id: project.id })}>
-      {project.reviewed ? "The stack, reviewed" : "Review the stack"}
+      The stack's review
     </a>
   );
 }
@@ -89,7 +89,7 @@ const ROOM = 960; // px of the page's column (styles.css's @container pane), as 
 const roomy = () => (document.querySelector(".col")?.getBoundingClientRect().width ?? innerWidth) >= ROOM;
 
 // A project's page: your agent's read of the PRs that make one change, to settle what it solves and how its parts fit before
-// reading any one PR's code; your mark that you have; and the lead PR's conversation, where a comment on the design goes.
+// reading any one PR's code, with each PR's part in it; and the lead PR's conversation, where a comment on the design goes.
 export function ProjectPage({
   id,
   loads,
@@ -143,14 +143,13 @@ export function ProjectPage({
     );
   });
   const view = typeof v === "object" ? v : null;
-  // Your mark and your comments show at once, until the desk's read has them.
-  const marked = useShown<"mark", boolean>(view, (_, on) => !!view && (view.reviewed !== null) === on);
+  // Your comments show at once, until the desk's read has them.
   const inTalk = (s: Said) =>
     !!view?.talk.some((t) => (s.url && t.url === s.url) || (t.author.toLowerCase() === me.toLowerCase() && t.body.trim() === s.body));
   const said = useShown<string, Said>(view, (_, s) => inTalk(s));
   const saying = [...said.shown.values()].filter((s) => !inTalk(s));
   // Read again every 3 seconds while its design is being written or what you did isn't back yet.
-  const waiting = !!view && (view.design_running !== null || saying.length > 0 || marked.shown.size > 0);
+  const waiting = !!view && (view.design_running !== null || saying.length > 0);
   useKeyed(waiting ? poke : null, () => {
     const t = setTimeout(() => {
       setPoke((p) => p + 1);
@@ -181,25 +180,7 @@ export function ProjectPage({
       </div>
     );
   const d = v.design;
-  const reviewed = marked.shown.get("mark") ?? v.reviewed !== null;
   const lead = refOf(v.lead);
-
-  function mark(on: boolean) {
-    marked.show("mark", on);
-    runUi(
-      api.markDesign(id, on).pipe(
-        Effect.match({
-          onSuccess: () => {
-            setPoke((p) => p + 1);
-          },
-          onFailure: (e) => {
-            marked.drop("mark");
-            flash(e.message, true);
-          },
-        }),
-      ),
-    );
-  }
   function again() {
     runUi(
       api.writeDesign(id).pipe(
@@ -251,6 +232,54 @@ export function ProjectPage({
   for (const g of deploys) g.why = [...new Set(g.prs.flatMap((m) => roll.get(m.id) ?? []))].filter(Boolean).join(" · ");
   const side = room || over;
   const holds = "its status and pull requests";
+  const first = reviewing(v).find((m) => m.state === "open")?.id; // where to start reading
+  const steps = v.members.some((m) => m.step !== undefined);
+  // Every PR and its part in the change, in the order they go out, each deploy's why above its PRs.
+  const stack = (
+    <section className="pj-part" aria-label="The stack">
+      <h2 className="d-head">
+        The stack <span className="quiet">{steps ? "each PR's part, in the order they go out" : "each PR's part"}</span>
+      </h2>
+      <ol className="pj-prs">
+        {deploys.map((g) => (
+          <li key={g.key} className="pj-deploy">
+            {g.step === "merged" ? (
+              <span className="pj-step" aria-label="Merged" title="Merged">
+                <Mark d="M3.5 8.5l3 3 6-7" tone="" />
+              </span>
+            ) : (
+              <span className="pj-step" title={typeof g.step === "number" ? `Deploy ${g.step}` : undefined}>
+                {g.step ?? ""}
+              </span>
+            )}
+            {g.why && <p className="pj-why">{withCode(g.why)}</p>}
+            {g.prs.map((m) => (
+              <a key={m.id} className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
+                <span className="pj-pr-top">
+                  <span className="pj-ref">{shortRef(m)}</span>
+                  <span className="pj-pr-title">{m.title}</span>
+                  {m.id === first && v.members.length > 2 && <span className="pj-start">start here</span>}
+                  {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
+                  <Marks m={m} />
+                  {m.state === "open" && m.lean && (
+                    <span className={cls("pj-lean", `dp-${m.lean.replace(" ", "-")}`)} title="Its AI review: whether it can land as it is">
+                      {LEAN[m.lean]}
+                    </span>
+                  )}
+                  {m.state === "open" && m.risk && (
+                    <span className="rv-signal pj-risk" title={`${m.risk} risk: its AI review`}>
+                      <Signal lit={RISK_BARS[m.risk]} />
+                    </span>
+                  )}
+                </span>
+                {m.does && <span className="pj-does">{withCode(m.does)}</span>}
+              </a>
+            ))}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
   return (
     <div className={cls("inquiry project", side && "side-open")}>
       {!room && (
@@ -289,26 +318,6 @@ export function ProjectPage({
         <div className="pj-acts">
           <button
             type="button"
-            className={cls("act", !reviewed && "primary")}
-            aria-pressed={reviewed}
-            title={
-              reviewed
-                ? "You marked the stack reviewed. Click to take that back"
-                : "You've read the stack's review, until another PR joins it. Nothing goes to GitHub"
-            }
-            onClick={() => {
-              mark(!reviewed);
-            }}
-          >
-            {reviewed && (
-              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="m3.5 8.5 3 3 6-7" />
-              </svg>
-            )}
-            {reviewed ? "Stack reviewed" : "Mark stack reviewed"}
-          </button>
-          <button
-            type="button"
             className="act"
             disabled={v.design_running !== null}
             title="Your agent reviews its PRs again, as one change"
@@ -332,38 +341,7 @@ export function ProjectPage({
         {!d && v.design_running === null && !v.design_error && (
           <p className="pj-state quiet">No review yet: your agent writes one when it's on your Inbox, or now with Review again.</p>
         )}
-        {d && <Design d={d} />}
-        {v.members.some((m) => m.step !== undefined) && (
-          <section className="pj-part" aria-label="Rollout">
-            <h2 className="d-head">
-              Rollout <span className="quiet">the order to deploy them in</span>
-            </h2>
-            <ol className="pj-prs">
-              {deploys.map((g) => (
-                <li key={g.key} className="pj-deploy">
-                  {g.step === "merged" ? (
-                    <span className="pj-step" aria-label="Merged" title="Merged">
-                      <Mark d="M3.5 8.5l3 3 6-7" tone="" />
-                    </span>
-                  ) : (
-                    <span className="pj-step">{g.step ?? ""}</span>
-                  )}
-                  {g.why && <p className="pj-why">{withCode(g.why)}</p>}
-                  {g.prs.map((m) => (
-                    <a key={m.id} className={cls("pj-pr", m.state !== "open" && "dim")} href={routeHash({ name: "review", id: m.id })}>
-                      <span className="pj-pr-top">
-                        <span className="pj-ref">{shortRef(m)}</span>
-                        <span className="pj-pr-title">{m.title}</span>
-                        {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
-                      </span>
-                      {m.does && <span className="pj-does">{withCode(m.does)}</span>}
-                    </a>
-                  ))}
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
+        {d ? <Design d={d} stack={stack} /> : stack}
         <section className="rv-convo pj-talk" aria-label={`Conversation on ${lead}`}>
           <h2 className="d-head">
             On {lead} <span className="quiet">where a comment on the design goes</span>
@@ -408,18 +386,20 @@ export function ProjectPage({
         <aside id="pj-side" className="rv-side" aria-label="Status and pull requests">
           <div className="rv-side-top" aria-hidden="true" />
           <ProjectStatus members={v.members} />
-          <ProjectList page project={{ id: v.id, title: v.title, members: reviewing(v), current: "", reviewed: v.reviewed }} />
+          <ProjectList page project={{ id: v.id, title: v.title, members: reviewing(v), current: "" }} />
         </aside>
       )}
     </div>
   );
 }
 
-// Your agent's read, top to bottom in the order you'd settle it: what goes wrong, how the PRs fix it, where it could go
-// wrong, the choices, and what to ask. Its contracts are context for the PRs' reviews; one that doesn't hold is a risk.
+// Your agent's read, top to bottom in the order you'd settle it: what goes wrong, how the PRs fix it and each one's part in
+// that (`stack`), where it could go wrong, the choices, and what only the author can answer. Its contracts are context for
+// the PRs' reviews; one that doesn't hold is a risk.
 const LEAN = { ship: "Ship", "fix first": "Fix first", rethink: "Rethink" } as const;
 
-function Design({ d }: { d: ProjectDesign }) {
+function Design({ d, stack }: { d: ProjectDesign; stack: ReactNode }) {
+  const asks = d.asks ?? []; // a design from before asks says none: its old questions were often its own to answer
   return (
     <>
       {d.lean && (
@@ -439,6 +419,7 @@ function Design({ d }: { d: ProjectDesign }) {
       {d.diagrams.map((g) => (
         <Diagram key={g.id} graph={g.graph} title={g.title} caption={g.caption} />
       ))}
+      {stack}
       {d.concerns.length > 0 && (
         <section className="pj-part" aria-label="Risks">
           <h2 className="d-head">Risks</h2>
@@ -465,12 +446,15 @@ function Design({ d }: { d: ProjectDesign }) {
           </ul>
         </section>
       )}
-      {d.questions.length > 0 && (
-        <section className="pj-part" aria-label="Questions">
-          <h2 className="d-head">To ask the author</h2>
+      {asks.length > 0 && (
+        <section className="pj-part" aria-label="Only the author can answer">
+          <h2 className="d-head">Only the author can answer</h2>
           <ul className="pj-list">
-            {d.questions.map((q) => (
-              <li key={q}>{withCode(q)}</li>
+            {asks.map((q) => (
+              <li key={q.ask}>
+                {withCode(q.ask)}
+                <span className="quiet"> · looked: {withCode(q.checked)}</span>
+              </li>
             ))}
           </ul>
         </section>
