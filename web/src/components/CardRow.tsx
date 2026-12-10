@@ -73,6 +73,7 @@ export function CardRow({
   // A project's or stack's row opens the PRs it stands for under it, each a row to open and judge there.
   const [unfolded, setUnfolded] = useState(false);
   const rows = ctx.compact ? [] : (card.project?.rows ?? []);
+  const shown = rows.length + 1; // what its fold opens: this row and those under it, the ones on your Inbox
   const sel = ctx.selected === card.id || !!ctx.picked?.has(card.id);
   const reason = card.reason ?? "";
   const note = why ? noteOf(card, variant) : reason.charAt(0).toUpperCase() + reason.slice(1);
@@ -218,7 +219,9 @@ export function CardRow({
               data-tip={
                 unfolded
                   ? "Fold its PRs back into this row"
-                  : `Its other ${rows.length === 1 ? "PR" : `${rows.length} PRs`}, each to open here`
+                  : `Its other ${rows.length === 1 ? "PR" : `${rows.length} PRs`} on your Inbox, each to open here${
+                      shown < card.project!.open ? `; the stack's page has all ${card.project!.open} open ones` : ""
+                    }`
               }
               onClick={() => {
                 setUnfolded(!unfolded);
@@ -227,7 +230,7 @@ export function CardRow({
               <svg className="i fold-chev" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 4l4 4-4 4" />
               </svg>
-              {card.stack && card.project?.open === card.stack.size ? `${card.stack.pos}/${card.stack.size}` : `${card.project!.open} PRs`}
+              {shown < card.project!.open ? `${shown} of ${card.project!.open} PRs` : `${shown} PRs`}
             </button>
           )}
           {cta}
@@ -243,8 +246,9 @@ export function CardRow({
         {open && <Detail card={card} detail={ctx.details[card.id]} ctx={ctx} />}
       </div>
       {unfolded &&
-        // Under its project's row, a PR is itself: its own icon and title, and a click opens its own review.
-        rows.map(({ project: _of, ...m }, i) => (
+        // Under its project's row, a PR is itself: its own icon and title, and a click opens its own review. Its place in
+        // its own stack isn't said: a project can join stacks, and the rows are in the project's order.
+        rows.map(({ project: _of, stack: _in, ...m }, i) => (
           <CardRow
             key={m.id}
             card={m}

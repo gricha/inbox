@@ -1480,6 +1480,12 @@ const SHOTS: Shot[] = [
         return out;
       })()`);
       if (ids.length < 1) failures.push(`queue-stack-unfold: opening ${lead} showed no PRs under it`);
+      // Its count is what it opens: this row and those under it, out of the stack's open ones when some aren't on the Inbox.
+      const said = (await fold.textContent())?.trim() ?? "";
+      if (!new RegExp(`^${ids.length + 1}( of \\d+)? PRs$`).test(said))
+        failures.push(`queue-stack-unfold: its button says "${said}" but opens ${ids.length + 1} PRs`);
+      const counters = await page.locator(`.queue .line[data-id="${ids[0] ?? ""}"] .line-stack`).count();
+      if (counters) failures.push("queue-stack-unfold: a PR under it says its place in its own stack");
       if ((await fold.getAttribute("aria-expanded")) !== "true") failures.push("queue-stack-unfold: its button doesn't say it's open");
       if (ids[0]) {
         await page.locator(`.queue .line[data-id="${ids[0]}"] > .line-main .row-main`).click();
