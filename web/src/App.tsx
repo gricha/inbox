@@ -1660,10 +1660,29 @@ export function App() {
     return finish(c, `Commenting on ${shortRef(c)}…`, { what: "Commented", where: "archive" }, write, "never");
   }
 
-  // Approve in a review, pinned to the commit it showed. `keeps`: approving makes the merge yours, so the review stays.
-  function approve(c: Card, head: string, keeps: boolean) {
+  // Approve in a review, pinned to the commit it showed. `keeps`: approving makes the merge yours, so the review stays and
+  // shows it approved, with Hand off for merge, from the press: nothing waits on GitHub. True once GitHub has it.
+  function approve(c: Card, head: string, keeps: boolean): Effect.Effect<boolean> {
     const write = api.approve(c.id, head).pipe(Effect.map((r) => ({ text: `Approved ${shortRef(c)} on GitHub`, stays: r.stays })));
-    runUi(finish(c, `Approving ${shortRef(c)}…`, { what: "Approved", where: "archive" }, write, keeps ? "after" : "now"));
+    if (!keeps) return finish(c, `Approving ${shortRef(c)}…`, { what: "Approved", where: "archive" }, write);
+    flash(`Approving ${shortRef(c)}…`, false, false, 60_000, true);
+    return write.pipe(
+      Effect.match({
+        onSuccess: (r) => {
+          flash(r.text);
+          return true;
+        },
+        onFailure: (e) => {
+          flash(e.message, true);
+          return false;
+        },
+      }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          refresh(0);
+        }),
+      ),
+    );
   }
 
   // A button that opens its row's menu, at the button: an opened issue's Snooze, with Snooze open.

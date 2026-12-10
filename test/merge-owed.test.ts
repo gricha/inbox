@@ -4,6 +4,7 @@ import "./helpers/no-agent.ts";
 import { test } from "node:test";
 import { Effect } from "effect";
 import assert from "node:assert/strict";
+import { GitHubGraphQLError } from "../src/errors.ts";
 import { mergeOwed, waitsOf } from "../src/stage.ts";
 import { reviewAsk, setup } from "./helpers/desk.ts";
 import { hoursAgo } from "./helpers/items.ts";
@@ -125,4 +126,56 @@ test("a dependency bot's PR you approved and must merge is on your desk once it'
     false,
     "one that isn't ready stays where your rules put it",
   );
+});
+
+const flush = () =>
+  new Promise((r) => {
+    setImmediate(r);
+  });
+
+test("an approval that makes the merge yours counts from your press: Hand off for merge works while GitHub takes it, and a refusal takes it back", async (c) => {
+  let land: (ok: boolean) => void = () => {};
+  const writer = {
+    ...refuseWrites(),
+    approve: () =>
+      Effect.callback<{ url: string }, GitHubGraphQLError>((resume) => {
+        land = (ok) => {
+          resume(ok ? Effect.succeed({ url: "" }) : Effect.fail(new GitHubGraphQLError({ message: "no" })));
+        };
+      }),
+  };
+  // Before you approve, GitHub says a review is required: yours is the one it waits for.
+  const a = approvedByMe(80, {
+    reviews: [],
+    review_decision: "required",
+    review_requests: [{ reviewer: "me", type: "user", codeowner: false }],
+  });
+  const b = approvedByMe(81, {
+    reviews: [],
+    review_decision: "required",
+    review_requests: [{ reviewer: "me", type: "user", codeowner: false }],
+  });
+  const t = await setup([a, b], { desk: { writer } });
+  c.after(t.cleanup);
+  const route = t.gh.route;
+  t.gh.route = (q) => (q.includes("review-requested:@me") ? ["acme/api#80", "acme/api#81"] : route(q));
+  await run(t.desk.sync());
+  const card = (ref: string) => runSync(t.desk.item(ref)).card;
+  assert.equal(card("api#80").hands_off, undefined, "not before you approve");
+  assert.equal((await run(t.desk.reviewView("api#80"))).approve.keeps, true, "approving makes the merge yours: the window keeps it");
+  const approving = run(t.desk.approve("api#80", a.head_oid));
+  await flush();
+  assert.equal(card("api#80").hands_off, true, "offered as you press Approve");
+  runSync(t.desk.act("api#80", "inflight"));
+  assert.equal(card("api#80").inflight, true, "and handing it off isn't refused while GitHub takes the approval");
+  land(true);
+  assert.deepEqual(await approving, { url: "", stays: true });
+  assert.equal(card("api#80").status, "active", "not put away as Done");
+
+  const refused = run(t.desk.approve("api#81", b.head_oid)).catch((e: unknown) => e);
+  await flush();
+  assert.equal(card("api#81").hands_off, true);
+  land(false);
+  await refused;
+  assert.equal(card("api#81").hands_off, undefined, "GitHub refused it: no longer approved");
 });

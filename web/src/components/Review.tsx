@@ -217,7 +217,7 @@ export function Review({
   acted: Acted | undefined; // what you did on it from here: shown in place of the button you pressed
   row: InflightRow | null; // your PR in Merging: what it waits on and the coordinator's note go under the facts, as in Merging
   // Approve, Ready for review, Ask reviewers: App sends these, as from a row; it leaves the desk, and the review goes back to the list.
-  onApprove: (c: Card, head: string, keeps: boolean) => void; // keeps: approving makes the merge yours, so it stays
+  onApprove: (c: Card, head: string, keeps: boolean) => Effect.Effect<boolean>; // keeps: approving makes the merge yours, so it stays
   onReady: (c: Card, picked: Reviewer[]) => void;
   onAskReviewers: (c: Card, picked: Reviewer[]) => void; // your ready PR nobody's asked to review: ask who you picked
   onAddReviewer: (c: Card, r: Reviewer) => Effect.Effect<boolean>; // one picked in the sidebar: asked at once
@@ -278,6 +278,7 @@ export function Review({
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set()); // resolved threads you opened, by id
   // The commit the review last drew: approve, merge and request changes are pinned to it, so a push it hasn't drawn yet is refused.
   const [read, setRead] = useState("");
+  const [approvedAt, setApprovedAt] = useState<string | null>(null); // the head you approved here, a merge that's now yours
   const seq = useRef(0);
   const jumped = useRef(0); // when a click last scrolled the page to a file
   const v = typeof view === "object" ? view : null;
@@ -305,6 +306,8 @@ export function Review({
     };
   }, [waiting, onAskWaiting]);
   const canApprove = !!v?.approve.ok;
+  // Approved here and kept for Hand off: shown approved, with Hand off for merge, from your press.
+  const approvedHere = !!v && approvedAt === read && v.approve.keeps === true;
   // Your own open draft: Ready for review instead of Approve.
   const readying = v?.card.cta === "ready";
   // Your ready PR nobody's asked to review, or one you add reviewers to: Ask reviewers asks who you pick.
@@ -790,8 +793,21 @@ export function Review({
 
   function approve() {
     if (!v) return;
-    if (!canApprove) flash(`Can't approve: ${v.approve.reason ?? "not allowed"}`, true);
-    else onApprove(v.card, read, !!v.approve.keeps);
+    if (!canApprove) {
+      flash(`Can't approve: ${v.approve.reason ?? "not allowed"}`, true);
+      return;
+    }
+    const keeps = !!v.approve.keeps;
+    if (keeps) setApprovedAt(read);
+    runUi(
+      onApprove(v.card, read, keeps).pipe(
+        Effect.tap((ok) =>
+          Effect.sync(() => {
+            if (!ok) setApprovedAt(null);
+          }),
+        ),
+      ),
+    );
   }
 
   function run(k: string) {
@@ -1062,12 +1078,12 @@ export function Review({
         />
       )}
       {/* Only someone else's open PR is yours to approve: done, it says so; refused, a press says why. */}
-      {open && !isMine && !acted && view.approve.approved && (
+      {open && !isMine && !acted && (view.approve.approved === true || approvedHere) && (
         <p className="rv-acted">
           <span className="rv-acted-what">✓ You approved</span>
         </p>
       )}
-      {open && !isMine && !acted && !view.approve.approved && (
+      {open && !isMine && !acted && !view.approve.approved && !approvedHere && (
         <ActButton
           k="primary"
           label="Approve"
@@ -1079,7 +1095,11 @@ export function Review({
       {/* While you owe replies, Reply is the one filled button. */}
       {/* Hand off or Back to desk once the review's read has where you sent it. */}
       {!(acted?.where === "inflight" && !card.inflight) && !(acted?.where === "queue" && card.inflight) && (
-        <HandButton card={card} run={run} primary={card.cta !== "reply" && !asking && !acted} />
+        <HandButton
+          card={approvedHere ? { ...card, hands_off: true } : card}
+          run={run}
+          primary={(card.cta !== "reply" || approvedHere) && !asking && !acted}
+        />
       )}
       <span className="more-wrap">
         <MoreButton

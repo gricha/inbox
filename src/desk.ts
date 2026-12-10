@@ -2190,9 +2190,17 @@ export class Desk {
     const it = e.item;
     if (it.kind !== "pr" || it.state !== "open" || it.draft || e.inflight) return false;
     const sig = e.analysis.signals;
-    if (!sig.me.author)
-      return it.review_decision === "approved" || stage(it, it.author) === "approved" || this.approvedHere.get(it.id) === it.head_oid;
+    if (!sig.me.author) return this.approvedNow(it);
     return (!sig.pr.unasked || sig.pr.review_optional) && it.review_decision !== "required" && it.review_decision !== "changes_requested";
+  }
+
+  // Someone else's PR approved: GitHub says so, or you just approved its head here (counted from your press until GitHub's
+  // read has your approval, whose word then stands).
+  private approvedNow(it: Item): boolean {
+    if (it.review_decision === "approved" || stage(it, it.author) === "approved") return true;
+    const me = this.me().toLowerCase();
+    const read = it.reviews.some((r) => r.author.toLowerCase() === me && r.state === "approved" && r.commit === it.head_oid);
+    return !read && this.approvedHere.get(it.id) === it.head_oid;
   }
 
   // A stack member's place on the queue, for the stack's views.
@@ -3773,7 +3781,9 @@ export class Desk {
       at: this.now().toISOString(),
       commit: head,
     };
-    return mergeOwed({ ...it, reviews: [...it.reviews, approved] }, this.me());
+    // GitHub's "required" is from before your approval, which usually is the one it waits for; its re-read corrects it if not.
+    const decision = it.review_decision === "required" ? "approved" : it.review_decision;
+    return mergeOwed({ ...it, reviews: [...it.reviews, approved], review_decision: decision }, this.me());
   }
 
   // POST /api/review/:id/approve: one of the desk's GitHub writes (with Send), on your click; `head` is the commit the view showed, so a newer push isn't approved unread.
@@ -3785,6 +3795,17 @@ export class Desk {
       const can = this.canApprove(e);
       if (!can.ok) return yield* new Conflict({ message: `can't approve ${id}: ${can.reason}` });
       if (head !== e.item.head_oid) return yield* new Stale({ message: `can't approve ${id}: it has new commits since you opened it` });
+      // Kept for Hand off: it counts from your press, so Hand off for merge works while GitHub takes the write.
+      const stays = this.approvalKeeps(e.item, head);
+      if (stays) {
+        this.approvedHere.set(id, head);
+        this.changed();
+      }
+      const undo = Effect.sync(() => {
+        if (this.approvedHere.get(id) !== head) return;
+        this.approvedHere.delete(id);
+        this.changed();
+      });
       return yield* this.write({
         id,
         none: `can't approve ${id}: approving isn't available in this desk`,
@@ -3797,15 +3818,11 @@ export class Desk {
         after: ({ url }) =>
           Effect.gen({ self: this }, function* () {
             // Done still puts away one it keeps.
-            const stays = this.approvalKeeps(e.item, head);
-            if (stays) {
-              this.approvedHere.set(id, head); // Hand off for merge now, not once the re-read lands
-              this.changed();
-            } else yield* this.doneAfterWrite(id);
+            if (!stays) yield* this.doneAfterWrite(id);
             this.refreshAfter(id);
             return { url, stays };
           }),
-      });
+      }).pipe(Effect.tapError(() => undo));
     });
   }
 
@@ -4135,11 +4152,7 @@ export class Desk {
           if (entry.item.kind !== "pr" || entry.item.state !== "open")
             return yield* new Conflict({ message: `only open PRs are handed off for merge; ${id} isn't one` });
           // A repo that needs no review never gets GitHub's "approved": a collaborator's approval stands for it.
-          if (
-            !entry.analysis.signals.me.author &&
-            entry.item.review_decision !== "approved" &&
-            stage(entry.item, entry.item.author) !== "approved"
-          )
+          if (!entry.analysis.signals.me.author && !this.approvedNow(entry.item))
             return yield* new Conflict({ message: `${id} isn't yours, so it's handed off for merge once it's approved` });
           if (s.inflight_at && !entry.rebasing) return yield* new Conflict({ message: `${id} is in Merging already` });
           // Ready for review is yours, so a draft in Merging would wait on you there.

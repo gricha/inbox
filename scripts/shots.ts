@@ -7760,6 +7760,30 @@ const SHOTS: Shot[] = [
       await fresh(page);
     },
   },
+  // A merge that's yours once you approve: as you press Approve, while GitHub (here never) answers, the review says you
+  // approved and offers Hand off for merge, green.
+  {
+    name: "review-approve-keeps",
+    go: async (page) => {
+      await page.route("**/api/review/**", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const v: unknown = await res.json();
+        if (isRecord(v)) Object.assign(v, { approve: { ok: true, reason: null, keeps: true } });
+        await route.fulfill({ response: res, json: v });
+      });
+      await page.route("**/approve", stall);
+      await review("acme/api#4127", ['.rv-actions button:has-text("Approve")'])(page);
+      const said = await page
+        .locator(".rv-actions .rv-acted-what")
+        .textContent()
+        .catch(() => null);
+      const hand = await page.locator('.rv-actions button.primary.go:has-text("Hand off for merge")').count();
+      if (said !== "\u2713 You approved" || !hand)
+        failures.push(`review-approve-keeps: as you approve, the bar reads ${JSON.stringify(said)} with ${hand} green Hand off`);
+    },
+    after: drop, // the approval it held back, dropped after the reload
+  },
   // With Open the next item on, Approve opens the item after it on the Inbox at once, the toast spinning while GitHub (here
   // never) answers, and the PR keeps its row until then. The held request stays held (unrouting would let it through to the
   // mock), and a reload drops it.
