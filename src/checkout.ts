@@ -55,12 +55,10 @@ export const prCheckout = (
         Effect.as(true),
         Effect.orElseSucceed(() => false),
       );
-      if (!has)
-        yield* inBare(
-          bare,
-          [...AUTH, "fetch", "--quiet", "--no-tags", remote, `+refs/pull/${item.number}/head:refs/inbox/pr/${item.number}`],
-          600_000,
-        );
+      // By its commit: GitHub's refs/pull/N/head can lag a push for hours. The pull ref where a remote won't serve a commit.
+      const fetch = (src: string) =>
+        inBare(bare, [...AUTH, "fetch", "--quiet", "--no-tags", remote, `+${src}:refs/inbox/pr/${item.number}`], 600_000);
+      if (!has) yield* fetch(item.head_oid).pipe(Effect.catch(() => fetch(`refs/pull/${item.number}/head`)));
       fs.mkdirSync(out, { recursive: true });
       for (const d of fs.readdirSync(out)) {
         const p = path.join(out, d);

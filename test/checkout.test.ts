@@ -58,6 +58,23 @@ test("a PR's head is checked out from your clone, fetched when the clone lacks i
   fs.rmSync(r.root, { recursive: true });
 });
 
+test("a head GitHub's refs/pull hasn't caught up with is fetched by its commit", posix, async () => {
+  const r = repos();
+  git(r.hub, "checkout", "-q", "pr");
+  fs.writeFileSync(path.join(r.hub, "app.ts"), "export const limit = 1000;\n");
+  git(r.hub, "commit", "-qam", "pushed again");
+  const newer = git(r.hub, "rev-parse", "HEAD");
+  git(r.hub, "checkout", "-q", "main"); // refs/pull/7/head still names the older head
+  for (const clone of [r.clone, null]) {
+    const c = await run(
+      checkoutFor(path.join(r.home, clone ? "yours" : "hub"), { repo: "acme/api", number: 7, head_oid: newer }, () => clone, r.hub),
+    );
+    assert.equal(fs.readFileSync(path.join(c.dir, "app.ts"), "utf8"), "export const limit = 1000;\n", "the head the PR has now");
+    await run(c.done);
+  }
+  fs.rmSync(r.root, { recursive: true });
+});
+
 test("with no clone of yours, the desk clones it from GitHub (blobless) and checks the head out from that", posix, async () => {
   const r = repos();
   const item = { repo: "acme/api", number: 7, head_oid: r.head };
