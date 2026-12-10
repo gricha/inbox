@@ -30,7 +30,7 @@ import {
   type GitHubWriteError,
   type UnsafeArgument,
 } from "./errors.ts";
-import type { Checkout } from "./checkout.ts";
+import { CHECKOUT_FAILED, type Checkout } from "./checkout.ts";
 import { Automations, canOf } from "./automations.ts";
 import { cardOrder, Urgency } from "./urgency.ts";
 import { asksOf, tagsOf } from "./tags.ts";
@@ -304,6 +304,7 @@ const sendBackText = (it: Item, me: string, found: DeepNote[]): string =>
     "",
     `Fix what holds up and push to ${it.head_ref ?? "its branch"}: the desk reviews it again. If one is wrong, say why in the PR description. Leave it a draft.`,
   ].join("\n");
+const CHECKOUT_RETRY = 2 * 60_000; // a checkout that failed costs no agent call: tried again soon
 const AI_RETRY = 30 * 60_000; // how long failures in a row pause AI reviews nobody asked for
 const ISSUE_AGAIN_MS = 6 * 3_600_000; // an issue that moved on is pre-reviewed again by the pump at most this often; opening it asks at once
 const ISSUE_RETRY_MS = 3_600_000; // a failed try on a version of an issue waits this long
@@ -2405,6 +2406,19 @@ export class Desk {
     });
   }
 
+  // Open PRs whose AI review couldn't check out their head this commit: the machine's or GitHub's, so a bubble says it.
+  checkoutsFailing(snap: Snapshot): Overview["checkouts"] {
+    const failing = this.jobs
+      .list()
+      .filter((j) => j.kind === "ai_review" && j.state !== "running" && j.state !== "done" && j.error?.startsWith(CHECKOUT_FAILED))
+      .filter((j) => {
+        const it = snap.entries.get(j.key)?.item;
+        return it?.state === "open" && it.head_oid === j.head;
+      })
+      .toSorted((a, b) => (b.finished_at ?? b.queued_at).localeCompare(a.finished_at ?? a.queued_at));
+    return failing.length ? { prs: failing.map((j) => j.key), error: failing[0]!.error! } : null;
+  }
+
   // One with no design for its members, whose last try wasn't for them either, and two or more open PRs.
   private wantsDesign(p: Project): boolean {
     if (!this.review?.design || this.designing.has(p.id)) return false;
@@ -2569,6 +2583,7 @@ export class Desk {
         open_next: this.settings["queue.open_next"],
         ai_agent: agentName(this.settings["agent.harness"]),
         rate_limit: this.gh.api.rateLimit(),
+        checkouts: this.checkoutsFailing(snap),
         update: this.updates.view(),
       };
     });
@@ -3366,7 +3381,8 @@ export class Desk {
     // agent call and is usually the machine's (git broken, offline), so it spends no try and is retried later.
     if (err instanceof NoCheckout) {
       this.log(`AI review of ${id} not written: ${message}`);
-      this.jobs.held("ai_review", id, message, this.now().getTime() + AI_RETRY);
+      this.jobs.held("ai_review", id, message, this.now().getTime() + CHECKOUT_RETRY);
+      this.changed(); // its bubble
       return;
     }
     report(err, "ai_review", id);

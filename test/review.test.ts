@@ -2179,8 +2179,14 @@ test("a PR with no checkout to read gets no review, says why on it, and pauses n
   const job = t.desk.jobs.get("ai_review", "acme/api#1");
   assert.deepEqual(
     [job?.state, job?.attempts, job?.retry_at],
-    ["queued", 0, new Date(NOW.getTime() + 30 * 60_000).toISOString()],
-    "a checkout costs no agent call and is usually the machine's: no try spent, tried again in half an hour",
+    ["queued", 0, new Date(NOW.getTime() + 2 * 60_000).toISOString()],
+    "a checkout costs no agent call and is usually the machine's: no try spent, tried again in 2 minutes",
+  );
+  const failing = (await run(t.desk.overview())).checkouts;
+  assert.deepEqual(
+    [failing?.prs.toSorted(), failing?.error],
+    [["acme/api#1", "acme/api#2"], NONE],
+    "the window's bubble says it: the machine's or GitHub's problem, not the PRs'",
   );
   assert.ok(t.logs.includes(`AI review of acme/api#1 not written: ${NONE}`));
   await t.f.release("acme/api#3");

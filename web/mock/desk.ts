@@ -3692,6 +3692,7 @@ function overview(): Overview {
     open_next: setting("queue.open_next"),
     ai_agent: agentName(setting("agent.harness")),
     rate_limit: rateLimit(),
+    checkouts: null,
   };
 }
 

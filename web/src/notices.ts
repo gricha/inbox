@@ -24,7 +24,7 @@ export interface Conditions {
   source: SourceStatus | null; // the desk from a checkout restarting or stopped, while it's unreachable
   starting: string | null; // the desk is up but has nothing yet
   broken: string | null; // the rules don't load
-  overview: Pick<Overview, "syncing" | "sync_error" | "connectors" | "config_errors" | "rate_limit"> | null;
+  overview: Pick<Overview, "syncing" | "sync_error" | "connectors" | "config_errors" | "rate_limit" | "checkouts"> | null;
   paused: Paused | null;
   page: string; // the route's hash: the page that already says it hides its bubble
   agent: string; // what the window calls the agent
@@ -32,6 +32,7 @@ export interface Conditions {
 
 const RULES = "#/settings/rules";
 const AGENT = "#/settings/agent";
+const INFLIGHT = "#/inflight"; // Merging: Claude's work lists each try
 
 // In the order they matter. While the desk is unreachable, what it said last is stale: only that it's down is said.
 export function noticesOf(c: Conditions): Notice[] {
@@ -102,6 +103,18 @@ export function noticesOf(c: Conditions): Notice[] {
       title: c.paused.who === "claude" ? `${c.agent} is paused` : "AI reviews are paused",
       text: c.paused.why,
       fix: { label: "Open Settings → Agent", href: AGENT },
+    });
+
+  // AI reviews that can't check out their PRs: git or GitHub failing, not the PRs. Each is tried again in a couple of minutes.
+  const co = c.overview?.checkouts;
+  if (co && c.page !== INFLIGHT)
+    out.push({
+      id: "checkouts",
+      sig: co.error,
+      tone: "red",
+      title: `AI reviews can't check out ${co.prs.length === 1 ? co.prs[0]! : `${co.prs.length} PRs`}`,
+      text: `${co.error}. Each is tried again in 2 minutes.`,
+      fix: { label: "Open Merging", href: INFLIGHT },
     });
 
   // The last sync failed or hit GitHub's rate limit. Rate limited has no fix: the desk skips every sync until the limit

@@ -943,6 +943,7 @@ export interface Overview {
   open_next: boolean; // queue.open_next: acting in a review opens the item after it
   ai_agent: AgentName; // who sorts and reviews (agent.harness), as the window names it
   rate_limit: { remaining: number; reset_at: string } | null;
+  checkouts: { prs: string[]; error: string } | null; // open PRs whose AI review couldn't check out their head, and the latest why
   sentry?: { dsn: string; release: string | undefined } | null; // where the UI reports its errors: absent or null, nowhere
   update?: UpdateView | null; // absent or null: no packaged app runs this desk (a checkout, inbox serve), so nothing to update
 }

@@ -709,6 +709,7 @@ In order:
 | "Restarting the desk" / "The desk stopped" (with its last lines)                 | none                                 |
 | "Your rules don't load" / "Your rules have 2 errors" (not on Searches and rules) | Fix rules                            |
 | "Claude is paused" / "AI reviews are paused" (not on Settings → Agent)           | Open Settings → Agent                |
+| "AI reviews can't check out 2 PRs" and git's words (not on Merging)              | Open Merging                         |
 | "Sync failed" and the error                                                      | Try again ("Syncing…" while it runs) |
 | "GitHub's rate limit is used up" and when syncing resumes                        | none: every sync waits for the reset |
 | An action that failed (GitHub refused, a save refused)                           | none; fades after 8 s unless hovered |

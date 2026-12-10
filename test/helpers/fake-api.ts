@@ -118,6 +118,7 @@ const overview: Overview = {
   open_next: false,
   ai_agent: "Claude",
   rate_limit: { remaining: 4800, reset_at: ago(-1) },
+  checkouts: null,
 };
 
 const focus: FocusView = { sessions: [], sections: { now: [CARDS.now], today: [CARDS.today] }, paused: null };

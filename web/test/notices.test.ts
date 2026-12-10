@@ -17,6 +17,7 @@ const overview = (syncing: boolean, sync_error: string | null, status: Connector
   connectors: [gh(status, sync_error)],
   config_errors: Array.from({ length: errors }, (_, i) => ({ path: `rules[${i}]`, message: "bad" })),
   rate_limit: null,
+  checkouts: null,
 });
 const fine: Conditions = {
   offline: false,
@@ -63,6 +64,24 @@ test("the sync: failed with its error and Try again, running again while it retr
   assert.equal(limited?.title, "GitHub's rate limit is used up");
   assert.equal(limited?.tone, "amber");
   assert.equal(limited?.fix, undefined);
+});
+
+test("AI reviews that can't check out their PRs: red, with git's words and the way to Merging, except on that page", () => {
+  const error = "couldn't check out this PR's head from GitHub: fatal: invalid reference: 86bd60f";
+  const failing = { ...fine, overview: { ...overview(false, null), checkouts: { prs: ["acme/api#1", "acme/api#2"], error } } };
+  assert.deepEqual(noticesOf(failing), [
+    {
+      id: "checkouts",
+      sig: error,
+      tone: "red",
+      title: "AI reviews can't check out 2 PRs",
+      text: `${error}. Each is tried again in 2 minutes.`,
+      fix: { label: "Open Merging", href: "#/inflight" },
+    },
+  ]);
+  const one = { ...failing, overview: { ...failing.overview, checkouts: { prs: ["acme/api#1"], error } } };
+  assert.equal(noticesOf(one)[0]?.title, "AI reviews can't check out acme/api#1");
+  assert.deepEqual(noticesOf({ ...failing, page: "#/inflight" }), [], "Merging lists them itself");
 });
 
 test("the desk unreachable says only that, with Retry: what it said last is stale", () => {
