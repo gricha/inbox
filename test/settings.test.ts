@@ -136,11 +136,13 @@ test("writeSettings fails with FsError when settings.json can't be written", () 
 test("a setting that no longer exists (the queue's fold) loads without errors, is ignored and stays in the file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-settings-"));
   const file = path.join(dir, "settings.json");
-  fs.writeFileSync(file, JSON.stringify({ "queue.cards": 10, "queue.quiet_days": 7 }));
+  // As a desk from before the first release has them.
+  const old = { "queue.cards": 10, "inflight.auto_merge": true, "inflight.babysit": true, "analyze.model": "opus" };
+  fs.writeFileSync(file, JSON.stringify({ ...old, "queue.quiet_days": 7 }));
   const { overrides, errors, raw } = readSettings(file);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, [], "no problem to show: nothing the owner can do about them");
   assert.deepEqual(overrides, { "queue.quiet_days": 7 });
-  assert.deepEqual(raw, { "queue.cards": 10, "queue.quiet_days": 7 });
+  assert.deepEqual(raw, { ...old, "queue.quiet_days": 7 });
   assert.match(checkSetting("queue.cards", 10)!, /unknown/, "and can't be set again");
 });
 
