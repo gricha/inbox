@@ -3,6 +3,7 @@
 // desk tracks in memory (Desk.generating, the coordinator's asks) writes through it, so "Claude is reviewing it" is true
 // exactly while its job runs, and a loop on the desk's runner sees each one through.
 import { Effect } from "effect";
+import { CHECKOUT_FAILED } from "./checkout.ts";
 import type { Core, Desk } from "./desk.ts";
 import { CommandTimeout } from "./errors.ts";
 import { JOB_ATTEMPTS as ATTEMPTS, type Ask, type Job } from "./types.ts";
@@ -48,6 +49,9 @@ export class Jobs {
     for (const j of this.list())
       if (j.kind === "ai_review" && j.state === "running")
         this.change(j.kind, j.key, { state: "queued", attempts: Math.max(0, j.attempts - 1), retry_at: null });
+      // One a failed checkout ended for good, before those were retried: owed again.
+      else if (j.kind === "ai_review" && j.state === "failed" && j.error?.startsWith(CHECKOUT_FAILED))
+        this.change(j.kind, j.key, { state: "queued", attempts: 0, retry_at: null });
   }
 
   get(kind: Job["kind"], key: string): Job | null {

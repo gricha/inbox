@@ -2236,6 +2236,15 @@ html::-webkit-scrollbar-corner,
   color: var(--ink);
 }
 
+/* A project's or stack's fold: its chevron turns down while its PRs are open under it. */
+.fold-chev {
+  transition: transform 0.12s;
+}
+
+.line-fold[aria-expanded="true"] .fold-chev {
+  transform: rotate(90deg);
+}
+
 .line-chain > .i {
   align-self: center;
 }

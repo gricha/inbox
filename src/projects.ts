@@ -255,13 +255,13 @@ export function oneLinePerProject<K extends string>(sections: Record<K, Card[]>,
   const at = (id: string) => p.list.get(p.of.get(id)!)!.members.indexOf(id);
   const lead = new Map<string, { card: Card; rank: number }>();
   const members = new Map<string, string[]>();
-  const waits = new Map<string, Card["wake_on"]>();
+  const cards = new Map<string, Card>();
   order.forEach((k, rank) => {
     for (const c of sections[k]) {
       if (!c.project) continue;
       const pid = c.project.id;
       members.set(pid, [...(members.get(pid) ?? []), c.id]);
-      waits.set(c.id, c.wake_on);
+      cards.set(c.id, c);
       const cur = lead.get(pid);
       if (!cur || (cur.rank === rank && at(c.id) < at(cur.card.id))) lead.set(pid, { card: c, rank });
     }
@@ -273,9 +273,10 @@ export function oneLinePerProject<K extends string>(sections: Record<K, Card[]>,
       .get(card.project!.id)!
       .filter((id) => id !== card.id)
       .toSorted((a, b) => at(a) - at(b));
-    card.project = { ...card.project!, folded };
+    const rows = folded.map((id) => cards.get(id)!);
+    card.project = { ...card.project!, folded, rows };
     // Its row's snooze takes them all (Desk.act on its link), so it waits only on what each of them can.
-    const wake = card.wake_on?.filter((u) => folded.every((id) => waits.get(id)?.includes(u)));
+    const wake = card.wake_on?.filter((u) => rows.every((c) => c.wake_on?.includes(u)));
     if (wake?.length) card.wake_on = wake;
     else delete card.wake_on;
     const root = s.nodes.get(card.id)?.root;

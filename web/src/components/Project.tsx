@@ -47,7 +47,7 @@ function Marks({ m }: { m: ProjectMember }) {
 export function ProjectList({ project, page = false }: { project: ProjectSide; page?: boolean }) {
   const repos = new Set(project.members.map((m) => m.repo)).size;
   return (
-    <section className="rv-stack rv-project" aria-label="Project">
+    <section className="rv-stack rv-project" aria-label="Stack">
       <h2 className="rv-side-head">
         <span>{repos > 1 ? `One change across ${repos} repos` : "One change"}</span>
       </h2>
@@ -77,7 +77,7 @@ export function ProjectList({ project, page = false }: { project: ProjectSide; p
 export function DesignLink({ project }: { project: ProjectSide }) {
   return (
     <a className="rv-project-design" href={routeHash({ name: "project", id: project.id })}>
-      {project.reviewed ? "Its design, reviewed" : "Review its design"}
+      {project.reviewed ? "The stack, reviewed" : "Review the stack"}
     </a>
   );
 }
@@ -293,8 +293,8 @@ export function ProjectPage({
             aria-pressed={reviewed}
             title={
               reviewed
-                ? "You marked its design reviewed. Click to take that back"
-                : "You've read its design, until another PR joins it. Nothing goes to GitHub"
+                ? "You marked the stack reviewed. Click to take that back"
+                : "You've read the stack's review, until another PR joins it. Nothing goes to GitHub"
             }
             onClick={() => {
               mark(!reviewed);
@@ -305,16 +305,16 @@ export function ProjectPage({
                 <path d="m3.5 8.5 3 3 6-7" />
               </svg>
             )}
-            {reviewed ? "Design reviewed" : "Mark design reviewed"}
+            {reviewed ? "Stack reviewed" : "Mark stack reviewed"}
           </button>
           <button
             type="button"
             className="act"
             disabled={v.design_running !== null}
-            title="Your agent reads its PRs' descriptions and diffs again"
+            title="Your agent reviews its PRs again, as one change"
             onClick={again}
           >
-            Write again
+            Review again
           </button>
         </div>
         {v.design_running !== null && (
@@ -325,12 +325,12 @@ export function ProjectPage({
             {!d && <SkLines count={4} />}
           </div>
         )}
-        {v.design_error && <p className="pj-state t-bad">Its design failed: {v.design_error}</p>}
+        {v.design_error && <p className="pj-state t-bad">Its review failed: {v.design_error}</p>}
         {v.design_stale && v.design_running === null && (
-          <p className="pj-state quiet">Written for other PRs than it has now: Write again reads these.</p>
+          <p className="pj-state quiet">Written for other PRs than it has now: Review again reads these.</p>
         )}
         {!d && v.design_running === null && !v.design_error && (
-          <p className="pj-state quiet">No design yet: your agent writes one when it's on your Inbox, or now with Write again.</p>
+          <p className="pj-state quiet">No review yet: your agent writes one when it's on your Inbox, or now with Review again.</p>
         )}
         {d && <Design d={d} />}
         {v.members.some((m) => m.step !== undefined) && (
@@ -417,9 +417,17 @@ export function ProjectPage({
 
 // Your agent's read, top to bottom in the order you'd settle it: what goes wrong, how the PRs fix it, where it could go
 // wrong, the choices, and what to ask. Its contracts are context for the PRs' reviews; one that doesn't hold is a risk.
+const LEAN = { ship: "Ship", "fix first": "Fix first", rethink: "Rethink" } as const;
+
 function Design({ d }: { d: ProjectDesign }) {
   return (
     <>
+      {d.lean && (
+        <div className={cls("dp-verdict", `dp-${d.lean.replace(" ", "-")}`)}>
+          <b className="dp-lean">{LEAN[d.lean]}</b>
+          <span>{withCode(d.lean_why ?? "")}</span>
+        </div>
+      )}
       <section className="pj-part" aria-label="The problem">
         <h2 className="d-head">The problem</h2>
         <p className="pj-text">{withCode(d.problem)}</p>

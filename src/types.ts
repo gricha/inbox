@@ -816,6 +816,7 @@ export interface ProjectRef {
   repos: number; // the repos its open PRs are in
   design?: "unread" | "reviewed"; // unread: you haven't marked its design reviewed
   folded?: string[]; // on the one card a queue view lists for it: its other open members it stands for, in its order
+  rows?: Card[]; // the same members' own cards, which its row opens under it to judge each one there
 }
 
 export const DESIGN_ROLES = ["core", "supporting", "dropped"] as const;
@@ -865,6 +866,8 @@ export interface ProjectDesign {
   concerns: { ids: string[]; body: string }[]; // its risks: where the change as a whole could go wrong, which one PR's review wouldn't weigh
   questions: string[]; // what to settle with the author before reading the code
   diagrams: ReviewDiagram[];
+  lean?: "ship" | "fix first" | "rethink"; // the stack's verdict as a whole (none: a design from before it gave one)
+  lean_why?: string; // the one line that decides it
   key: string; // the membership it was written for (Project.key)
   heads: Record<string, string>; // each member's head commit it read
   model: string;

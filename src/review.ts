@@ -623,6 +623,12 @@ export function buildPrompt(
       : [
           `A comment is only useful if it's true. Say only what this diff and description show: every concern and note quotes the exact code it's about, and a separate check drops any whose quote isn't in the diff or that the diff doesn't bear out. What you can't point to in the diff (a caller you can't see, how other code behaves), leave out, or say what to check instead of asserting it. Fewer true comments beat more guesses.`,
         ]),
+    ...(pr.project?.some((l) => l.startsWith("the stack's review:"))
+      ? [
+          ``,
+          `This PR is one part of a stack that was already reviewed as a whole (its review, verdict and risks are in the PR text below, under "one change with other PRs"). Review this PR's own diff for its part in it: whether it does that part, and where it breaks what the other PRs rely on. Don't review the whole stack again; where the stack's review names this PR, check that against its diff and say whether it holds.`,
+        ]
+      : []),
     ``,
     `Reply with these fields.`,
     skillText(
@@ -981,7 +987,8 @@ export const askAgent = (prompt: string, opts: { command?: string } & AskOpts): 
 export const askDeep = (prompt: string, dir: string, schema: object, agent: DriverId, runs: AgentRuns) =>
   askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs) });
 
-// A project's design on your agent: tool-less, as the judge is, since it reads only the PRs' text and diffs.
+// A project's design on your agent, in a scratch folder: it may clone the PRs' repos and read what their diffs don't show,
+// behind the deep review's fence (never a push or a GitHub write), so it answers what it can instead of asking you.
 export const askDesign = (
   prompt: string,
   dir: string,
@@ -989,7 +996,7 @@ export const askDesign = (
   agent: DriverId,
   runs: AgentRuns,
   again?: (answer: unknown) => string | null,
-) => askAgent(prompt, { dir, schema, agent, ...runsOf(agent, runs), ...(again && { again }) }).pipe(as("review"));
+) => askAgent(prompt, { dir, read: true, probe: true, schema, agent, ...runsOf(agent, runs), ...(again && { again }) }).pipe(as("review"));
 
 // The owner's own codex, as claude is: DESK_CODEX points tests and QA at a fake.
 export const codexCommand = () => (process.env.DESK_CODEX?.trim() ? process.env.DESK_CODEX : "codex");

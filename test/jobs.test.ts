@@ -110,6 +110,18 @@ test("a review that failed stays failed across a desk restart: opening it says w
   assert.deepEqual(t.f.started, [ID], "opening it doesn't start it again: the loop retries it after its backoff");
 });
 
+test("a review a failed checkout ended for good, before those were retried, is owed again after a restart", async (c) => {
+  const t = await reviewing(c);
+  t.f.fail("claude exited with 1");
+  await t.f.release(ID);
+  t.desk.jobs.fail("ai_review", ID, "couldn't check out this PR's head from your clone at /code/api: git broke");
+  const desk = await t.restart();
+  assert.deepEqual(pick(desk.jobs.get("ai_review", ID)), { state: "queued", attempts: 0 });
+  desk.jobs.tick();
+  await flush();
+  assert.deepEqual(t.f.started, [ID, ID], "the loop starts it again");
+});
+
 test("a desk restart queues again the review it was in, that try not counted, and the loop starts it", async (c) => {
   const t = await reviewing(c);
   assert.deepEqual(t.f.started, [ID]);

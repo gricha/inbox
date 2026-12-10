@@ -1460,6 +1460,42 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // A stack's row opens the PRs it stands for under it, each a row as any other: a click on one opens its own review, not
+    // the project's page.
+    name: "queue-stack-unfold",
+    go: async (page) => {
+      await at("#/")(page);
+      const fold = page.locator(".queue .line-fold").first();
+      if (!(await fold.count())) {
+        failures.push("queue-stack-unfold: no stack row offers its PRs");
+        return;
+      }
+      const lead = await page.evaluate<string>(`document.querySelector(".queue .line-fold").closest(".line").dataset.id`);
+      await fold.click();
+      await page.waitForTimeout(200);
+      const ids = await page.evaluate<string[]>(`(() => {
+        const head = document.querySelector('.queue .line[data-id="${lead}"]');
+        const out = [];
+        for (let el = head?.nextElementSibling; el && el.querySelector(":scope > .line-main .tree"); el = el.nextElementSibling) out.push(el.dataset.id);
+        return out;
+      })()`);
+      if (ids.length < 1) failures.push(`queue-stack-unfold: opening ${lead} showed no PRs under it`);
+      if ((await fold.getAttribute("aria-expanded")) !== "true") failures.push("queue-stack-unfold: its button doesn't say it's open");
+      if (ids[0]) {
+        await page.locator(`.queue .line[data-id="${ids[0]}"] > .line-main .row-main`).click();
+        await page.waitForTimeout(300);
+        const hash = await page.evaluate<string>("decodeURIComponent(location.hash)");
+        if (hash !== `#/review/${ids[0]}`) failures.push(`queue-stack-unfold: ${ids[0]} opened ${hash}, not its own review`);
+        await at("#/")(page);
+        await page.locator(".queue .line-fold").first().click(); // open again, for the picture
+      }
+      await page.waitForTimeout(300);
+    },
+    after: async (page) => {
+      await fresh(page);
+    },
+  },
+  {
     // Sessions that need you, after the agents' questions and before every PR: rows like the others (Session, its name,
     // quietly its folder, its call to action, its kind where a PR's author goes and why where its stage goes); a click opens
     // its page.
@@ -2543,10 +2579,10 @@ const SHOTS: Shot[] = [
       await at("#/")(page);
       await at(PROJECT)(page);
       await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
-      await page.locator(".pj-acts .act", { hasText: "Mark design reviewed" }).click();
-      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Design reviewed" });
+      await page.locator(".pj-acts .act", { hasText: "Mark stack reviewed" }).click();
+      const marked = page.locator('.pj-acts .act[aria-pressed="true"]', { hasText: "Stack reviewed" });
       await marked.waitFor({ timeout: 2000 }).catch(() => {});
-      if (!(await marked.count())) failures.push("project-shows: Mark design reviewed doesn't show it marked");
+      if (!(await marked.count())) failures.push("project-shows: Mark stack reviewed doesn't show it marked");
       const text = "Should Load all cap the budget it asks for?";
       await page.locator(".pj-talk .rv-comment-input").fill(text);
       await page.locator(".pj-talk .cv-send").click();

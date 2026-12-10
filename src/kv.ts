@@ -446,6 +446,8 @@ const ProjectDesignSchema = schemaOf<ProjectDesign>()(
     review: opt(arrayOf(Schema.String)),
     concerns: arrayOf(Schema.Struct({ ids: arrayOf(Schema.String), body: Schema.String })),
     questions: arrayOf(Schema.String),
+    lean: opt(Schema.Literals(["ship", "fix first", "rethink"])),
+    lean_why: opt(Schema.String),
     diagrams: arrayOf(
       Schema.Struct({
         id: Schema.String,

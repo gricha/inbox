@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Effect } from "effect";
 import type { ReviewDeps } from "../src/desk.ts";
-import type { Card, Item, ReviewFile } from "../src/types.ts";
+import type { AiReview, Card, Item, ReviewFile } from "../src/types.ts";
+import { parseReview } from "../src/review.ts";
 import { QUIET, reviewAsk, setup } from "./helpers/desk.ts";
 import { run, runSync } from "./helpers/run.ts";
 import { until } from "./helpers/wait.ts";
@@ -85,7 +86,13 @@ test("a project across repos is one row, its view starts its design, and your ma
 
   const [row, ...rest] = cards(t).filter((c) => c.id === API || c.id === WEB);
   assert.equal(rest.length, 0, "one row for both");
-  assert.deepEqual(row?.project, {
+  const { rows, ...ref } = row!.project!;
+  assert.deepEqual(
+    rows?.map((c) => [c.id, c.project?.id]),
+    [[row!.id === API ? WEB : API, API]],
+    "its row carries the PR it stands for, to open under it",
+  );
+  assert.deepEqual(ref, {
     id: API,
     title: "Change 1",
     open: 2,
@@ -258,4 +265,60 @@ test("a move or a drag of a project's row holds for the project, whichever of it
   await run(t.desk.place(lead, "standard", {}));
   await run(t.desk.act(lead, "done"));
   assert.deepEqual(where(), [["standard", other]], "a drag to another section is the project's too");
+});
+
+test("a stack's PRs are reviewed after the stack, the quick way, each grounded in the stack's verdict and risks", async (tc) => {
+  const order: string[] = [];
+  const context = new Map<string, string[]>();
+  const review: ReviewDeps = {
+    fetchPr: (item) => Effect.succeed({ body: item.body ?? "", files: FILES[item.id] ?? [] }),
+    generate: (item, _s, _why, pr) =>
+      Effect.andThen(
+        Effect.sleep("5 millis"),
+        Effect.sync((): AiReview => {
+          order.push(item.id);
+          context.set(item.id, pr.project ?? []);
+          return {
+            ...parseReview({ verdict: "skim", risk: "low", summary: "ok", notes: [] }, pr.files),
+            head_oid: item.head_oid,
+            model: "claude-opus-5-5",
+            at: "2026-12-09T12:00:00Z",
+          };
+        }),
+      ),
+    checkout: () => Effect.succeed({ dir: ".", done: Effect.void }),
+    deep: () => Effect.die("a stack's PR gets no deep review of its own"),
+    design: () =>
+      Effect.sync(() => {
+        order.push("stack");
+        const answer = {
+          ...DESIGN,
+          lean: "fix first",
+          lean_why: "web#2 sends no model to an API that needs one",
+          concerns: [{ refs: ["web#2"], body: "Old clients send no model." }],
+        };
+        return { answer, model: "claude-opus-5-5", usage: [] };
+      }),
+  };
+  const t = await setup(
+    [
+      reviewAsk(1, { links: [WEB], created_at: "2026-10-20T00:00:00Z" }),
+      reviewAsk(2, { repo: "acme/web", links: [], created_at: "2026-10-21T00:00:00Z" }),
+    ],
+    { settings: { ...QUIET, "review.auto_ai": true }, desk: { review } },
+  );
+  tc.after(t.cleanup);
+  await run(t.desk.sync());
+  await until(() => order.length >= 3);
+  await new Promise((r) => {
+    setTimeout(r, 300);
+  });
+  assert.equal(order[0], "stack", "the stack's review first");
+  assert.deepEqual(order.slice(1).sort(), [API, WEB], "then each of its PRs once, the quick review");
+  for (const id of [API, WEB]) {
+    const lines = context.get(id)!;
+    assert.ok(lines.includes("the stack's review: fix first: web#2 sends no model to an API that needs one"), lines.join("\n"));
+    assert.ok(lines.includes("stack risk (acme/web#2): Old clients send no model."), lines.join("\n"));
+  }
+  assert.equal(runSync(t.desk.projectView(API)).design?.lean, "fix first");
 });
