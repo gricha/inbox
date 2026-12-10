@@ -62,6 +62,13 @@ test("the merge is yours: approved by you, its author can't merge it, nobody hol
     false,
     "a bot's opened for a teammate: theirs to merge",
   );
+  // As getsentry/seer#10241: sentry-junior's, opened for Gio, approved by you in a repo you maintain.
+  assert.equal(
+    mergeOwed(approvedByMe(1, { ...bot, maintains: true, requester: "Gio" }), "me"),
+    false,
+    "a bot's opened for a teammate is theirs to merge, even where you maintain",
+  );
+  assert.equal(mergeOwed(approvedByMe(1, { ...bot, maintains: true }), "me", "Gio"), false, "the desk read it as opened for Gio");
   assert.equal(mergeOwed(approvedByMe(1, { ...bot, auto_merge: true }), "me"), false, "auto-merge on: GitHub merges it");
   assert.equal(mergeOwed(approvedByMe(1, { ...bot, maintains: false }), "me", "@dana"), false, "the desk read it as opened for a teammate");
   assert.equal(mergeOwed(approvedByMe(1, { auto_merge: true }), "me"), false, "auto-merge on, from a fork too");
