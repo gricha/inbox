@@ -542,7 +542,7 @@ No tabs. In Settings the sidebar lists its parts in place of the pages, under **
 - Open the next item after you act in a review (off): Approve, Done and the like open the item after it, as ⌘] would.
 - Notify me when something needs me.
 - Quiet hours: two times (in this computer's 12- or 24-hour clock) and a switch. Off saves `""` and greys the times, keeping them; on saves `19:00-09:00`. A time saves when you leave its field. The row greys while notifications are off. Receipts (your agent answering an ask, a PR you handed off merging or closing) that come in quiet hours wait for them to end, then come as one notification ("While you were away").
-- **Test notification**, under it: **Send one** sends one now, quiet hours or not, the way a receipt goes (`POST /api/notify/test`), and a toast says whether the Inbox app showed it or, with no app following the desk, the desk did itself. None showing on a Mac means Inbox isn't allowed in macOS System Settings, under Notifications.
+- **Test notification**, under it: **Send one** sends one now, quiet hours or not, the way a receipt goes (`POST /api/notify/test`); the toast says Sent. In the Mac app the row says how macOS shows Inbox's notifications (hidden, banners or alerts), read from macOS's log after each one the app shows, and **Open Notification settings** opens Inbox's page in System Settings.
 
 ### Agent
 
@@ -711,6 +711,7 @@ In order:
 | "Your rules don't load" / "Your rules have 2 errors" (not on Searches and rules) | Fix rules                            |
 | "Claude is paused" / "AI reviews are paused" (not on Settings → Agent)           | Open Settings → Agent                |
 | "AI reviews can't check out 2 PRs" and git's words (not on Merging)              | Open Merging                         |
+| "macOS hides Inbox's notifications" (the Mac app, as macOS's log says)           | Open Notification settings           |
 | "Sync failed" and the error                                                      | Try again ("Syncing…" while it runs) |
 | "GitHub's rate limit is used up" and when syncing resumes                        | none: every sync waits for the reset |
 | An action that failed (GitHub refused, a save refused)                           | none; fades after 8 s unless hovered |

@@ -668,3 +668,36 @@ export function bundleOf(execPath: string): string | null {
 
 // A release's Mac build, named as electron-builder names it (install.sh reads the same names).
 export const macDmg = (version: string, arch: string): string => `Inbox-${version}${arch === "arm64" ? "-arm64" : ""}.dmg`;
+
+// How macOS presents this app's notifications, as usernoted logs each delivery ("Delivering <…app:"dev.inbox.app"…>
+// … effectiveStyle: banner"): none is hidden (notifications off, or style None). The last one wins; null: none logged.
+export type NotifyStyle = "none" | "banner" | "alert";
+export function lastNotifyStyle(log: string, bundle: string): NotifyStyle | null {
+  let last: NotifyStyle | null = null;
+  for (const line of log.split("\n")) {
+    if (!line.includes(`app:"${bundle}"`)) continue;
+    const m = /effectiveStyle: (none|banner|alert)\b/.exec(line);
+    if (m) last = m[1] === "none" ? "none" : m[1] === "alert" ? "alert" : "banner";
+  }
+  return last;
+}
+
+// The unified log's read for it: usernoted's deliveries for this app, within `last` (a log duration: 2m, 7d).
+export const notifyStyleArgs = (bundle: string, last: string): string[] => [
+  "show",
+  "--last",
+  last,
+  "--style",
+  "compact",
+  "--predicate",
+  `process == "usernoted" AND eventMessage CONTAINS "app:\\"${bundle}\\"" AND eventMessage CONTAINS "effectiveStyle"`,
+];
+
+// macOS's Notifications settings, at this app's own page.
+export const notifySettingsUrl = (bundle: string): string =>
+  `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${encodeURIComponent(bundle)}`;
+
+// The app's bundle id from its Info.plist (XML, as electron-builder writes it); null in one without it.
+export function bundleIdOf(plist: string): string | null {
+  return /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1] ?? null;
+}

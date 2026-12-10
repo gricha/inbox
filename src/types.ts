@@ -483,8 +483,15 @@ export interface DesktopBridge {
   // null until picked in this app, absent from an older app.
   theme?: string | null;
   setTheme?(id: string): Promise<void>;
-  // source: absent from an app older than Run from a checkout.
-  status(): Promise<{ hotkey: { accelerator: string; ok: boolean; error?: string }; open_at_login: boolean; source?: SourceStatus | null }>;
+  // source: absent from an app older than Run from a checkout. notifications: how macOS shows this app's, as its log says
+  // (none: hidden); null until known, absent off a Mac app that checks.
+  status(): Promise<{
+    hotkey: { accelerator: string; ok: boolean; error?: string };
+    open_at_login: boolean;
+    source?: SourceStatus | null;
+    notifications?: "none" | "banner" | "alert" | null;
+  }>;
+  openNotifications?(): Promise<void>; // macOS's Notifications settings at this app's page (a Mac app's)
 }
 
 // The desktop app running the desk and its UI from a checkout (Settings → This device → Run from a checkout).

@@ -74,6 +74,11 @@ import {
   saveBounds,
   selfUpdates,
   bundleOf,
+  bundleIdOf,
+  lastNotifyStyle,
+  notifySettingsUrl,
+  notifyStyleArgs,
+  type NotifyStyle,
   SHELL_PATH_COMMAND,
   sourceDir,
   themeColors,
@@ -204,7 +209,20 @@ function main(): Effect.Effect<void> {
     if (mac && variant !== "release") app.dock?.setIcon(appIcon); // a dev or QA build isn't mistaken for the release
     secureSession();
     handle("desktop:status", (e) =>
-      fromApp(e).pipe(Effect.map(() => ({ hotkey, open_at_login: loginItemEnabled(), source: sourceStatus() }))),
+      fromApp(e).pipe(
+        Effect.map(() => ({ hotkey, open_at_login: loginItemEnabled(), source: sourceStatus(), notifications: notifyStyle })),
+      ),
+    );
+    handle("desktop:open-notifications", (e) =>
+      Effect.gen(function* () {
+        yield* fromApp(e);
+        const id = appBundleId();
+        if (!mac || !id) return yield* new BadRequest({ message: "only the Mac app has notification settings to open" });
+        return yield* Effect.tryPromise({
+          try: () => shell.openExternal(notifySettingsUrl(id)),
+          catch: (cause) => new ElectronRefused({ cause }),
+        });
+      }),
     );
     theme = readTheme();
     // The preload reads it before the page's first paint.
@@ -238,6 +256,7 @@ function main(): Effect.Effect<void> {
         }),
       ),
     );
+    runner.fork("notifications", firstNotifyCheck());
     if (!(yield* connect())) return;
     // Before the UI: the tray and notifications work while Vite is still coming up (or broken).
     runner.fork("following the desk", watch());
@@ -627,8 +646,46 @@ function notify(title: string, body: string): void {
     shown.delete(n);
   });
   n.show();
+  // How macOS presented it is in its log a moment later: one read for a burst.
+  if (styleCheck) clearTimeout(styleCheck);
+  styleCheck = setTimeout(() => {
+    styleCheck = null;
+    runner.fork("notifications", checkNotifyStyle("2m"));
+  }, 5000);
 }
 const shown = new Set<Notification>(); // a collected Notification loses its click handler
+
+// ---------------------------------------------------------------- whether macOS shows them
+
+// Electron can't ask macOS whether this app's notifications are allowed, but usernoted logs how it presents each one.
+let notifyStyle: NotifyStyle | null = null; // null: not known (not a Mac, or nothing logged)
+let styleCheck: NodeJS.Timeout | null = null;
+const appBundleId = (): string | null => {
+  const bundle = bundleOf(process.execPath);
+  return bundle ? bundleIdOf(tryOr(() => fs.readFileSync(path.join(bundle, "Contents", "Info.plist"), "utf8"), "")) : null;
+};
+function checkNotifyStyle(last: string): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const id = appBundleId();
+    if (!mac || !id) return;
+    const { stdout } = yield* commandOutput("/usr/bin/log", notifyStyleArgs(id, last), 30_000);
+    const style = lastNotifyStyle(stdout, id);
+    if (style && style !== notifyStyle) log(`macOS shows its notifications: ${style}`);
+    if (style) notifyStyle = style;
+  });
+}
+// At launch: what macOS did with the last week's. None logged on a Mac means it never showed one, so one welcome
+// notification now: macOS asks for permission with the first an app sends, and only once.
+const welcomeFile = () => path.join(app.getPath("userData"), "notifications.json");
+function firstNotifyCheck(): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    yield* checkNotifyStyle("7d");
+    if (!mac || notifyStyle !== null || readJson(welcomeFile()) !== null) return;
+    if (readSettings(settingsPath(home)).overrides["notify.enabled"] === false) return; // the owner turned them off
+    yield* writeFile(welcomeFile(), JSON.stringify({ welcomed: new Date().toISOString() })).pipe(Effect.ignore);
+    notify("Inbox", "Inbox tells you here when a PR you handed off merges, your agent answers, or someone asks you something.");
+  });
+}
 
 // ---------------------------------------------------------------- desktop settings
 

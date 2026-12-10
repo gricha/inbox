@@ -5,7 +5,7 @@ import type { Overview, Paused, SourceStatus } from "../../src/types.ts";
 import { tilde, when } from "./format.ts";
 
 // The one thing that fixes it: a page to open, or a press the window runs.
-export type Fix = { label: string; href: string } | { label: string; run: "retry" | "sync" };
+export type Fix = { label: string; href: string } | { label: string; run: "retry" | "sync" | "notifications" };
 
 export interface Notice {
   id: string; // one per condition, so a dismissal names it
@@ -28,6 +28,7 @@ export interface Conditions {
   paused: Paused | null;
   page: string; // the route's hash: the page that already says it hides its bubble
   agent: string; // what the window calls the agent
+  notifications?: "none" | "banner" | "alert" | null; // how macOS shows this Mac app's, from the app (none: hidden)
 }
 
 const RULES = "#/settings/rules";
@@ -103,6 +104,17 @@ export function noticesOf(c: Conditions): Notice[] {
       title: c.paused.who === "claude" ? `${c.agent} is paused` : "AI reviews are paused",
       text: c.paused.why,
       fix: { label: "Open Settings → Agent", href: AGENT },
+    });
+
+  // macOS hides this app's notifications: what you'd be told about goes to Notification Centre unseen. This Mac's window only.
+  if (c.notifications === "none")
+    out.push({
+      id: "notifications",
+      sig: "none",
+      tone: "red",
+      title: "macOS hides Inbox's notifications",
+      text: "Merges you handed off, your agent's answers and questions go to Notification Centre unseen. Turn on Allow notifications, as Banners.",
+      fix: { label: "Open Notification settings", run: "notifications" },
     });
 
   // AI reviews that can't check out their PRs: git or GitHub failing, not the PRs. Each is tried again in a couple of minutes.

@@ -454,15 +454,55 @@ const AFTER: Record<string, (p: PartProps) => ReactNode> = {
 
 function TestNotify({ flash }: { flash: (text: string, error?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  const [style, setStyle] = useState<"none" | "banner" | "alert" | null>(null); // as the Mac app reads macOS's log
+  const app = desktop;
+  const read = () => {
+    if (!app) return;
+    runUi(
+      Effect.tryPromise({ try: () => app.status(), catch: () => null }).pipe(
+        Effect.match({
+          onSuccess: (s) => {
+            setStyle(s.notifications ?? null);
+          },
+          onFailure: () => {},
+        }),
+      ),
+    );
+  };
+  useEffect(read, [app]);
+  const opens = !!app?.openNotifications;
   return (
     <div className="setting s-status">
       <div className="s-label-col">
         <p className="s-label">Test notification</p>
-        <p className="s-help">
-          One now, quiet hours or not, the way the desk sends them. None showing: allow Inbox in macOS System Settings, under Notifications.
+        <p className={cls("s-help", style === "none" && "t-bad")}>
+          {style === "none"
+            ? "macOS hides Inbox's notifications: turn on Allow notifications, as Banners."
+            : style
+              ? `macOS shows them as ${style === "alert" ? "alerts" : "banners"}. Send one to see it.`
+              : "One now, quiet hours or not, the way the desk sends them."}
         </p>
       </div>
       <div className="s-control">
+        {opens && (
+          <button
+            type="button"
+            className="act"
+            onClick={() => {
+              runUi(
+                Effect.tryPromise({ try: () => app.openNotifications?.() ?? Promise.resolve(), catch: () => null }).pipe(
+                  Effect.catch(() =>
+                    Effect.sync(() => {
+                      flash("Couldn't open Notification settings", true);
+                    }),
+                  ),
+                ),
+              );
+            }}
+          >
+            Open Notification settings
+          </button>
+        )}
         <button
           type="button"
           className="act"
@@ -472,8 +512,9 @@ function TestNotify({ flash }: { flash: (text: string, error?: boolean) => void 
             runUi(
               api.testNotify().pipe(
                 Effect.match({
-                  onSuccess: ({ apps }) => {
-                    flash(apps ? "Sent to the Inbox app" : "Sent: no Inbox app follows this desk, so the desk showed it itself");
+                  onSuccess: () => {
+                    flash("Sent");
+                    setTimeout(read, 7000); // how macOS showed it is in its log a moment later
                   },
                   onFailure: (e) => {
                     flash(e.message, true);

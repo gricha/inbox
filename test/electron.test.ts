@@ -66,6 +66,10 @@ import {
   watchEvent,
   type DeskPlan,
   type SSEvent,
+  bundleIdOf,
+  lastNotifyStyle,
+  notifySettingsUrl,
+  notifyStyleArgs,
 } from "../electron/lib.ts";
 import { freePort, reap, startSource } from "../electron/source.ts";
 import { until } from "./helpers/wait.ts";
@@ -911,4 +915,19 @@ test("the Dock and menu bar tell a dev or QA build from the release", () => {
   assert.equal(appVariant({ packaged: false, source: false, ownersHome: true }), "dev"); // npm run app
   assert.equal(appVariant({ packaged: true, source: false, ownersHome: false }), "qa"); // npm run qa:release
   assert.equal(appVariant({ packaged: false, source: true, ownersHome: false }), "dev");
+});
+
+// As usernoted logged the owner's Mac on 2026-12-10: notifications off, then turned on as banners.
+test("how macOS shows the app's notifications is the last delivery usernoted logged for it", () => {
+  const off =
+    '2026-12-10 11:20:05.900 Df usernoted[1240:77cba1] [com.apple.unc:application] Delivering <NotificationRecord app:"dev.inbox.app" ident:"A6ED-D68F" alertStyle:"none"> effectiveStyle: none';
+  const on = off.replace("11:20:05", "11:23:51").replace("effectiveStyle: none", "effectiveStyle: banner");
+  const other = on.replace('app:"dev.inbox.app"', 'app:"com.apple.mail"').replace("banner", "none");
+  assert.equal(lastNotifyStyle([off].join("\n"), "dev.inbox.app"), "none", "hidden");
+  assert.equal(lastNotifyStyle([off, on, other].join("\n"), "dev.inbox.app"), "banner", "the last for this app, not another's");
+  assert.equal(lastNotifyStyle("Timestamp Ty Process[PID:TID]\n", "dev.inbox.app"), null, "nothing logged: not known");
+  assert.equal(notifyStyleArgs("dev.inbox.app", "7d").at(-1)?.includes('app:\\"dev.inbox.app\\"'), true);
+  assert.equal(notifySettingsUrl("dev.inbox.app"), "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.inbox.app");
+  assert.equal(bundleIdOf("<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>dev.inbox.app</string>"), "dev.inbox.app");
+  assert.equal(bundleIdOf("<dict></dict>"), null);
 });

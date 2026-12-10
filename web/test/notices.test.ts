@@ -84,6 +84,20 @@ test("AI reviews that can't check out their PRs: red, with git's words and the w
   assert.deepEqual(noticesOf({ ...failing, page: "#/inflight" }), [], "Merging lists them itself");
 });
 
+test("macOS hiding this Mac app's notifications: red, with the way to their settings; shown or unknown says nothing", () => {
+  assert.deepEqual(noticesOf({ ...fine, notifications: "none" }), [
+    {
+      id: "notifications",
+      sig: "none",
+      tone: "red",
+      title: "macOS hides Inbox's notifications",
+      text: "Merges you handed off, your agent's answers and questions go to Notification Centre unseen. Turn on Allow notifications, as Banners.",
+      fix: { label: "Open Notification settings", run: "notifications" },
+    },
+  ]);
+  for (const n of ["banner", "alert", null] as const) assert.deepEqual(noticesOf({ ...fine, notifications: n }), []);
+});
+
 test("the desk unreachable says only that, with Retry: what it said last is stale", () => {
   const down = { overview: overview(false, "boom", "error"), paused: { who: "claude" as const, why: LOGGED_OUT } };
   assert.deepEqual(ids({ ...down, offline: true }), ["desk:offline"]);

@@ -21,6 +21,7 @@ import type {
   WaitingStep,
   Work,
 } from "../../src/types.ts";
+import { messageOf } from "../../src/errors.ts";
 import { permalink } from "../../src/links.ts";
 import { parseJson } from "../../src/narrow.ts";
 import { AGREE, DISAGREE, INBOX_SECTIONS, isCoordinator, untilTime } from "../../src/types.ts";
@@ -188,6 +189,31 @@ if (desktop) {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const [overview, setOverview] = useState<Overview | null>(null);
+  // How macOS shows this Mac app's notifications, as the app reads it: polled, and again when the window comes forward.
+  const [macNotify, setMacNotify] = useState<"none" | "banner" | "alert" | null>(null);
+  useEffect(() => {
+    const app = desktop;
+    const read = () => {
+      if (!app) return;
+      runUi(
+        Effect.tryPromise({ try: () => app.status(), catch: () => null }).pipe(
+          Effect.match({
+            onSuccess: (s) => {
+              setMacNotify(s.notifications ?? null);
+            },
+            onFailure: () => {},
+          }),
+        ),
+      );
+    };
+    read();
+    const t = setInterval(read, 30_000);
+    window.addEventListener("focus", read);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", read);
+    };
+  }, []);
   const [setup, setSetup] = useState<SetupView | null>(null); // the first-run page, while the desk says it's needed
   const [desk, setView] = useState<QueueView | null>(null); // the queue as the desk last said it
   const deskSeq = useRef(0); // the load `desk` came from
@@ -2149,11 +2175,13 @@ export function App() {
     ...(LIST_PAGES.has(route.name) && { pick: picker(selected, true) }),
   };
   const configErrors = overview?.config_errors.length ?? 0;
+
   const inbox = view ? inboxCount(view, leaving, answered.shown) : null;
   const offline = down?._tag === "DeskUnreachable";
   const broken = down?._tag === "DeskConfigBroken" ? down : null;
   // What's wrong with the system, from what the desk reports: the bubbles at the window's edge.
   const conditions = {
+    notifications: macNotify,
     offline,
     source: sourceDown,
     starting: down?._tag === "DeskStarting" ? down.message : null,
@@ -2185,7 +2213,18 @@ export function App() {
     });
   }, []);
   const fixNotice = (f: Fix) => {
-    if ("run" in f) runUi(f.run === "sync" ? sync() : load());
+    if (!("run" in f)) return;
+    if (f.run === "notifications")
+      runUi(
+        Effect.tryPromise({ try: () => desktop?.openNotifications?.() ?? Promise.resolve(), catch: messageOf }).pipe(
+          Effect.catch((m) =>
+            Effect.sync(() => {
+              flash(`Couldn't open Notification settings: ${m}`, true);
+            }),
+          ),
+        ),
+      );
+    else runUi(f.run === "sync" ? sync() : load());
   };
   const ses: SessionCtx = {
     now,

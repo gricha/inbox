@@ -15,4 +15,5 @@ contextBridge.exposeInMainWorld("desktop", {
   theme: theme(), // index.html applies it before the first paint
   setTheme: (id) => ipcRenderer.invoke("desktop:set-theme", id),
   status: () => ipcRenderer.invoke("desktop:status"),
+  openNotifications: () => ipcRenderer.invoke("desktop:open-notifications"),
 });
