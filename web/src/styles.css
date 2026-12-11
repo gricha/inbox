@@ -4876,6 +4876,7 @@ a.c-cta {
 }
 
 .pj-main > .pj-meta,
+.pj-main > .pj-you,
 .pj-main > .pj-acts,
 .pj-main > .pj-state,
 .pj-main > .pj-part {
@@ -5017,6 +5018,45 @@ a.c-cta {
   flex: none;
   color: var(--pencil);
   font-size: var(--text-sm);
+}
+
+.pj-you {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--text-read-sm);
+}
+
+.pj-you p,
+.pj-you ul {
+  margin: 0;
+}
+
+.pj-you-head {
+  font-weight: 600;
+}
+
+.pj-you ul {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.pj-you li a {
+  font-family: var(--mono);
+}
+
+.pj-you-why,
+.pj-you-stand {
+  color: var(--pencil);
+}
+
+.pj-you-mark {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 .pj-start {

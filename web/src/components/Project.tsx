@@ -2,7 +2,9 @@ import { Effect } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ProjectDesign, ProjectMember, ProjectSide, ProjectView } from "../../../src/types.ts";
 import { api, runUi } from "../api.ts";
-import { age, cls, shortRef } from "../format.ts";
+import { age, cls, copyText, shortRef } from "../format.ts";
+import { permalink } from "../../../src/links.ts";
+import { andMore } from "../../../src/stage.ts";
 import { TEXT_BOX } from "../keys.ts";
 import { useKeyed } from "../keyed.ts";
 import { useShown } from "../pending.ts";
@@ -18,6 +20,53 @@ import { SkLines } from "./Skeleton.tsx";
 import { changesWord, StatusRow } from "./Status.tsx";
 
 const ROLE = { core: "the change", supporting: "supporting", dropped: "dropped" };
+// On your Inbox to act on, as a member's bucket says: Urgent or Standard.
+const asksYou = (m: ProjectMember) => m.state === "open" && (m.bucket === "now" || m.bucket === "today");
+
+// Whose stack it is, by who wrote its PRs: "Your stack", "armenzg's stack", "By armenzg and you".
+function whose(members: ProjectMember[]): string {
+  const by = [...new Set(members.map((m) => m.by))];
+  if (by.length === 1) return by[0] === "you" ? "Your stack" : `${by[0]!}'s stack`;
+  return `By ${andMore(by.toSorted((a, b) => Number(a === "you") - Number(b === "you")))}`;
+}
+
+// What of it is yours to do: each PR on your Inbox with its reason; on your own stack, where the rest stand.
+function ForYou({ members }: { members: ProjectMember[] }) {
+  const asks = members.filter(asksYou);
+  const open = members.filter((m) => m.state === "open");
+  const mine = open.length > 0 && open.every((m) => m.by === "you");
+  const team = open.filter((m) => m.bucket === "fyi").length;
+  const count = (n: number, word: string) => (n ? [`${n} ${word}`] : []);
+  const stand = mine
+    ? [
+        ...count(open.filter((m) => m.draft).length, "drafts"),
+        ...count(open.filter((m) => !m.draft && m.review === "changes_requested").length, "with changes asked"),
+        ...count(open.filter((m) => !m.draft && m.review !== "approved" && m.review !== "changes_requested").length, "waiting for review"),
+        ...count(open.filter((m) => !m.draft && m.review === "approved").length, "approved"),
+      ].join(" · ")
+    : "";
+  return (
+    <section className="pj-you" aria-label="For you">
+      {asks.length > 0 ? (
+        <>
+          <p className="pj-you-head">{asks.length === 1 ? "For you" : `For you: ${asks.length} PRs`}</p>
+          <ul>
+            {asks.map((m) => (
+              <li key={m.id}>
+                <a href={routeHash({ name: "review", id: m.id })}>{shortRef(m)}</a> <span className="pj-you-why">{m.why || m.title}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="pj-you-head quiet">
+          {mine ? "Nothing here waits on you" : `None of its PRs is on your Inbox${team ? `: ${team} asked of your team` : ""}`}
+        </p>
+      )}
+      {stand && <p className="pj-you-stand">Your open PRs: {stand}</p>}
+    </section>
+  );
+}
 const refOf = (id: string) => {
   const at = id.lastIndexOf("#");
   return `${id.slice(id.indexOf("/") + 1, at)}#${id.slice(at + 1)}`;
@@ -258,6 +307,11 @@ export function ProjectPage({
                 <span className="pj-pr-top">
                   <span className="pj-ref">{shortRef(m)}</span>
                   <span className="pj-pr-title">{m.title}</span>
+                  {asksYou(m) && (
+                    <span className="pj-you-mark" title={m.why}>
+                      for you
+                    </span>
+                  )}
                   {m.id === first && v.members.length > 2 && <span className="pj-start">start here</span>}
                   {m.role && m.role !== "core" && <span className="pj-role">{ROLE[m.role]}</span>}
                   <Marks m={m} />
@@ -303,6 +357,8 @@ export function ProjectPage({
         <header className="rv-head">
           <h1 className="rv-title">{v.title}</h1>
           <p className="pj-meta">
+            {whose(v.members)}
+            {" · "}
             {v.open === v.members.length ? "" : `${v.open} open of `}
             {v.members.length} PRs in {repos}
             {d && (
@@ -315,6 +371,7 @@ export function ProjectPage({
             )}
           </p>
         </header>
+        <ForYou members={v.members} />
         <div className="pj-acts">
           <button
             type="button"
@@ -324,6 +381,27 @@ export function ProjectPage({
             onClick={again}
           >
             Review again
+          </button>
+          <button
+            type="button"
+            className="act"
+            title="Copy its inbox:// link: the app opens this page at it, and an agent reads it as this stack"
+            onClick={() => {
+              runUi(
+                copyText(permalink({ project: v.id })).pipe(
+                  Effect.match({
+                    onSuccess: () => {
+                      flash("Copied the stack's link");
+                    },
+                    onFailure: (e) => {
+                      flash(e.message, true);
+                    },
+                  }),
+                ),
+              );
+            }}
+          >
+            Copy link
           </button>
         </div>
         {v.design_running !== null && (

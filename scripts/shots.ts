@@ -2596,6 +2596,12 @@ const SHOTS: Shot[] = [
       if (!(await page.locator('.pj-part[aria-label="The stack"] .pj-lean').count()))
         failures.push("project-shows: no PR in the stack says its own verdict");
       if (await page.locator(".pj-acts .act", { hasText: "reviewed" }).count()) failures.push("project-shows: a mark to press is back");
+      const meta = (await page.locator(".project .pj-meta").textContent()) ?? "";
+      if (!/^(Your stack|.+'s stack|By .+) · /.test(meta))
+        failures.push(`project-shows: the meta line doesn't say whose stack it is: ${meta}`);
+      const you = page.locator('.project .pj-you[aria-label="For you"] .pj-you-head');
+      if (!(await you.count())) failures.push("project-shows: no For you line under the title");
+      if (!(await page.locator(".pj-acts .act", { hasText: "Copy link" }).count())) failures.push("project-shows: no Copy link");
       if (!(await page.locator('.pj-part[aria-label="Only the author can answer"]').count()))
         failures.push("project-shows: the question only the author can answer isn't there");
       const text = "Should Load all cap the budget it asks for?";
