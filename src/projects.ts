@@ -81,8 +81,20 @@ export interface Projects {
 // A bot's PR links whatever its template carries (a changelog's PRs); one opened for someone links what they meant.
 const reads = (it: Item) => !it.author_bot || !!it.via;
 
+// A PR merged or closed this long before another opened is history that the newer one cites, not a part of its change.
+const HISTORY_MS = 3 * 86_400_000;
+const span = (it: Item): [number, number] => [
+  Date.parse(it.created_at),
+  it.state === "open" || !it.closed_at ? Infinity : Date.parse(it.closed_at),
+];
+function together(a: Item, b: Item): boolean {
+  const [[aFrom, aTo], [bFrom, bTo]] = [span(a), span(b)];
+  return aTo + HISTORY_MS >= bFrom && bTo + HISTORY_MS >= aFrom;
+}
+
 export function buildProjects(items: Item[], stacks: Stacks): Projects {
   const prs = items.filter((i) => i.kind === "pr");
+  const byId = new Map(prs.map((it) => [lc(it.id), it]));
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     let r = x;
@@ -94,17 +106,21 @@ export function buildProjects(items: Item[], stacks: Stacks): Projects {
     const [x, y] = [find(a), find(b)];
     if (x !== y) parent.set(x, y);
   };
-  const named = new Map<string, number>();
-  for (const it of prs.filter(reads)) for (const l of new Set((it.links ?? []).map(lc))) named.set(l, (named.get(l) ?? 0) + 1);
   for (const it of prs) {
     const id = lc(it.id);
     if (!parent.has(id)) parent.set(id, id);
     const up = stacks.nodes.get(it.id)?.parent;
     if (up) join(id, lc(up));
-    if (!reads(it)) continue;
-    for (const l of it.links ?? []) {
-      const k = lc(l);
-      if ((named.get(k) ?? 0) <= MAX_HUB) join(id, k);
+  }
+  const namers = new Map<string, Item[]>();
+  for (const it of prs.filter(reads)) for (const l of new Set((it.links ?? []).map(lc))) namers.set(l, [...(namers.get(l) ?? []), it]);
+  // A link joins a PR to the PR it names, and the PRs naming one target to each other, unless one is the other's history.
+  for (const [k, them] of namers) {
+    if (them.length > MAX_HUB) continue;
+    const target = byId.get(k);
+    for (const [i, a] of them.entries()) {
+      if (target && together(a, target)) join(lc(a.id), k);
+      for (const b of them.slice(i + 1)) if (together(a, b)) join(lc(a.id), lc(b.id));
     }
   }
   const groups = new Map<string, Item[]>();
@@ -311,8 +327,9 @@ export function linked(items: Item[], listed: Set<string>): { held: Item[]; miss
         const y = known.get(lc(ref));
         if (!y) missing.set(lc(ref), ref);
         if (y?.kind !== "pr" || held.has(y.id) || listed.has(y.id)) continue;
+        // History it cites stays held, so we don't fetch it again, but what that links is no part of this change.
         held.set(y.id, y);
-        if (reads(y)) next.push({ x: y, top });
+        if (reads(y) && together(x, y)) next.push({ x: y, top });
       }
     level = next;
   }

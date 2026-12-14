@@ -88,6 +88,38 @@ test("a ticket or PR more than 20 PRs name glues nothing, and a bot's PR's links
   assert.deepEqual(groups([forMe, pr("acme/api", 51)]), [["acme/api#50", "acme/api#51"]]);
 });
 
+test("a PR merged or closed more than three days before another opened is history to it: their link glues nothing", () => {
+  const done = (n: number, opened: number, closed: number, links: string[] = [], o: Partial<Item> = {}) =>
+    pr("acme/api", n, links, { state: "merged", created_at: hoursAgo(opened), closed_at: hoursAgo(closed), ...o });
+  const fresh = (n: number, links: string[], o: Partial<Item> = {}) => pr("acme/api", n, links, { created_at: hoursAgo(24), ...o });
+  const items = [
+    // A finished project, and new PRs citing it: they make their own change, which naming one of its PRs still glues.
+    done(1, 800, 720),
+    done(2, 790, 480, ["acme/api#1"]),
+    fresh(3, ["acme/api#2"]),
+    fresh(4, ["acme/api#2", "acme/api#1"]),
+    // A ticket two PRs a month apart name.
+    done(10, 800, 720, ["OPS-1"]),
+    fresh(11, ["OPS-1"]),
+    // Merged two days before the new one opened: still the same change.
+    done(20, 100, 48),
+    fresh(21, ["acme/api#20"]),
+    // Still open, so its project is in flight: an old merged part stays and a new one joins.
+    pr("acme/api", 30, [], { created_at: hoursAgo(1000) }),
+    done(31, 900, 720, ["acme/api#30"]),
+    fresh(32, ["acme/api#30"]),
+    // Closed unmerged long ago counts the same.
+    done(40, 800, 720, [], { state: "closed" }),
+    fresh(41, ["acme/api#40"]),
+  ];
+  assert.deepEqual(groups(items), [
+    ["acme/api#1", "acme/api#2"],
+    ["acme/api#20", "acme/api#21"],
+    ["acme/api#3", "acme/api#4"],
+    ["acme/api#30", "acme/api#31", "acme/api#32"],
+  ]);
+});
+
 test("a project's members: repo by repo from its oldest PR's, each stack bottom first, then by number", () => {
   const items = [
     pr("acme/web", 7, ["acme/api#20"]),
@@ -174,6 +206,22 @@ test("a listed PR's links are followed through the PRs the desk holds, in its ow
   );
   assert.deepEqual(got.missing, ["acme/api#404"], "another org's ref and a ticket are never fetched; the fourth hop isn't followed");
   assert.deepEqual(linked(items, new Set(["acme/web#5"])), { held: [], missing: [] });
+});
+
+test("a PR a listed one cites as history stays held, but its own links aren't followed", () => {
+  const items = [
+    pr("acme/api", 1, ["acme/api#2", "acme/api#5"], { created_at: hoursAgo(24) }),
+    pr("acme/api", 2, ["acme/api#3", "acme/api#404"], { state: "merged", created_at: hoursAgo(800), closed_at: hoursAgo(720) }),
+    pr("acme/api", 3),
+    pr("acme/api", 5, ["acme/api#6"], { state: "merged", created_at: hoursAgo(100), closed_at: hoursAgo(48) }),
+    pr("acme/api", 6),
+  ];
+  const got = linked(items, new Set(["acme/api#1"]));
+  assert.deepEqual(
+    got.held.map((i) => i.id),
+    ["acme/api#2", "acme/api#5", "acme/api#6"],
+  );
+  assert.deepEqual(got.missing, []);
 });
 
 test("a project's rollout: its merged PRs first, as they're out, then its deploy groups, then any other open PR, then the closed", () => {
