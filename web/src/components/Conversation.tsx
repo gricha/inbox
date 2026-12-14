@@ -113,7 +113,7 @@ export function Conversation({
   flash: (text: string, error?: boolean) => void;
   agent: boolean; // your agent is on: each card offers Ask your agent
   onSpot: (s: Spot) => void; // the conversation you're on, for what Ask your agent asks about
-  onAsk: (s: Spot) => void;
+  onAsk: (s: Spot, question?: string) => void; // asked the reply you typed, which stays in its box
   foot: ReactNode;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({}); // what you typed
@@ -261,9 +261,9 @@ export function Conversation({
                 <button
                   type="button"
                   className="link-btn"
-                  title="Your chat with your agent about this conversation; your reply here stays here, unsent"
+                  title="Your chat with your agent about this conversation, asking the reply you typed; it stays here, unsent"
                   onClick={() => {
-                    onAsk(threadOf(view.card.id, c));
+                    onAsk(threadOf(view.card.id, c), text.trim() || undefined);
                   }}
                 >
                   Ask your agent
