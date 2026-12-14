@@ -327,8 +327,9 @@ export function linked(items: Item[], listed: Set<string>): { held: Item[]; miss
         const y = known.get(lc(ref));
         if (!y) missing.set(lc(ref), ref);
         if (y?.kind !== "pr" || held.has(y.id) || listed.has(y.id)) continue;
+        // History it cites stays held, so we don't fetch it again, but what that links is no part of this change.
         held.set(y.id, y);
-        if (reads(y)) next.push({ x: y, top });
+        if (reads(y) && together(x, y)) next.push({ x: y, top });
       }
     level = next;
   }

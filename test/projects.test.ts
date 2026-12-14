@@ -208,6 +208,22 @@ test("a listed PR's links are followed through the PRs the desk holds, in its ow
   assert.deepEqual(linked(items, new Set(["acme/web#5"])), { held: [], missing: [] });
 });
 
+test("a PR a listed one cites as history stays held, but its own links aren't followed", () => {
+  const items = [
+    pr("acme/api", 1, ["acme/api#2", "acme/api#5"], { created_at: hoursAgo(24) }),
+    pr("acme/api", 2, ["acme/api#3", "acme/api#404"], { state: "merged", created_at: hoursAgo(800), closed_at: hoursAgo(720) }),
+    pr("acme/api", 3),
+    pr("acme/api", 5, ["acme/api#6"], { state: "merged", created_at: hoursAgo(100), closed_at: hoursAgo(48) }),
+    pr("acme/api", 6),
+  ];
+  const got = linked(items, new Set(["acme/api#1"]));
+  assert.deepEqual(
+    got.held.map((i) => i.id),
+    ["acme/api#2", "acme/api#5", "acme/api#6"],
+  );
+  assert.deepEqual(got.missing, []);
+});
+
 test("a project's rollout: its merged PRs first, as they're out, then its deploy groups, then any other open PR, then the closed", () => {
   const state = new Map<string, Item["state"]>([
     ["o/opts#10750", "merged"],
