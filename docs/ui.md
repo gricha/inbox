@@ -405,7 +405,7 @@ Neighbouring hunks of a file at one level, with the same tags, read as one. With
 - **Reply** on a thread opens the same box under it.
 - What you sent shows in place, with a link, until the refreshed conversation has it.
 - Commenting doesn't finish a review: the PR stays and Approve stays.
-- **Ask your agent**, quiet text after Cancel, opens the chat about those lines or that thread instead, and the box closes. Words in it go to your agent as your question, never to GitHub.
+- **Ask your agent**, quiet text after Cancel, opens the chat about those lines or that thread, and asks your agent what you typed. The words stay in the box, unsent to GitHub; an empty box closes.
 
 ### Actions
 
@@ -738,7 +738,7 @@ A quiet **Ask your agent** in the sidebar's footer, under your agent's own mark 
 - In a PR's review: the PR and the last spot you were on: a conversation's reply box (or its **Ask your agent**), a thread's Reply, or lines you picked with `+`.
 - Elsewhere: the Merging row, the selected row, a question's item, or nothing.
 
-The `+` box and a thread's Reply box each have a quiet **Ask your agent** after Cancel. It opens the chat on those lines or that thread and closes the box. Words typed in the box are sent to your agent as your question at once, and what you'd written in the chat's own box stays there. Nothing moves the other way: the chat's words never reach a box that posts to GitHub. Line asks need an open PR.
+The `+` box and a thread's Reply box each have a quiet **Ask your agent** after Cancel. It opens the chat on those lines or that thread. Words typed in the box are sent to your agent as your question at once and stay in their box, unsent to GitHub, and what you'd written in the chat's own box stays there too; an empty box closes. Nothing moves the other way: the chat's words never reach a box that posts to GitHub. Line asks need an open PR.
 
 ### The sidebar item
 

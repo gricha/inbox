@@ -682,12 +682,12 @@ export function Review({
     holdKeys(false);
   }
 
-  // The box's Ask your agent: the chat about its spot, asked what you typed. The words go to your agent, never to GitHub.
+  // The box's Ask your agent: the chat about its spot, asked what you typed, which stays in the box. An empty box closes.
   function askFromBox() {
     if (!draft || !v) return;
     const s = spotOf(draft, v);
     const words = draftText.current.trim();
-    closeDraft();
+    if (!words) closeDraft();
     onAsk(s, words || undefined);
   }
 
@@ -2684,7 +2684,7 @@ function InlineBox({
   onText: (text: string) => void;
   onSend: (text: string) => void;
   onCancel: () => void;
-  onAsk?: (() => void) | undefined; // Ask your agent: your chat about this spot, asked what you typed here
+  onAsk?: (() => void) | undefined; // Ask your agent: your chat about this spot, asked what you typed here, which stays here
 }) {
   const [value, setValue] = useState(text);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -2791,8 +2791,8 @@ function InlineBox({
             disabled={busy}
             title={
               label === "Reply"
-                ? "Your chat with your agent about this thread, asking what you typed here; nothing goes to GitHub"
-                : "Your chat with your agent about these lines, asking what you typed here; nothing goes to GitHub"
+                ? "Your chat with your agent about this thread, asking what you typed here; it stays here, unsent"
+                : "Your chat with your agent about these lines, asking what you typed here; it stays here, unsent"
             }
             onClick={onAsk}
           >

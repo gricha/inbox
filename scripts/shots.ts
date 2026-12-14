@@ -5012,7 +5012,7 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // Words in the + box, then its Ask your agent: the box goes, its words are your ask about that line, and nothing posts to GitHub.
+    // Words in the + box, then its Ask your agent: they're your ask about that line, and stay in the box, unsent to GitHub.
     name: "ask-lines-words",
     go: async (page) => {
       const words = "Return how many rows the stream had read when the budget ran out?";
@@ -5030,16 +5030,21 @@ const SHOTS: Shot[] = [
       await page.locator(".chat-turn", { hasText: words }).waitFor();
       const c = await chatState(page);
       const left = await page.locator(".chat-input").inputValue();
+      const kept = await page.locator(".rv-inline textarea").inputValue();
       const b = posted[0] ?? {};
-      if (c.box || c.on !== "On plan.ts:23\u00d7" || !c.focus || left)
-        failures.push(`ask-lines-words: the chat's box holds ${JSON.stringify(left)}, the chat ${JSON.stringify(c)}`);
+      if (kept !== words || c.on !== "On plan.ts:23\u00d7" || !c.focus || left)
+        failures.push(
+          `ask-lines-words: the box holds ${JSON.stringify(kept)}, the chat's ${JSON.stringify(left)}, the chat ${JSON.stringify(c)}`,
+        );
       if (b.text !== words || field(b.lines, "line") !== 23 || posted.length !== 1)
         failures.push(`ask-lines-words: it posted ${JSON.stringify(posted)}`);
+      await page.locator(".rv-inline").scrollIntoViewIfNeeded();
       await settle(page);
     },
     after: async (page) => {
       await unroute(page);
       await closeChat(page);
+      await fresh(page); // the words are kept per PR in this window
     },
   },
   {
