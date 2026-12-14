@@ -62,7 +62,7 @@ import { CommentBar } from "./components/CommentBar.tsx";
 import { ProjectPage } from "./components/Project.tsx";
 import { NoteBar, NotePage, noteOf, type NoteCtx } from "./components/Note.tsx";
 import { Beside } from "./components/Beside.tsx";
-import { Chat, type About, type Spot } from "./components/Chat.tsx";
+import { Chat, type About, type ChatHandle, type Spot } from "./components/Chat.tsx";
 import { Inflight } from "./components/Inflight.tsx";
 import { InquiryPage } from "./components/Inquiry.tsx";
 import { BulkMenu, NoteMenu, QuestionMenu, RowMenu, SessionMenu, StepMenu, type Steps } from "./components/RowMenu.tsx";
@@ -303,6 +303,7 @@ export function App() {
     return kept === null ? null : { item: kept || null, spot: null };
   }); // your chat with the coordinator, open
   const [spot, setSpot] = useState<Spot | null>(null); // where in the open review you last were
+  const chat = useRef<ChatHandle>(null);
   const [pageQuestion, setPageQuestion] = useState<Inquiry | null>(null); // the question page's own copy, kept once it's answered
   const [askWaiting, setAskWaiting] = useState(false); // the open review's latest ask is unanswered (Review says, and unsays it as it goes)
   const [listFolded, setListFolded] = useState(() => getStored(LIST) === "folded");
@@ -1775,7 +1776,8 @@ export function App() {
   }
 
   // Ask your agent: your chat with your agent, about what you're on: the review's PR and the spot you were last on, a row, or nothing.
-  function openAsk(id?: string, s?: Spot) {
+  // A `question` (a review box's words) is sent as it opens.
+  function openAsk(id?: string, s?: Spot, question?: string) {
     // A + box's blur lets the keys go a frame later; one Pierre draws again meanwhile would take focus back from the chat.
     holdKeys(false);
     const r = routeRef.current;
@@ -1798,6 +1800,7 @@ export function App() {
       if (s) setSpot(s);
       setAsking({ item: item ?? null, spot: s ?? (r.name === "review" && spot?.item === item ? spot : null) });
     });
+    if (question) chat.current?.ask(question);
     const box = document.querySelector<HTMLTextAreaElement>(".chat-input");
     box?.focus();
     box?.setSelectionRange(box.value.length, box.value.length); // a kept draft carries on at its end
@@ -2513,8 +2516,8 @@ export function App() {
               onCloseChat={() => {
                 setAsking(null);
               }}
-              onAsk={(s) => {
-                openAsk(s.item, s);
+              onAsk={(s, question) => {
+                openAsk(s.item, s, question);
               }}
               onSpot={(s) => {
                 setSpot(s);
@@ -2648,6 +2651,7 @@ export function App() {
       {asking && (
         <Chat
           key={asking.item ?? ""} // a new spot keeps your draft; the line above the box follows it
+          ref={chat}
           about={asking}
           review={route.name === "review"}
           questions={(view?.inquiries ?? []).filter((q) => isCoordinator(q.from) && q.item_id === asking.item && !answered.shown.has(q.id))}

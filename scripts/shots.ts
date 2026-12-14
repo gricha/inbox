@@ -5012,10 +5012,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // Words in the + box, then its Ask your agent: they stay in the box, unsent, and the chat is on that line.
+    // Words in the + box, then its Ask your agent: they're your ask about that line, and stay in the box, unsent to GitHub.
     name: "ask-lines-words",
     go: async (page) => {
       const words = "Return how many rows the stream had read when the budget ran out?";
+      const posted = await echoAsks(page, "shot0005");
       await fresh(page);
       await review("acme/api#4127")(page);
       await (await plusBy(page, 23)).click();
@@ -5026,11 +5027,17 @@ const SHOTS: Shot[] = [
         return route.abort();
       });
       await page.locator(".rv-inline button", { hasText: "Ask your agent" }).click();
-      await page.locator(".chat-input").waitFor();
+      await page.locator(".chat-turn", { hasText: words }).waitFor();
       const c = await chatState(page);
+      const left = await page.locator(".chat-input").inputValue();
       const kept = await page.locator(".rv-inline textarea").inputValue();
-      if (kept !== words || c.on !== "On plan.ts:23\u00d7" || !c.focus)
-        failures.push(`ask-lines-words: the box holds ${JSON.stringify(kept)}, the chat ${JSON.stringify(c)}`);
+      const b = posted[0] ?? {};
+      if (kept !== words || c.on !== "On plan.ts:23\u00d7" || !c.focus || left)
+        failures.push(
+          `ask-lines-words: the box holds ${JSON.stringify(kept)}, the chat's ${JSON.stringify(left)}, the chat ${JSON.stringify(c)}`,
+        );
+      if (b.text !== words || field(b.lines, "line") !== 23 || posted.length !== 1)
+        failures.push(`ask-lines-words: it posted ${JSON.stringify(posted)}`);
       await page.locator(".rv-inline").scrollIntoViewIfNeeded();
       await settle(page);
     },
@@ -5038,6 +5045,38 @@ const SHOTS: Shot[] = [
       await unroute(page);
       await closeChat(page);
       await fresh(page); // the words are kept per PR in this window
+    },
+  },
+  {
+    // A reply typed in a conversation's card, then its Ask your agent: your ask about that conversation, the reply kept, unsent.
+    name: "ask-convo-words",
+    go: async (page) => {
+      const words = "Did we ever answer priya on the tombstones?";
+      const posted = await echoAsks(page, "shot0006");
+      await fresh(page);
+      await review("me/notes-app#12")(page);
+      await talk(page);
+      const card = page.locator("article.cv").nth(1);
+      await card.locator(".cv-reply").fill(words);
+      await page.route("**/api/review/*/reply", (route) => {
+        failures.push("ask-convo-words: Ask your agent posted to GitHub");
+        return route.abort();
+      });
+      await card.locator(".cv-links button", { hasText: "Ask your agent" }).click();
+      await page.locator(".chat-turn", { hasText: words }).waitFor();
+      const kept = await card.locator(".cv-reply").inputValue();
+      const left = await page.locator(".chat-input").inputValue();
+      const b = posted[0] ?? {};
+      if (kept !== words || left)
+        failures.push(`ask-convo-words: the reply holds ${JSON.stringify(kept)}, the chat's box ${JSON.stringify(left)}`);
+      if (b.text !== words || typeof b.thread_id !== "string" || posted.length !== 1)
+        failures.push(`ask-convo-words: it posted ${JSON.stringify(posted)}`);
+      await settle(page);
+    },
+    after: async (page) => {
+      await unroute(page);
+      await closeChat(page);
+      await fresh(page); // off the review with a reply typed in it
     },
   },
   {

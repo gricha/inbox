@@ -227,7 +227,7 @@ export function Review({
   chat: boolean; // your chat with your agent is open: it takes the sidebar's place
   agent: boolean; // your agent is on: its boxes offer Ask your agent
   onCloseChat: () => void; // Files closes it for the sidebar
-  onAsk: (s: Spot) => void; // a box's Ask your agent: the chat, about that spot
+  onAsk: (s: Spot, question?: string) => void; // a box's Ask your agent: the chat about that spot, asked what you typed there
   onSpot: (s: Spot | null) => void; // the spot you're on, for what Ask your agent asks about; null: the PR as a whole
   onAskWaiting: (waiting: boolean) => void; // your latest ask about it is unanswered: the sidebar's Ask says so
 }) {
@@ -675,17 +675,20 @@ export function Review({
     onSpot(spotOf(d, v));
   }
 
-  // The box's Ask your agent: the chat about its spot. It never reads what you typed: an empty box closes, words stay put.
+  function closeDraft() {
+    setDraft(null);
+    draftText.current = "";
+    keepDraft(id, null);
+    holdKeys(false);
+  }
+
+  // The box's Ask your agent: the chat about its spot, asked what you typed, which stays in the box. An empty box closes.
   function askFromBox() {
     if (!draft || !v) return;
     const s = spotOf(draft, v);
-    if (!draftText.current.trim()) {
-      setDraft(null);
-      draftText.current = "";
-      keepDraft(id, null);
-      holdKeys(false);
-    }
-    onAsk(s);
+    const words = draftText.current.trim();
+    if (!words) closeDraft();
+    onAsk(s, words || undefined);
   }
 
   // It runs to the end after you leave the review: words GitHub refused go back to the PR.
@@ -913,12 +916,7 @@ export function Review({
         onSend={(t) => {
           sendDraft(t);
         }}
-        onCancel={() => {
-          setDraft(null);
-          draftText.current = "";
-          keepDraft(id, null);
-          holdKeys(false);
-        }}
+        onCancel={closeDraft}
         onAsk={agent ? askFromBox : undefined}
       />
     );
@@ -2686,7 +2684,7 @@ function InlineBox({
   onText: (text: string) => void;
   onSend: (text: string) => void;
   onCancel: () => void;
-  onAsk?: (() => void) | undefined; // Ask your agent: your chat about this spot; what you typed here stays here
+  onAsk?: (() => void) | undefined; // Ask your agent: your chat about this spot, asked what you typed here, which stays here
 }) {
   const [value, setValue] = useState(text);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -2793,8 +2791,8 @@ function InlineBox({
             disabled={busy}
             title={
               label === "Reply"
-                ? "Your chat with your agent about this thread; what you typed here stays here, unsent"
-                : "Your chat with your agent about these lines; what you typed here stays here, unsent"
+                ? "Your chat with your agent about this thread, asking what you typed here; it stays here, unsent"
+                : "Your chat with your agent about these lines, asking what you typed here; it stays here, unsent"
             }
             onClick={onAsk}
           >

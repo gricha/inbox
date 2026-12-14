@@ -354,7 +354,7 @@ The **Conversation** tab, in the diff's place (the tabs: [The diff](#the-diff)).
 - A resolved conversation that isn't waiting on you is one quiet line (who, where, "resolved", how it began) until a click opens it.
 - Each conversation is a card on the sheet, a hairline between one comment and the next: every comment with its author's picture, when, and on the first where (file:line, "outdated"), "resolved", or a review's "Approved" or "Changes requested"; then its words.
 - Those waiting on you come first, under "Waiting on your reply" and how many, edged in the accent, with Claude's take under the words, the call in semibold ("**Valid concern:** …", "**Only you can answer:** …"). Until Claude has read it: "Claude is reading it." A failure says why in ink.
-- Under them, quiet links: **Open on GitHub** and **Ask your agent**.
+- Under them, quiet links: **Open on GitHub** and **Ask your agent**, which opens the chat on that conversation and asks your agent the reply you've typed, if any. The reply stays in its box, unsent.
 - At a card's foot, over a hairline, a row to reply in on an open PR: your GitHub picture, "Reply to azulus…", and a round button that sends it (or ⌘↵), filled with the accent once there are words. The box is one line and grows as you write. The desk never writes your answer; a thread's reply goes to the thread, a comment's or a review's is a comment on the PR. Sent, the card says "Reply sent." and your words show under it at once, as yours with "sent", until the review read again has them (read again every 3 seconds meanwhile).
 - What a reviewer wrote is drawn from its markdown and its HTML, parsed into elements and never set as HTML (`saidBlocks()` in `src/prose.ts`, `SaidText` in `Prose.tsx`): headings, paragraphs, lists, `code` and ``` blocks; a link (`[words](url)` or `<a href>`) reads as its words and opens its https URL, the URL in its tooltip; an image (`![alt](url)`, `<img>`, a `<picture>`'s) is drawn when GitHub hosts it (an upload to a comment, `*.githubusercontent.com`) and is a link in its alt otherwise, or when it doesn't load; a linked image is a link in its alt; a `<details>` is a fold under its `<summary>`; a paragraph in `<sub>` is small print; `<br>`, `<b>` and `<code>` read as meant; HTML comments (a bot's `<!-- finding -->` markers) are gone; any other tag is text. The same in the diff's threads.
 - With nothing said yet, a dashed box in the cards' place: "No conversation yet", "Comments and review threads on this PR show here."
@@ -405,7 +405,7 @@ Neighbouring hunks of a file at one level, with the same tags, read as one. With
 - **Reply** on a thread opens the same box under it.
 - What you sent shows in place, with a link, until the refreshed conversation has it.
 - Commenting doesn't finish a review: the PR stays and Approve stays.
-- **Ask your agent**, quiet text after Cancel, opens the chat about those lines or that thread instead. Nothing moves between the two boxes.
+- **Ask your agent**, quiet text after Cancel, opens the chat about those lines or that thread, and asks your agent what you typed. The words stay in the box, unsent to GitHub; an empty box closes.
 
 ### Actions
 
@@ -738,7 +738,7 @@ A quiet **Ask your agent** in the sidebar's footer, under your agent's own mark 
 - In a PR's review: the PR and the last spot you were on: a conversation's reply box (or its **Ask your agent**), a thread's Reply, or lines you picked with `+`.
 - Elsewhere: the Merging row, the selected row, a question's item, or nothing.
 
-The `+` box and a thread's Reply box each have a quiet **Ask your agent** after Cancel. It opens the chat on those lines or that thread; your typed words stay in their box, unsent. The chat is never filled from a box: the `+` box only posts to GitHub, and the chat only talks to your agent. Line asks need an open PR.
+The `+` box and a thread's Reply box each have a quiet **Ask your agent** after Cancel, as a conversation's card has under its comments. It opens the chat on those lines, that thread or that conversation. Words typed in the box are sent to your agent as your question at once and stay in their box, unsent to GitHub, and what you'd written in the chat's own box stays there too; an empty box closes. Nothing moves the other way: the chat's words never reach a box that posts to GitHub. Line asks need an open PR.
 
 ### The sidebar item
 
