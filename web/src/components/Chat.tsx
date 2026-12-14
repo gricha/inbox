@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Splitter, type Width } from "./Splitter.tsx";
 import type { AgentOptions, AskLines, AsksView, CoordinatorView, Inquiry, SetupAgent } from "../../../src/types.ts";
 import { isNoteRef, noteIdOf } from "../../../src/types.ts";
@@ -40,6 +40,11 @@ export interface About {
   spot: Spot | null;
 }
 
+// Sends words written elsewhere (a review box's) about what the chat is on, leaving what you're writing in its own box alone.
+export interface ChatHandle {
+  ask: (text: string) => void;
+}
+
 // Your chat with the coordinator on the window's right: one conversation, every ask oldest first, each with what it was about and its answer.
 export function Chat({
   about,
@@ -49,6 +54,7 @@ export function Chat({
   now,
   onWiden,
   onClose,
+  ref,
 }: {
   about: About;
   review: boolean; // about the open review's PR: its x widens to the whole PR, never to nothing
@@ -57,6 +63,7 @@ export function Chat({
   now: number;
   onWiden: () => void; // an x: one step wider
   onClose: () => void;
+  ref: Ref<ChatHandle>;
 }) {
   const key = about.item ?? "";
   const [text, setText] = useState(() => kept.get(key) ?? "");
@@ -87,15 +94,30 @@ export function Chat({
 
   const off = view?.on === false;
 
-  function send() {
-    const t = text.trim();
-    if (!t || busy || off) return;
+  // Words that didn't go: in the box, ahead of anything you've written there since.
+  function putBack(t: string) {
+    const cur = kept.get(key)?.trim() ?? "";
+    const next = !cur || cur === t ? t : `${t}\n\n${cur}`;
+    kept.set(key, next);
+    setText(next);
+  }
+
+  // The box's words, or words from elsewhere (`own` false), which leave the box as it is.
+  function send(words = text, own = true) {
+    const t = words.trim();
+    if (!t) return;
+    if (busy || off) {
+      if (!own) putBack(t);
+      return;
+    }
     setBusy(true);
     setError(null);
-    // Emptied now, so Esc closes at once and a chat reopened before the reply never offers the words again.
-    kept.delete(key);
-    setText("");
-    setTall(false);
+    if (own) {
+      // Emptied now, so Esc closes at once and a chat reopened before the reply never offers the words again.
+      kept.delete(key);
+      setText("");
+      setTall(false);
+    }
     const s = about.spot;
     runUi(
       api
@@ -116,8 +138,7 @@ export function Chat({
               setView(v);
             },
             onFailure: (e) => {
-              if (!kept.get(key)) kept.set(key, t);
-              setText((cur) => cur || t);
+              putBack(t);
               setError(e.message);
             },
           }),
@@ -129,6 +150,12 @@ export function Chat({
         ),
     );
   }
+
+  useImperativeHandle(ref, () => ({
+    ask: (t) => {
+      send(t, false);
+    },
+  }));
 
   // New chat, about the same thing: with your agent, or with another one once it's installed and logged in (`again` asks afresh).
   function fresh(agent?: AgentId, again = false) {
