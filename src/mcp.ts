@@ -179,7 +179,7 @@ function projectText(p: ProjectView): string {
     : p.design_error
       ? `failed: ${oneLine(p.design_error)}`
       : d
-        ? `by ${d.model} at ${d.at}${p.design_stale ? ", stale: written for other PRs" : ""}`
+        ? `by ${d.model} at ${d.at}${p.design_stale ? `, stale: ${p.design_moved.length ? `before new commits on ${p.design_moved.join(", ")}` : "written for other PRs"}` : ""}`
         : "not written yet";
   return (
     `project ${p.id} · ${p.open} open of ${p.members.length} PRs in ${p.repos.join(", ")} · design ${state}` +

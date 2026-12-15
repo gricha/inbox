@@ -2577,6 +2577,28 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // A PR of the stack pushed to since its review: the page says which, and offers Review again.
+    name: "project-outdated",
+    go: async (page) => {
+      await page.route("**/api/projects/**", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const v = (await res.json()) as ProjectView;
+        await route.fulfill({ response: res, json: { ...v, design_stale: true, design_moved: [v.lead] } });
+      });
+      await at("#/")(page);
+      await at(PROJECT)(page);
+      await page.locator(".project .pj-part").first().waitFor({ timeout: 5000 });
+      if (!(await page.locator(".pj-acts .act", { hasText: "Review again" }).count())) failures.push("project-outdated: no Review again");
+      const said = (await page.locator(".project .pj-state").allTextContents()).join(" ");
+      if (!said.includes("new commits on api#4127")) failures.push(`project-outdated: it doesn't say which PR is newer: ${said}`);
+    },
+    after: async (page) => {
+      await unroute(page);
+      await fresh(page);
+    },
+  },
+  {
     // The stack under The approach, every PR with its part and its own verdict; no mark to press; and your comment on its lead
     // PR shows at once, before the desk answers (it never does here).
     name: "project-shows",
@@ -2602,6 +2624,8 @@ const SHOTS: Shot[] = [
       const you = page.locator('.project .pj-you[aria-label="For you"] .pj-you-head');
       if (!(await you.count())) failures.push("project-shows: no For you line under the title");
       if (!(await page.locator(".pj-acts .act", { hasText: "Copy link" }).count())) failures.push("project-shows: no Copy link");
+      if (await page.locator(".pj-acts .act", { hasText: "Review again" }).count())
+        failures.push("project-shows: a review of the stack as it is now offers Review again");
       if (!(await page.locator('.pj-part[aria-label="Only the author can answer"]').count()))
         failures.push("project-shows: the question only the author can answer isn't there");
       const text = "Should Load all cap the budget it asks for?";

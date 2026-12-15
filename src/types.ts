@@ -891,7 +891,8 @@ export interface ProjectView {
   review: string[]; // their ids in the order to review them (reviewSequence() in src/projects.ts)
   open: number;
   design: ProjectDesign | null;
-  design_stale: boolean; // written for other members than it has now; a new one is on its way
+  design_stale: boolean; // some are open, and it was written for other members than it has now or before design_moved's commits
+  design_moved: string[]; // the members with commits since the design read them; a closed one doesn't count
   design_running: string | null; // when your agent started on it
   design_error: string | null;
   talk: { author: string; body: string; at: string; url: string }[]; // what people said on the lead PR itself (not on lines), the latest 10, oldest first
