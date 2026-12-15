@@ -5470,7 +5470,9 @@ async function respond(req: MockRequest, url: URL): Promise<unknown> {
       work: { ...WORK },
       rows: [
         row("merging", "claude-fable-5-2", 412, 380_000, 610_000, 41_000_000, 71.89),
-        row("review", "claude-opus-5-5", 236, 9_400_000, 1_100_000, 3_200_000, 58.3),
+        row("review_deep", "claude-opus-5-5", 121, 5_600_000, 720_000, 2_100_000, 38.4),
+        row("review_stack", "claude-opus-5-5", 17, 1_300_000, 160_000, 600_000, 9.1),
+        row("review", "claude-opus-5-5", 98, 2_500_000, 220_000, 500_000, 10.8),
         row("issue", "claude-opus-5-5", 31, 900_000, 120_000, 0, 6.02),
         row("agent", "claude-opus-5-5", 58, 90_000, 140_000, 7_800_000, 4.71),
         row("automation", "claude-opus-5-5", 44, 610_000, 52_000, 1_900_000, 3.88),
