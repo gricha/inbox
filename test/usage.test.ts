@@ -4,11 +4,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { askClaude } from "../src/review.ts";
+import type { Effect } from "effect";
+import { defaultConfigText, parseConfig } from "../src/config.ts";
+import { askClaude, askDeep, askDesign, generateReview } from "../src/review.ts";
+import { analyze } from "../src/signals.ts";
 import { Store } from "../src/store.ts";
+import type { ReviewFile } from "../src/types.ts";
 import { as, claudeUsage, meterTo, transcriptUsage } from "../src/usage.ts";
 import { reviewAsk, setup } from "./helpers/desk.ts";
-import { NOW } from "./helpers/items.ts";
+import { fakeAgent } from "./helpers/fake-agent.ts";
+import { makeContext, makeItem, NOW } from "./helpers/items.ts";
 import { run, runSync } from "./helpers/run.ts";
 import { posix } from "./helpers/platform.ts";
 
@@ -87,6 +92,43 @@ test("a call is kept under the work it was for, once, and summed by work and mod
   ]);
   assert.deepEqual(by("2026-11-18T00:00:00Z"), [["review", "claude-haiku-5-5", 1, 10, 0.25]], "the window");
   assert.equal(store.firstUsage(), "2026-11-16T00:00:00Z");
+});
+
+test("each kind of review counts as its own work: a deep one, a whole stack's, and a stacked PR's with its check", posix, async (c) => {
+  const note = { path: "a.ts", side: "new", line: 1, quote: "const a = 1;", body: "Sets a." };
+  const answer = { summary: "Sets a.", since: "", concerns: [], chunks: [], notes: [note], verdict: "skim", risk: "low" };
+  const env = { structured_output: answer, modelUsage: { "claude-opus-5-5": { inputTokens: 1, outputTokens: 1, costUSD: 1 } } };
+  const f = fakeAgent(c, "claude", `cat > /dev/null\necho '${JSON.stringify(env)}'`);
+  const seen: string[] = [];
+  const works = async <A, E>(e: Effect.Effect<A, E>) => {
+    seen.length = 0;
+    await run(e);
+    return [...seen];
+  };
+  meterTo((work) => {
+    seen.push(work);
+  });
+  c.after(() => {
+    meterTo(null);
+  });
+  const runs = { model: "", effort: "" };
+  const file: ReviewFile = {
+    path: "a.ts",
+    previous_path: null,
+    status: "added",
+    additions: 1,
+    deletions: 0,
+    patch: "@@ -0,0 +1 @@\n+const a = 1;",
+  };
+  assert.deepEqual(await works(askDeep("p", f.dir, {}, "claude-code", runs)), ["review_deep"]);
+  assert.deepEqual(await works(askDesign("p", f.dir, {}, "claude-code", runs)), ["review_stack"]);
+  const item = makeItem();
+  const { signals } = analyze(item, makeContext(), parseConfig(defaultConfigText({ workOrgs: ["acme"] })).loaded!.config, NOW);
+  assert.deepEqual(
+    await works(generateReview(item, signals, "", { body: "", files: [file] }, f.dir, "claude-code", runs)),
+    ["review", "review"],
+    "the review, then the check of its notes",
+  );
 });
 
 test("closed per day: your Done presses, your approvals off the desk and your merges, an item once a day; undone doesn't count", async (c) => {

@@ -5,7 +5,9 @@ import { field, isRecord, jsonOf, num, str } from "./narrow.ts";
 
 export const WORK = {
   triage: "Sorting and scoring the Inbox",
-  review: "AI reviews",
+  review_deep: "Individual PR reviews",
+  review_stack: "Whole-stack reviews",
+  review: "Stacked PR reviews",
   issue: "Issue pre-reviews",
   automation: "Automations",
   comments: "Reviewers' comments",
