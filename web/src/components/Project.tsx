@@ -230,6 +230,8 @@ export function ProjectPage({
     );
   const d = v.design;
   const lead = refOf(v.lead);
+  // Only when there's something new to read: a button on a current review would say it's outdated.
+  const ask = v.design_running !== null ? null : v.design_error ? "Try again" : !d ? "Review it" : v.design_stale ? "Review again" : null;
   function again() {
     runUi(
       api.writeDesign(id).pipe(
@@ -373,15 +375,11 @@ export function ProjectPage({
         </header>
         <ForYou members={v.members} />
         <div className="pj-acts">
-          <button
-            type="button"
-            className="act"
-            disabled={v.design_running !== null}
-            title="Your agent reviews its PRs again, as one change"
-            onClick={again}
-          >
-            Review again
-          </button>
+          {ask && (
+            <button type="button" className="act" title="Your agent reviews its PRs as they are now, as one change" onClick={again}>
+              {ask}
+            </button>
+          )}
           <button
             type="button"
             className="act"
@@ -414,10 +412,14 @@ export function ProjectPage({
         )}
         {v.design_error && <p className="pj-state t-bad">Its review failed: {v.design_error}</p>}
         {v.design_stale && v.design_running === null && (
-          <p className="pj-state quiet">Written for other PRs than it has now: Review again reads these.</p>
+          <p className="pj-state quiet">
+            {v.design_moved.length
+              ? `Outdated: new commits on ${andMore(v.design_moved.map(refOf))} since this review`
+              : "Outdated: this review is of other PRs than the stack has now"}
+          </p>
         )}
         {!d && v.design_running === null && !v.design_error && (
-          <p className="pj-state quiet">No review yet: your agent writes one when it's on your Inbox, or now with Review again.</p>
+          <p className="pj-state quiet">No review yet: your agent writes one when it's on your Inbox, or now with Review it.</p>
         )}
         {d ? <Design d={d} stack={stack} /> : stack}
         <section className="rv-convo pj-talk" aria-label={`Conversation on ${lead}`}>

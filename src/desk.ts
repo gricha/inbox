@@ -2351,6 +2351,13 @@ export class Desk {
         if (s.step !== null) m.step = s.step;
         return m;
       });
+      const open = members.filter((m) => m.state === "open").length;
+      const moved = design
+        ? members.flatMap(({ id, state }) => {
+            const read = design.heads[id];
+            return state !== "closed" && read !== undefined && read !== snap.entries.get(id)!.item.head_oid ? [id] : [];
+          })
+        : [];
       const running = this.designing.get(p.id) ?? null;
       // Where a comment on the design goes: what's been said there, so yours shows once GitHub has it.
       const said = yield* this.convos.view(p.lead, false);
@@ -2367,9 +2374,10 @@ export class Desk {
         repos: p.repos,
         members,
         review: reviewSequence(members, design?.review ?? []),
-        open: members.filter((m) => m.state === "open").length,
+        open,
         design,
-        design_stale: !!design && design.key !== p.key,
+        design_stale: !!design && open > 0 && (design.key !== p.key || moved.length > 0),
+        design_moved: moved,
         design_running: running,
         design_error: running || kept?.error?.key !== p.key ? null : kept.error.message,
         talk,
@@ -2378,7 +2386,7 @@ export class Desk {
     });
   }
 
-  // POST /api/projects/:id/design (Write again): its design, written now unless it's being written.
+  // POST /api/projects/:id/design (Review again): its design, written now unless it's being written.
   writeDesign(ref: string): Effect.Effect<{ ok: true; running: string }, RefError | Conflict> {
     return Effect.gen({ self: this }, function* () {
       const snap = this.snapshot();
@@ -2402,7 +2410,8 @@ export class Desk {
     return failing.length ? { prs: failing.map((j) => j.key), error: failing[0]!.error! } : null;
   }
 
-  // One with no design for its members, whose last try wasn't for them either, and two or more open PRs.
+  // One with no design for its members, whose last try wasn't for them either, and two or more open PRs. New commits don't
+  // count: a design takes minutes and its PRs' reviews wait for it, so writing it again for them is yours to ask.
   private wantsDesign(p: Project): boolean {
     if (!this.review?.design || this.designing.has(p.id)) return false;
     const kept = this.store.kvAt("design:", p.id);

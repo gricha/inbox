@@ -2194,6 +2194,7 @@ function projectView(ref: string): ProjectView {
     open: members.filter((m) => m.state === "open").length,
     design,
     design_stale: false,
+    design_moved: [],
     design_running: running,
     design_error: null,
     talk: (TALK.get(p.lead) ?? [])

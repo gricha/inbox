@@ -138,6 +138,37 @@ test("a project across repos is one row, its view starts its design, and your ma
   assert.equal(t.asked.length, 2, "written again for the three");
 });
 
+test("a design is outdated once an open project's PR has new commits: its view names the PR, and your agent waits for you to ask", async (tc) => {
+  const t = await projectDesk(() => Effect.succeed(DESIGN));
+  tc.after(t.cleanup);
+  const view = () => run(t.desk.projectView(API));
+  const put = async (id: string, change: Partial<Item>) => {
+    const was = t.gh.items.get(id)!;
+    t.gh.items.set(id, { ...was, updated_at: new Date(Date.parse(was.updated_at) + 60_000).toISOString(), ...change });
+    await run(t.desk.sync());
+  };
+  await view();
+  await until(async () => (await view()).design !== null);
+  const fresh = await view();
+  assert.deepEqual([fresh.design_stale, fresh.design_moved], [false, []], "nothing pushed since");
+
+  await put(WEB, { ci: "red" });
+  assert.equal((await view()).design_stale, false, "news that isn't a commit doesn't count");
+
+  await put(WEB, { head_oid: "pushed" });
+  const pushed = await view();
+  assert.deepEqual([pushed.design_stale, pushed.design_moved], [true, [WEB]]);
+  assert.equal(pushed.design_running, null, "a stack's review is long, so a push doesn't start one");
+  assert.equal(t.asked.length, 1);
+
+  await run(t.desk.writeDesign(API));
+  await until(async () => !(await view()).design_stale);
+  assert.deepEqual([t.asked.length, (await view()).design_moved], [2, []], "written again, it has read them");
+
+  await put(WEB, { head_oid: "pushed again", state: "closed" });
+  assert.equal((await view()).design_stale, false, "a closed PR is out of the change");
+});
+
 test("a rollout that breaks what a PR needs goes back to the agent once, and its fixed answer is the design", async (tc) => {
   const fixed = {
     ...DESIGN,
