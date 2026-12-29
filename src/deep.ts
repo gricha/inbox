@@ -407,7 +407,7 @@ export const deepGuide = (deep: DeepReview, files: ReviewFile[], ai: AiReview | 
         },
       ];
     }),
-    ...(deep.tags.length > 0 && { tags: parseTags(deep.tags, files) ?? {} }),
+    ...(deep.tags.length > 0 && { tags: parseTags(deep.tags, hunks) ?? {} }),
     code: true,
     summary: deep.goal,
     head_oid: deep.head_oid,

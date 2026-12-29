@@ -9,7 +9,7 @@ import path from "node:path";
 import { Effect } from "effect";
 import type { ReviewDeps } from "../src/desk.ts";
 import { deepGuide, deepSchema, gradeOf, stepsOf } from "../src/deep.ts";
-import { askDeep, strictSchema, type PrText } from "../src/review.ts";
+import { askDeep, hunksOf, strictSchema, type PrText } from "../src/review.ts";
 import type { DeepReview } from "../src/types.ts";
 import { reviewAsk, setup } from "./helpers/desk.ts";
 import { fakeAgent } from "./helpers/fake-agent.ts";
@@ -297,6 +297,44 @@ test("a deep review's steps keep only this diff's hunks, become the Review tab's
     g.guide?.steps[0]?.hunks.map((h) => h.id),
     ["h1", "h2"],
   );
+});
+
+test("a deep review's tags stay on every hunk it was listed: past the AI review's length budget and on a lockfile too", () => {
+  const file = (name: string, size: number) => ({
+    path: name,
+    previous_path: null,
+    status: "modified" as const,
+    additions: 2,
+    deletions: 0,
+    patch: `@@ -1,0 +1 @@\n+${"a".repeat(size)}\n@@ -9,0 +10 @@\n+b`,
+  });
+  // One file past the AI review's 20,000 characters, then enough more to pass its 80,000 for the PR.
+  const files = [file("long.ts", 25_000), ...[1, 2, 3, 4, 5].map((n) => file(`f${n}.ts`, 19_000)), file("yarn.lock", 1)];
+  const hunks = hunksOf(files);
+  const deep: DeepReview = {
+    goal: "g",
+    fit: "f",
+    intent_from: "stated",
+    change: "c",
+    risk: "r",
+    risk_level: "low",
+    risk_reasons: [],
+    verdict: "skim",
+    intent_fit: "matches",
+    since: "",
+    interfaces: [],
+    tags: [...hunks.map((h) => ({ id: h.id, tags: ["types-only"] })), { id: "h99", tags: ["types-only"] }],
+    lean: "ship",
+    lean_why: "w",
+    caveat: "",
+    steps: [],
+    picture: null,
+    head_oid: "abc",
+    model: "m",
+    at: "2026-11-25T00:00:00Z",
+    seconds: 1,
+  };
+  assert.deepEqual(deepGuide(deep, files, null).tags, Object.fromEntries(hunks.map((h) => [h.mark, ["types-only"]])));
 });
 
 test("a deep review's grade is held to its own reasons: low with a data, security or irreversible consequence is medium", () => {
