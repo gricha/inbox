@@ -396,36 +396,51 @@ function saidText(said: PrSaid): string[] {
 
 export type FetchPrError = RunError | CommandBadOutput | PrChangedDuringFetch;
 
+const ghRead = (args: string[]) => runCommand({ file: "gh", args, shell: false }, { timeout: 60_000, missing: GH_MISSING });
+const FILE_FIELDS = "{filename, previous_filename, status, additions, deletions, patch, sha, contents_url}";
+const readGh = <A>(parse: () => A) => Effect.try({ try: parse, catch: (cause) => new CommandBadOutput({ command: "gh", cause }) });
+
 // Read-only GETs: the changed files (every page) and the description; with `since` (the commit you last reviewed), the
 // diff from it to the head too.
 export const fetchPr = Effect.fn("fetchPr")(function* (item: Item, since?: string): Effect.fn.Return<PrText, FetchPrError> {
   const [owner, name] = item.repo.split("/");
   const repo = `repos/${owner}/${name}`;
   const pr = `${repo}/pulls/${item.number}`;
-  const gh = (args: string[]) => runCommand({ file: "gh", args, shell: false }, { timeout: 60_000, missing: GH_MISSING });
-  const fields = "{filename, previous_filename, status, additions, deletions, patch, sha, contents_url}";
   const [files, body, delta] = yield* Effect.all(
     [
-      gh(["api", "--paginate", `${pr}/files?per_page=100`, "--jq", `.[] | ${fields}`]),
-      gh(["api", pr, "--jq", '.body // ""']),
+      ghRead(["api", "--paginate", `${pr}/files?per_page=100`, "--jq", `.[] | ${FILE_FIELDS}`]),
+      ghRead(["api", pr, "--jq", '.body // ""']),
       since && /^[0-9a-f]{7,40}$/i.test(since)
         ? // A base that's gone (a force-push), or anything else stopping this call, just leaves the since diff out.
-          gh(["api", `${repo}/compare/${since}...${item.head_oid}`, "--jq", `.files[] | ${fields}`]).pipe(Effect.orElseSucceed(() => null))
+          ghRead(["api", `${repo}/compare/${since}...${item.head_oid}`, "--jq", `.files[] | ${FILE_FIELDS}`]).pipe(
+            Effect.orElseSucceed(() => null),
+          )
         : Effect.succeed(null),
     ],
     { concurrency: "unbounded" },
   );
-  const read = <A>(parse: () => A) => Effect.try({ try: parse, catch: (cause) => new CommandBadOutput({ command: "gh", cause }) });
-  const head = yield* read(() => filesHead(files));
+  const head = yield* readGh(() => filesHead(files));
   if (head === null) return yield* new PrChangedDuringFetch({ id: item.id });
-  const changed = yield* read(() => parseFiles(files));
-  const before = since && delta !== null ? yield* read(() => parseFiles(delta)) : null;
+  const changed = yield* readGh(() => parseFiles(files));
+  const before = since && delta !== null ? yield* readGh(() => parseFiles(delta)) : null;
   return {
     body: body.trimEnd(),
     files: changed,
     ...(head && { head }),
     ...(since && before && { since: { base: since, files: before } }),
   };
+});
+
+// The PR's own diff as it was at an earlier commit: against where that commit left the base branch, so what the base
+// branch brought in since is in neither diff. GitHub gives the first 300 files.
+export const fetchDiffAt = Effect.fn("fetchDiffAt")(function* (
+  item: Item,
+  commit: string,
+): Effect.fn.Return<ReviewFile[], RunError | CommandBadOutput> {
+  const [owner, name] = item.repo.split("/");
+  const base = item.base.split("/").map(encodeURIComponent).join("/");
+  const out = yield* ghRead(["api", `repos/${owner}/${name}/compare/${base}...${commit}`, "--jq", `.files[] | ${FILE_FIELDS}`]);
+  return yield* readGh(() => parseFiles(out));
 });
 
 // The commit the files are at, from each one's contents_url (?ref=<sha>): undefined with no files, null when pages
@@ -540,8 +555,24 @@ const perFile = (files: ReviewFile[], hunks: Hunk[]): Hunk[][] => {
   return out;
 };
 
+// The hunks of `files` that `others` lacks, by their changed lines: a rebase or a merge of the base branch leaves none.
+export function changedFrom(files: ReviewFile[], others: ReviewFile[]): ReviewFile[] {
+  const had = new Set(hunksOf(others).map((h) => h.mark));
+  const were = new Map(others.map((f) => [f.path, f]));
+  const byFile = perFile(files, hunksOf(files));
+  return files.flatMap((f, i) => {
+    const was = were.get(f.path);
+    // No text diff (binary, too large, or only renamed): its contents' id and status say whether it's the same.
+    if (f.patch === null) return was && was.patch === null && was.sha === f.sha && was.status === f.status ? [] : [f];
+    const hunks = byFile[i]!.filter((h) => !had.has(h.mark));
+    if (!hunks.length) return [];
+    const sum = (of: "additions" | "deletions") => hunks.reduce((n, h) => n + h[of], 0);
+    return [{ ...f, patch: hunks.map((h) => h.patch).join("\n"), additions: sum("additions"), deletions: sum("deletions") }];
+  });
+}
+
 // The diff as the prompt shows it, and which hunks that holds: not lockfiles, nor what's past the length budget.
-function promptDiff(files: ReviewFile[], ids: boolean): { text: string; hunks: Hunk[]; read: Set<string> } {
+export function promptDiff(files: ReviewFile[], ids: boolean): { text: string; hunks: Hunk[]; read: Set<string> } {
   const hunks = hunksOf(files);
   const byFile = perFile(files, hunks);
   const read = new Set<string>();

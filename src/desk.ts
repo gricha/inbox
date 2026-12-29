@@ -37,6 +37,7 @@ import { asksOf, tagsOf } from "./tags.ts";
 import { Light } from "./light.ts";
 import { Attributions } from "./attribution.ts";
 import { Placements } from "./placements.ts";
+import { checkPush } from "./push-check.ts";
 import { askOf, GONE, Jobs } from "./jobs.ts";
 import type { GitHub } from "./github/index.ts";
 import type { GitHubWriter, InlineThread } from "./github/write.ts";
@@ -184,7 +185,7 @@ import {
   UNTIL,
   untilTime,
 } from "./types.ts";
-import { meterTo, WORK } from "./usage.ts";
+import { as, meterTo, WORK } from "./usage.ts";
 import { decodeEach, field, isKeyOf, isRecord, keysOf, oneOf, str, strings } from "./narrow.ts";
 import { detached, report, webSentry } from "./sentry.ts";
 import { Runner } from "./runner.ts";
@@ -488,6 +489,7 @@ const upstream =
 
 export interface ReviewDeps {
   fetchPr(item: Item, since?: string): Effect.Effect<PrText, FetchPrError>;
+  diffAt?(item: Item, commit: string): Effect.Effect<ReviewFile[], FetchPrError>; // the PR's own diff at an earlier commit; absent: no push checks
   generate(
     item: Item,
     s: Signals,
@@ -3292,6 +3294,10 @@ export class Desk {
           `AI review of ${id}${ai.code ? " (read the repo)" : ""}: ${ai.risk} risk, ${ai.verdict}, ${ai.concerns.length} concerns, ${ai.notes.length} notes${ai.dropped ? ` (${ai.dropped} the check dropped)` : ""}, ${ai.chunks ? `${ai.chunks.ranked.length} of ${ai.chunks.total} chunks ranked` : "no ranking"}, ${ai.guide ? `${ai.guide.steps.length} steps covering ${ai.guide.steps.reduce((n, st) => n + st.hunks.length, 0)} hunks` : "no walk-through"}`,
         );
         this.retryAgents(notLoggedIn(this.agent()));
+        const was = snap.reviews.get(id);
+        const diffAt = this.review.diffAt?.bind(this.review);
+        if (was && was.head_oid !== ai.head_oid && diffAt && !e.analysis.signals.me.author && this.autoAi())
+          this.runner.fork("push check", checkPush(this, diffAt, e.item, was, ai, pr.files).pipe(as("pushes")), id);
         return ai;
       });
       return yield* review.pipe(
