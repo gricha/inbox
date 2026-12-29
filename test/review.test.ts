@@ -1187,6 +1187,7 @@ test(
           { id: "h1", tags: ["types-only", "types-only"] },
           { id: "h1", tags: ["comments-only"] },
           { id: "h9", tags: ["types-only"] },
+          { id: `h${hunksOf([FILE]).length + 1}`, tags: ["types-only"] }, // the lockfile's: its diff isn't in the prompt
           { id: "h2", tags: [] },
         ],
       },
@@ -1202,7 +1203,7 @@ test(
         { id: "comments-only", ask: "Only comments?" },
       ];
       const ai = await run(
-        generateReview(item, signalsOf(item), "", { body: "", files: [FILE], tags }, agentDir(home), "claude-code", {
+        generateReview(item, signalsOf(item), "", { body: "", files: [FILE, LOCK], tags }, agentDir(home), "claude-code", {
           model: "",
           effort: "",
         }),

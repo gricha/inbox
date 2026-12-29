@@ -1982,7 +1982,11 @@ function keep(r: Read, files: ReviewFile[], off?: ReadonlySet<string>): Omit<AiR
   const improvements = r.improvements.slice(0, Math.min(on("improvements", b.improvements), room));
   const notes = [...concerns, ...plain].map((n): ReviewNote => ({ path: n.path, side: n.side, line: n.line, body: n.body }));
   const chunks = parseChunks(r.chunks, files, notes, b.chunks);
-  const tags = parseTags(r.tags, files);
+  const { hunks, read } = promptDiff(files, true);
+  const tags = parseTags(
+    r.tags,
+    hunks.filter((h) => read.has(h.id)),
+  );
   const diagrams = r.diagrams.slice(0, on("diagrams", b.diagrams));
   const guide = chunks && !off?.has("walk") ? parseSteps(r.steps, files, chunks, b.steps) : undefined;
   if (guide) {
@@ -2102,15 +2106,14 @@ function parseChunks(raw: unknown, files: ReviewFile[], notes: ReviewNote[], cap
   };
 }
 
-// Only hunks the prompt showed can be tagged, by mark so an unchanged hunk keeps them past a push; each hunk once.
-export function parseTags(raw: unknown, files: ReviewFile[]): Record<string, string[]> | undefined {
-  const { hunks, read } = promptDiff(files, true);
-  const byId = new Map(hunks.map((h) => [h.id, h]));
+// Only the hunks the agent was shown can be tagged, by mark so an unchanged hunk keeps them past a push; each hunk once.
+export function parseTags(raw: unknown, shown: Hunk[]): Record<string, string[]> | undefined {
+  const byId = new Map(shown.map((h) => [h.id, h]));
   const out: Record<string, string[]> = {};
   for (const c of list(raw)) {
     const n = /^h?(\d+)$/i.exec(text(c.id))?.[1];
     const h = n ? byId.get(`h${Number(n)}`) : undefined;
-    if (!h || !read.has(h.id) || out[h.mark]) continue;
+    if (!h || out[h.mark]) continue;
     const ids = [...new Set((strings(c.tags) ?? []).map((t) => t.trim()))].filter(Boolean);
     if (ids.length) out[h.mark] = ids;
   }
