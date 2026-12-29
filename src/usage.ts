@@ -8,6 +8,7 @@ export const WORK = {
   review_deep: "Individual PR reviews",
   review_stack: "Whole-stack reviews",
   review: "Stacked PR reviews",
+  pushes: "Push checks",
   issue: "Issue pre-reviews",
   automation: "Automations",
   comments: "Reviewers' comments",

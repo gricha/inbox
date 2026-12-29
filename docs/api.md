@@ -1002,7 +1002,7 @@ It leaves out the AI review's first sentence and the directories the PR touches.
 
 ### Usage
 
-What the desk's model calls would have cost at Anthropic's API prices, had it paid per token instead of running on your plan (`src/usage.ts`). Each call is a row of desk.db's `usage` table per model: its tokens (in, out, read from and written to the cache), its cost in USD, and the work it was for (`WORK`: `triage`, `review_deep`, `review_stack`, `review`, `issue`, `automation`, `comments`, `sessions`, `attribution`, `merging`, `agent`, `other`).
+What the desk's model calls would have cost at Anthropic's API prices, had it paid per token instead of running on your plan (`src/usage.ts`). Each call is a row of desk.db's `usage` table per model: its tokens (in, out, read from and written to the cache), its cost in USD, and the work it was for (`WORK`: `triage`, `review_deep`, `review_stack`, `review`, `pushes`, `issue`, `automation`, `comments`, `sessions`, `attribution`, `merging`, `agent`, `other`).
 
 - **Claude Code's one-shot calls** (`askClaude`, an automation's agent run) are priced by Claude Code itself: its JSON's `modelUsage` and `costUSD`. Where a call starts sets its work (`as("review_deep")`); a call with none counts as `other`.
 - **Reviews** are three kinds of work: `review_deep` (a PR's deep review), `review_stack` (a stack's, as a whole) and `review` (the lighter one of each PR in a stack, with the check of its comments). Calls from before they were told apart keep the kind they were recorded under: deep reviews `other`, a stack's `review`.
@@ -1058,6 +1058,14 @@ It also writes one for any PR whose review you open.
 - After three it's failed for that commit until you ask (Try again, Ask Claude for one, `inbox brief`). Opening it or a sync doesn't restart it. With `review.auto_ai` off, a failed try is failed at once.
 - Two failures in a row on different PRs (an expired login fails every PR) pause the background reviews for 30 minutes. The queue says so once (`paused`; "Claude is paused" when the cause is the login, which stops the judge too). Asking in the review still runs one.
 - A success or a change to `review.auto_ai` resumes them; a settings change also retries the PRs that failed. One call that works after a login failure (a review or the judge) retries everything else that failed on the login at once.
+
+**Push checks.** After the AI review of someone else's PR that had one of an earlier commit already, the desk asks [the light model](#the-light-model) how much the pushes between the two changed (`checkPush()` in `src/push-check.ts`; with `review.auto_ai`, and not while AI reviews are paused). It reads the title, the earlier review's summary and concerns, and only the hunks that joined or left the PR's own diff (`changedFrom()`), fenced as untrusted. When none did (the base branch merged in, or a rebase), the answer is `none` and no model is asked. It never sees the new review. The log says both:
+
+```
+push check of acme/api#12: small (a1b2c3d to d4e5f6a, reviewed 14 min apart); was low risk, skim, 0 concerns; now low risk, skim, 0 concerns
+```
+
+Nothing acts on the answer: it's there to show whether `small` and `none` pushes ever needed their review (`grep "push check"` in the log). A PR of 300 files or more gets no check, and one that fails isn't tried again.
 
 #### Ranking
 

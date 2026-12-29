@@ -43,7 +43,7 @@ import { readOmarchy, watchOmarchy } from "./omarchy.ts";
 import type { AppUpdater } from "./updates.ts";
 import { Remote, readTailnet, sameSecret, serveOff, serveOn } from "./remote.ts";
 import { checkoutFor } from "./checkout.ts";
-import { askDeep, askDesign, dropHostSession, fetchPr, generateReview, installed, loggedIn } from "./review.ts";
+import { askDeep, askDesign, dropHostSession, fetchDiffAt, fetchPr, generateReview, installed, loggedIn } from "./review.ts";
 import { fetchIssue, findClone, generateIssueReview } from "./issue.ts";
 import { DOC_CSP } from "./render.ts";
 import { isSecret } from "./settings.ts";
@@ -1576,6 +1576,7 @@ export const startDesk = Effect.fnUntraced(function* (
     ...(opts.notify && { notify: opts.notify }),
     review: {
       fetchPr,
+      diffAt: fetchDiffAt,
       generate: generateReview,
       checkout: (item) => checkoutFor(home, item, findClone, undefined, log),
       deep: askDeep,
