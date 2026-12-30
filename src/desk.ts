@@ -306,7 +306,7 @@ const sendBackText = (it: Item, me: string, found: DeepNote[]): string =>
   ].join("\n");
 const CHECKOUT_RETRY = 2 * 60_000; // a checkout that failed costs no agent call: tried again soon
 const AI_RETRY = 30 * 60_000; // how long failures in a row pause AI reviews nobody asked for
-const ISSUE_AGAIN_MS = 6 * 3_600_000; // an issue that moved on is pre-reviewed again by the pump at most this often; opening it asks at once
+const AGAIN_MS = 6 * 3_600_000; // an issue that moved on, or someone else's pushed PR, is reviewed again at most this often; opening it asks at once
 const ISSUE_RETRY_MS = 3_600_000; // a failed try on a version of an issue waits this long
 const AI_PAUSE_AFTER = 2; // failures in a row (an expired login fails every PR) that pause AI reviews nobody asked for, for AI_RETRY
 const agentKey = (s: Settings) => JSON.stringify([s["review.auto_ai"], agents.driverOf(s["agent.harness"])]);
@@ -3499,6 +3499,15 @@ export class Desk {
     return this.stackReady(it.id, snap);
   }
 
+  // Pushed to within AGAIN_MS of its last AI review, the pump leaves it until then: a run of pushes is one more review, not
+  // one each. Never a PR you're on: yours, one you reviewed or commented on, or one pinned (inbox_add pins what it adds).
+  private waitsAgain(e: Entry, snap: Snapshot): boolean {
+    const ai = snap.reviews.get(e.item.id);
+    const me = e.analysis.signals.me;
+    if (!ai || ai.head_oid === e.item.head_oid || me.author || me.commented || e.state.pinned) return false;
+    return this.now().getTime() - Date.parse(ai.at) < AGAIN_MS;
+  }
+
   // A try to come doesn't start while AI reviews are paused: its retry_at is no sooner than the pause's end.
   private aiWaits(job: Job | null): Job | null {
     if (!job || job.state !== "queued" || !job.retry_at || !this.aiPausedNow()) return job;
@@ -3563,7 +3572,7 @@ export class Desk {
       for (const id of ids) {
         if (room <= 0 || !this.autoAi()) return; // a run that failed at once may have paused them
         const e = snap.entries.get(id);
-        if (e && this.wantsAi(e, snap)) {
+        if (e && this.wantsAi(e, snap) && !this.waitsAgain(e, snap)) {
           this.startAi(id);
           room--;
         }
@@ -3641,7 +3650,7 @@ export class Desk {
   }
 
   // An open issue wants a pre-review: none for this version of it, its author not blocked, nothing flagged it (a flag stands
-  // until you say otherwise), no try on this version failed lately, and from the pump at most one per ISSUE_AGAIN_MS.
+  // until you say otherwise), no try on this version failed lately, and from the pump at most one per AGAIN_MS.
   wantsIssue(e: Entry, opened = false): boolean {
     const it = e.item;
     if (it.kind !== "issue" || it.state !== "open" || !this.issues || this.issueRuns.has(it.id)) return false;
@@ -3649,7 +3658,7 @@ export class Desk {
     const r = this.issueReview(it.id);
     if (r?.injection || r?.updated_at === it.updated_at) return false;
     const now = this.now().getTime();
-    if (r && !opened && now - Date.parse(r.at) < ISSUE_AGAIN_MS) return false;
+    if (r && !opened && now - Date.parse(r.at) < AGAIN_MS) return false;
     const f = this.issueFailure(it.id);
     return !(f && f.updated_at === it.updated_at && now - Date.parse(f.at) < ISSUE_RETRY_MS);
   }

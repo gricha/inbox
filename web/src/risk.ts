@@ -7,3 +7,6 @@ export const rowLit = (card: Card): number => {
   const risk = card.kind === "pr" ? (card.preflight?.risk ?? card.risk) : undefined;
   return risk ? RISK_BARS[risk] : 0;
 };
+
+// Its risk is an earlier commit's: only a preflight's can be, as the card's own `risk` is always the current commit's.
+export const ofEarlier = (card: Card): boolean => card.kind === "pr" && !!card.preflight?.risk && card.preflight.state !== "ready";

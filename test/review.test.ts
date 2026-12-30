@@ -1875,6 +1875,8 @@ function deferred() {
   return { promise, resolve };
 }
 
+const SIX_HOURS_ON = new Date(NOW.getTime() + 6 * 3_600_000); // when a pushed PR of someone else's is reviewed again
+
 // Fake diffs, and a fake agent that holds each review until the test lets it go.
 function fakeDeps(chunks?: unknown) {
   const fetched: string[] = [];
@@ -1956,7 +1958,8 @@ async function setup(items: Item[], opts: { writer?: GitHubWriter; settings?: Re
   const log = (m: string) => {
     logs.push(m);
   };
-  const desk = new Desk({ home, github: gh, now: () => NOW, notify, log, review: f.deps, ...(opts.writer && { writer: opts.writer }) });
+  let now = NOW;
+  const desk = new Desk({ home, github: gh, now: () => now, notify, log, review: f.deps, ...(opts.writer && { writer: opts.writer }) });
   await run(desk.init());
   // Waits out a sync already running (approve starts one), then runs a fresh one.
   const sync = async () => {
@@ -1969,6 +1972,9 @@ async function setup(items: Item[], opts: { writer?: GitHubWriter; settings?: Re
     gh,
     f,
     sync,
+    setNow: (d: Date) => {
+      now = d;
+    },
     notes,
     logs,
     cleanup: () => {
@@ -2003,8 +2009,58 @@ test("after a sync, PRs in Now and Today get AI reviews two at a time, yours too
     null,
     "the verdict was for the old commit",
   );
+  assert.equal(t.f.started.length, 4, "someone else's PR waits six hours for its next one");
+  t.setNow(SIX_HOURS_ON);
+  await t.sync();
   assert.equal(t.f.started.length, 5, "a new commit gets a new review");
   assert.deepEqual(t.f.fetched.slice(-1), ["acme/api#1@h1b"], "and a fresh diff");
+  await t.f.release("acme/api#1");
+  t.cleanup();
+});
+
+test("pushes to someone else's PR are one more AI review, six hours after its last; pinned, commented on or yours, at once", async () => {
+  const mineToo = { ...mine(4), head_oid: "h4" };
+  const t = await setup([ask(1), ask(2), ask(3), mineToo], { settings: { "review.at_once": 8 } });
+  const push = (item: Item, head_oid: string) => t.gh.items.set(item.id, { ...item, head_oid, updated_at: hoursAgo(0) });
+  const again = () => t.f.started.slice(4).toSorted();
+  await t.sync();
+  for (const id of t.f.started.slice()) await t.f.release(id);
+  assert.equal(t.f.started.length, 4, "each once");
+
+  const commented = ask(3, { comments: [{ author: "me", author_bot: false, at: hoursAgo(1) }] });
+  runSync(t.desk.act("acme/api#2", "pin"));
+  push(ask(1), "h1b");
+  push(ask(2), "h2b");
+  push(commented, "h3b");
+  push(mineToo, "h4b");
+  await t.sync();
+  assert.deepEqual(
+    again(),
+    ["acme/api#2", "acme/api#3", "acme/web#4"],
+    "the pinned one, the one you commented on and yours, not the other",
+  );
+  for (const id of again()) await t.f.release(id);
+
+  push(ask(1), "h1c");
+  t.setNow(new Date(SIX_HOURS_ON.getTime() - 1000));
+  await t.sync();
+  assert.equal(t.f.started.length, 7, "not a second before");
+  t.setNow(SIX_HOURS_ON);
+  await t.sync();
+  assert.deepEqual(t.f.started.slice(7), ["acme/api#1"], "two pushes, one review");
+  await t.f.release("acme/api#1");
+  t.cleanup();
+});
+
+test("opening someone else's PR within six hours of its last AI review writes the new commit's at once", async () => {
+  const t = await setup([ask(1)]);
+  await t.sync();
+  await t.f.release("acme/api#1");
+  t.gh.items.set("acme/api#1", { ...ask(1), head_oid: "h1b", updated_at: hoursAgo(0) });
+  await t.sync();
+  assert.equal(t.f.started.length, 1);
+  assert.equal((await run(t.desk.reviewView("api#1"))).generating, true);
+  assert.equal(t.f.started.length, 2);
   await t.f.release("acme/api#1");
   t.cleanup();
 });
@@ -2345,8 +2401,9 @@ test("someone else's PR is on the queue at once, saying its review is on the way
   await t.f.release("acme/api#2");
   await t.f.release("acme/api#1");
 
-  // A push: the old review shows, marked stale, while the new one is written.
+  // A push: the old review shows, marked stale, until the new one is written.
   t.gh.items.set("acme/api#1", { ...ask(1), head_oid: "h1b", updated_at: hoursAgo(0) });
+  t.setNow(SIX_HOURS_ON);
   await t.sync();
   assert.deepEqual(t.f.started.slice(-1), ["acme/api#1"]);
   assert.deepEqual([pf("acme/api#1").state, pf("acme/api#1").summary], ["stale", "Review of acme/api#1"]);

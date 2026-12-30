@@ -910,7 +910,8 @@ export interface ProjectSide {
 }
 
 // The AI review of a card's current head, for skimming in the queue. The other fields come from the latest review, which is
-// for an older head unless state is ready. stale: a new one is coming; off: review.auto_ai is off; none: an issue, or your PR.
+// for an older head unless state is ready. stale: a new one is coming, within hours or once you open it; off: review.auto_ai
+// is off; none: an issue, or your PR.
 export interface Preflight {
   state: "ready" | "stale" | "running" | "queued" | "paused" | "off" | "failed" | "none"; // failed: a try on its head, nothing running
   verdict?: "look" | "skim" | "skip";

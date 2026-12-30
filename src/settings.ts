@@ -58,7 +58,7 @@ export const SETTINGS = [
     label: "Claude reviews other people's PRs ahead of time",
     type: "boolean",
     default: true,
-    help: "Once per commit; each joins your Inbox when its review is written.",
+    help: "Once, then after pushes: at most every 6 hours unless you're on it. Opening one reviews it at once.",
   },
   {
     key: "review.at_once",
