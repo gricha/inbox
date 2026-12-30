@@ -163,7 +163,7 @@ export function queueOrder(cards: Card[]): Card[] {
     const p = c.preflight;
     const mine = c.kind === "pr" && !c.resolved && c.by === "you";
     if (c.handed_back) return 0;
-    if (p?.verdict === "skip") return 7;
+    if (p?.verdict === "skip" && p.state === "ready") return 7; // a skip of an earlier commit says nothing of this one
     if (!mine && c.kind === "pr" && c.ci === "red") return 6;
     if (p?.risk === "high" || p?.verdict === "look") return p.state === "ready" ? 1 : 2;
     if (c.demoted) return 3;

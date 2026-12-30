@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import type { Card, Stage } from "../../../src/types.ts";
 import { aiPending } from "../../../src/stage.ts";
-import { RISK_BARS, rowLit } from "../risk.ts";
+import { ofEarlier, RISK_BARS, rowLit } from "../risk.ts";
 import { cls, sizeOf } from "../format.ts";
 
 // A row's icons (16px, drawn in currentColor like .i): what it is, and its facts on the right as one signal.
@@ -177,7 +177,7 @@ function factsOf(card: Card, stage: boolean): Fact[] {
     risk
       ? {
           key: "risk",
-          said: `${cap(risk)} risk${verdict ? `, ${VERDICT[verdict]}` : ""}`,
+          said: `${cap(risk)} risk${verdict ? `, ${VERDICT[verdict]}` : ""}${ofEarlier(card) ? " (an earlier commit)" : ""}`,
           end: (
             <span className="sig-i">
               <Signal lit={RISK_BARS[risk]} />

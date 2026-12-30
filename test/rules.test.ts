@@ -371,10 +371,11 @@ test("the queue's order within Now or Today: handed back, close looks, then the 
     card(9, { author: "me", handed_back: { reason: "Dana wants a redesign", at: hoursAgo(1) }, why: "handed back: Dana wants a redesign" }),
     // An AI review you asked for on your own PR says skip: handed back, it still comes first.
     card(10, { author: "me", handed_back: { reason: "skip", at: hoursAgo(1) }, preflight: { state: "ready", verdict: "skip" } }),
+    card(11, { preflight: { state: "stale", verdict: "skip" } }), // pushed since: its skip was for another commit
   ];
   assert.deepEqual(
     queueOrder(cards).map((c) => c.id.split("#")[1]),
-    ["9", "10", "4", "8", "3", "7", "5", "2", "6", "1"],
+    ["9", "10", "4", "8", "3", "7", "5", "2", "11", "6", "1"],
   );
 });
 

@@ -1046,11 +1046,12 @@ The review document parts (`risk_reasons`, `intent`, `look`, …) are in [review
 - for open PRs in Now and Today, then the rest of the Inbox's Urgent and Standard whatever bucket the rules gave them (a "later" PR can score into Standard), other people's and your own, drafts included, but not while handed off for merge; FYI waits until you open one;
 - each with its stack in the prompt, bottom first;
 - `review.at_once` at a time (8 by default; Settings → GitHub → More);
-- in queue order, so the cards on screen are ready first.
+- in queue order, so the cards on screen are ready first;
+- again after a push: at once for yours, one you reviewed or commented on, or one pinned; for anyone else's at most every 6 hours, as issues are. Opening it asks at once.
 
 It also writes one for any PR whose review you open.
 
-**Shown while it's reviewed.** Such a PR is on the queue at once, its review or not: until its first review is written its `preflight` says where that review is (`running`, `queued`, `paused` or `failed`, with no `risk`), which `aiPending()` in `src/stage.ts` puts in words for the Inbox's row, `inbox ls` and `inbox_list`. Its new-item notification comes when it reaches the queue; the review landing isn't news. A push keeps its place while the new review is written (its preflight says `stale`).
+**Shown while it's reviewed.** Such a PR is on the queue at once, its review or not: until its first review is written its `preflight` says where that review is (`running`, `queued`, `paused` or `failed`, with no `risk`), which `aiPending()` in `src/stage.ts` puts in words for the Inbox's row, `inbox ls` and `inbox_list`. Its new-item notification comes when it reaches the queue; the review landing isn't news. A push keeps its place until the new review is written (its preflight says `stale`).
 
 **Failures and retries.** Each review is a job in the ledger of [Claude's work](architecture.md#claudes-work-srcjobsts), which outlives a restart.
 
